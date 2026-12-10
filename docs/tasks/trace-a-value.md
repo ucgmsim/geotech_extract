@@ -1,80 +1,128 @@
 # Trace a value
 
 - **What this page is for:** it leads you from a value in a database to
-  the file it was read from, the place in that file, the rule that read
-  it, and the functions of the package that decided it.
-- **When you need it:** when a value of a test looks wrong, or when you
-  must say where it came from.
-- **Before you start:** a built workspace (it has
-  `databases/curated.db`), the id of the test, and the Python of the
-  environment where the package is installed (the one that runs `gex`).
+  where it came from: a file, a sheet and a cell, a row of a report, or the
+  function of the package that decided it.
+- **When you need it:** when a value looks wrong, or when you must say
+  where it came from.
+- **Before you start:** the databases of a build (`curated.db`, and
+  `as_extracted.db` and `site_context.db` beside it), NZGD's id of the
+  record, and the Python of the environment where the package is
+  installed. For the files themselves you need the workspace of the build,
+  or a mirror of NZGD.
 
-The examples on this page use the practice workspace of the tests
-(`tests/synthetic_workspace.py`). Its records are made up. In it, the
-sounding 20000001 has a groundwater level of 1.5 m. Your ids and values
-will differ.
+**The commands on this page.** `python` is the Python of the environment
+where the package is installed, and `gex` its command. If you work in a
+clone of the repository, write `uv run python` and `uv run gex` in their
+place, in the folder of the clone, and write the full path of each
+database in the scripts: a short path starts at the folder where you run
+the command. In each script, change the lines that begin with a name in
+capitals (such as `DATABASE`) to your workspace and your ids. The scripts
+open the databases read-only, and change nothing.
 
-## Two kinds of value, two routes
+The examples use the practice workspace of the repository's tests
+(`tests/synthetic_workspace.py`). Its records are made up. Your ids and
+values will differ.
 
-- **A [supplemental value](../glossary.md#supplemental-value)** is a value
-  that a file states beside a test: a groundwater level, an assumed
-  groundwater level, a collapse depth, a predrill depth, a cone area
-  ratio, a termination reason, or the hammer efficiency of a borehole.
-  Each comes from a [finding](../glossary.md#finding), and the table
-  `value_source` says which. Follow
-  [A supplemental value](#a-supplemental-value).
-- **A reading of a test** is any other value: a row of a trace (depth,
-  cone resistance, sleeve friction, pore pressure), an SPT test and its
-  N value, a velocity reading, a dilatometer reading, a soil layer. It
-  has no finding and no row in `value_source`. The row of the test names
-  its file. Follow [A reading of a test](#a-reading-of-a-test).
+## What kind of value is it?
 
-Both routes end at a file in the folder of a record. That folder is named
-by the record's [NZGD's id](../glossary.md#nzgds-id), not by the
-package's `record_id`. The table `record` holds NZGD's id as
-`source_record_id` (as text). For the record 10000001:
+Find the table of your value, and read its section:
+
+| The value is in | Section |
+| --- | --- |
+| a column such as `measured_gwl_m` or `predrill_depth_m` of a test | [1](#1-a-supplemental-value) |
+| `cpt_reading`: a row of a trace | [2](#2-a-row-of-a-trace) |
+| `borehole` (its diameters) or `spt_test` | [3](#3-a-borehole-and-its-spt-tests) |
+| `soil_layer`, `soil_layer_type` or `density_layer` | [4](#4-soil-layers-and-density-terms) |
+| `velocity_profile` or `velocity_reading` | [5](#5-a-velocity-reading) |
+| `dilatometer` or `dilatometer_reading` | [6](#6-a-dilatometer-reading) |
+| `record`: a place, a date, a status | [7](#7-a-value-of-the-record) |
+| `record_place_name`, `record_model_value` (site context) | [8](#8-a-place-name-or-a-model-value) |
+| a test merged, rejected or retired; a value chosen by curation | [9](#9-a-decision-of-curation) |
+| `vs30_estimate` of `vs30_estimates.db` | [10](#10-a-vs30-estimate) |
+
+Each section ends at something you can open: a file, a sheet and a cell,
+a row of a report, or a function. To open the file itself, read
+[Find the file](#find-the-file) after it.
+
+## Find the test
+
+Most queries on this page start from the id of a test. A researcher
+often knows NZGD's id of the record instead. This query gives the
+soundings of the record whose NZGD id is 1:
 
 ```sql
-SELECT record_id, source_record_id FROM record WHERE record_id = 10000001;
+SELECT r.record_id, r.source_record_id, c.cpt_id
+FROM record AS r
+JOIN cpt AS c ON c.record_id = COALESCE(r.merged_into_record_id, r.record_id)
+WHERE r.source_record_id = '1';
 ```
 
-In the practice workspace, `source_record_id` is `1`. The files of a
-record are in `<root>/nzgd/mirror/<NZGD id>/` for the sync's mirror, in
-`<NZGD id>/` of the folder that `files_dir` names, or else in
-`files/<NZGD id>/` of the workspace. The result files of a record are
-named by the same id, such as `results/cpt_trace/<NZGD id>.parquet`. The
-queries below give `source_record_id` with the rest.
+NZGD's id is text in the table `record`, so write it in quotes. For a
+borehole, write `borehole` and `borehole_id` in place of `cpt` and
+`cpt_id`; for a velocity profile, `velocity_profile` and
+`velocity_profile_id`; for a dilatometer test, `dilatometer` and
+`dilatometer_id`. `COALESCE` follows a record that curation merged into
+another. To learn what became of a record, use
+`geotech_extract/read.py::resolve_record` (see section 9).
 
-## A supplemental value
+To run a query, save this script as `run_query.py` in the folder that
+holds your workspace. Put the query between the two lines of `"""`:
 
-### 1. Find the test and the column of the value
+```python
+import pandas as pd
 
-A sounding is a row of the table `cpt`, a borehole a row of `borehole`,
-and a dilatometer test a row of `dilatometer`. Note the id of the test and
-the column that holds the value. This table gives, for each column, the
-`quantity` of `value_source` and the `kind` of the finding that gave it:
+from geotech_extract import read
 
-| Column of the test | `quantity` in `value_source` | `kind` of the finding |
-| --- | --- | --- |
-| `measured_gwl_m` | `groundwater level` | `measured`, `derived` or `stated` |
-| `assumed_gwl_m` | `groundwater level` | `estimated` or `assumed` |
-| `collapse_depth_m` | `collapse depth` | `stated` |
-| `predrill_depth_m` | `predrill depth` | `stated` |
-| `cone_area_ratio` | `cone area ratio` | `stated` |
-| `termination_class`, `termination_as_written` | `termination reason` | the class, such as `target depth` |
-| `hammer_efficiency_percent` (borehole) | `hammer efficiency` | `stated` |
+DATABASE = "my-workspace/databases/curated.db"
+SITE_CONTEXT = "my-workspace/databases/site_context.db"
 
-The groundwater level and the assumed groundwater level have the same
-quantity. The kind of the finding tells them apart.
+QUERY = """
+SELECT r.record_id, r.source_record_id, c.cpt_id
+FROM record AS r
+JOIN cpt AS c ON c.record_id = COALESCE(r.merged_into_record_id, r.record_id)
+WHERE r.source_record_id = '1'
+"""
 
-In `value_source`, a test is named by two columns: `test_kind` (`cpt`,
-`borehole` or `dilatometer`) and `test_id` (the `cpt_id`, `borehole_id`
-or `dilatometer_id`). There is no column `cpt_id` there.
+# Open the database read-only, with the site context beside it.
+con = read.open_database(DATABASE, SITE_CONTEXT)
+found = pd.read_sql_query(QUERY, con)
+con.close()
 
-### 2. Run the query
+# Print each row as a block of lines: the name of a column, then its value.
+for row in found.to_dict("records"):
+    for name, value in row.items():
+        print(f"{name:24} {value}")
+    print()
+```
 
-This query follows the path from the test to its findings, and from each
-finding to its record:
+```bash
+python run_query.py
+```
+
+For the practice workspace you see:
+
+```text
+record_id                10000001
+source_record_id         1
+cpt_id                   20000001
+```
+
+`nan` and `None` mean an empty cell of the database.
+
+If you have one combined file (`combined.db`, or `combined_with_vs30.db`),
+name it in `DATABASE`, and write `SITE_CONTEXT = None`: it holds the site
+context itself.
+
+## 1. A supplemental value
+
+A [supplemental value](../glossary.md#supplemental-value) is a value that
+a file states beside the readings of a test: a groundwater level, an
+assumed groundwater level, a collapse depth, a predrill depth, a cone area
+ratio, a termination reason, or the hammer efficiency of a borehole. It is
+a column of `cpt`, `borehole` or `dilatometer`. Each comes from a
+[finding](../glossary.md#finding), and the table `value_source` says
+which:
 
 ```text
 the row of the test (cpt, borehole or dilatometer)
@@ -83,7 +131,27 @@ the row of the test (cpt, borehole or dilatometer)
    -> record         (record_id of the finding: the folder of the file)
 ```
 
-For the sounding 20000001 it reads:
+This table gives, for each column, the `quantity` of `value_source` and
+the `kind` of the finding that gave it:
+
+| Column of the test | `quantity` | `kind` of the finding |
+| --- | --- | --- |
+| `measured_gwl_m` | `groundwater level` | `measured`, `derived` or `stated` |
+| `assumed_gwl_m` | `groundwater level` | `estimated` or `assumed` |
+| `collapse_depth_m` | `collapse depth` | `stated` |
+| `predrill_depth_m` | `predrill depth` | `stated` |
+| `cone_area_ratio` | `cone area ratio` | `stated` |
+| `termination_class`, `termination_as_written` | `termination reason` | the class |
+| `hammer_efficiency_percent` of `borehole` | `hammer efficiency` | `stated` |
+
+The groundwater level and the assumed groundwater level have the same
+quantity. The kind tells them apart, and the row of the test gives it
+too, in `measured_gwl_kind` and `assumed_gwl_kind`. In `value_source`, a
+test is named by `test_kind` (`cpt`, `borehole` or `dilatometer`) and
+`test_id` (its `cpt_id`, `borehole_id` or `dilatometer_id`).
+
+This query gives every finding that gave a value to the sounding
+20000001:
 
 ```sql
 SELECT v.quantity, f.kind, f.value, r.source_record_id,
@@ -96,99 +164,74 @@ WHERE v.test_kind = 'cpt' AND v.test_id = 20000001
 ORDER BY v.quantity, f.finding_id;
 ```
 
-Your machine may have no `sqlite3` command, so run the query from
-Python. Save this script as `trace_value.py` in the folder that holds
-your workspace. Change the three lines in capitals at the top: the path
-of your database, the kind of the test and its id.
-
-```python
-import pandas as pd
-
-from geotech_extract import read
-
-DATABASE = "my-workspace/databases/curated.db"
-TEST_KIND = "cpt"  # "cpt", "borehole" or "dilatometer"
-TEST_ID = 20000001  # its cpt_id, borehole_id or dilatometer_id
-
-QUERY = """
-SELECT v.quantity, f.kind, f.value, r.source_record_id,
-       f.source_file, f.source_sheet, f.label_row, f.label_column,
-       f.label_as_written, f.value_as_written, f.note
-FROM value_source AS v
-JOIN finding AS f ON f.finding_id = v.finding_id
-JOIN record AS r ON r.record_id = f.record_id
-WHERE v.test_kind = ? AND v.test_id = ?
-ORDER BY v.quantity, f.finding_id
-"""
-
-con = read.open_database(DATABASE)
-found = pd.read_sql_query(QUERY, con, params=(TEST_KIND, TEST_ID))
-con.close()
-for finding in found.to_dict("records"):
-    for name, value in finding.items():
-        print(f"{name:18} {value}")
-    print()
-```
-
-`read.open_database` opens the database so that nothing can write to it.
-Run the script with the Python of the package, from the same folder:
-
-```bash
-python trace_value.py
-```
-
-You will see one block for each finding. For the sounding 20000001 of
-the practice workspace, the first block is:
+Run it with `run_query.py`. The first block is:
 
 ```text
-quantity           groundwater level
-kind               stated
-value              1.5
-source_record_id   1
-source_file        CPT_1_Raw01.xlsx
-source_sheet       Data
-label_row          1
-label_column       0
-label_as_written   Water level (m)
-value_as_written   1.5
-note               was written positive under a label of levels: taken as a depth below the ground
+quantity                 groundwater level
+kind                     stated
+value                    1.5
+source_record_id         1
+source_file              CPT_1_Raw01.xlsx
+source_sheet             Data
+label_row                1
+label_column             0
+label_as_written         Water level (m)
+value_as_written         1.5
+note                     was written positive under a label of levels: taken as a depth below the ground
 ```
 
 A second block has the kind `assumed` and the value 2.0: it gave
-`assumed_gwl_m`. A third gives the termination reason. `nan` and `None`
-mean an empty cell of the database.
+`assumed_gwl_m`. A third gives the termination reason.
 
-### 3. Find the file, the sheet and the cell
+**The file** is `source_file`, in the folder of the record whose NZGD id
+is `source_record_id`. Use the record of the finding, as the query does,
+and not the record of the test: after curation, a value can come from a
+copy of the test in another record.
 
-- **The file** is `source_file`, in the folder of the record whose NZGD
-  id is `source_record_id` (see
-  [Two kinds of value, two routes](#two-kinds-of-value-two-routes)). Use
-  the record of the finding, as the query does, and not the record of
-  the test: after curation, a value can come from a copy of the test in
-  another record.
-- **The sheet** is `source_sheet`. A hyphen in the name of a sheet is
-  stored as an underscore. A text file is read as one sheet, named `0`.
-- **The cell.** `label_row` and `label_column` count from 0. They name
-  the cell of the LABEL, not the cell of the value. Add 1 to each to get
-  the row and the column that a spreadsheet shows. Column 1 is A, 2 is B,
-  3 is C, and so on. In the example, `label_row` 1 and `label_column` 0
-  are row 2, column A: cell A2 holds `Water level (m)`. In a text file,
-  `label_row` is the line, from 0, and `label_column` the cell of that
-  line, from 0.
-- **The value** stands near the label: in the next filled cell to the
-  right of it (at most three columns on), in the cell under it, or in
-  the same cell after the label (`Predrill: 1.2 m`). Look there for
-  `value_as_written`. In the example, cell B2 holds `1.5`.
+**The sheet** is `source_sheet`. For a sounding, a hyphen in the name of
+a sheet is stored as an underscore, and a text file is read as one sheet,
+named `0`. For a dilatometer test, the sheet is named as the file names
+it.
 
-A finding of a borehole, and a finding of an AGS file, has no row and no
-column. Its `label_as_written` is the heading of the AGS file, such as
-`ISPT_WAT`.
+**The cell.** `label_row` and `label_column` count from 0. They name the
+cell of the LABEL, not the cell of the value. Add 1 to each to get the row
+and the column that a spreadsheet shows. Column 1 is A, 2 is B, 3 is C,
+and so on. In the example, `label_row` 1 and `label_column` 0 are row 2,
+column A: cell A2 holds `Water level (m)`. In a text file, `label_row` is
+the line, from 0, and `label_column` the cell of that line, from 0.
 
-Write down the file, the sheet and the cell, not the `finding_id`. A
-`finding_id` is a number within one build: the next build can give the
-same finding another number.
+**The value** stands near the label: in the next filled cell to the right
+of it (at most three columns to the right), in the cell under it, or in
+the same cell after the label (`Predrill: 1.2 m`). Look there for
+`value_as_written`. In the example, cell B2 holds `1.5`.
 
-### 4. Read the rule that took the value
+**A value read from words.** Under a label of free text, such as
+`Remarks` or `Notes`, the value was read from the words of a text: a
+termination reason, a groundwater level, or a predrill depth written in a
+sentence. `value_as_written` is that text, with each run of spaces made
+one. The text stands where a value stands (above). In a log whose lines
+are the entries of the pushes, `label_row` and `label_column` name the
+cell of the entry itself. The reader is
+`geotech_extract/cpt/supplemental.py::_Reader._read_remarks`. The
+wordings it looks for are in `geotech_extract/cpt/supplemental_labels.py`,
+such as `REASONS`, `LEVEL_IN_WORDS` and `PREDRILL_IN_WORDS`.
+
+**A value of a borehole.** A finding of a borehole has no sheet, no row
+and no column.
+
+- Its groundwater level comes from the levels of water that its AGS file
+  records. `label_as_written` is the heading of the AGS file, such as
+  `ISPT_WAT`. `results/spt/ags_groundwater_readings.csv` lists each of
+  them, and says which one was used (`adopted`) and why
+  (`adoption_basis`). A PDF log gives no groundwater level.
+- Its hammer efficiency has no label and no value as written in its
+  finding. In an AGS file it is the first number other than 0 in
+  `ISPT_ERAT`, in the SPT rows of the hole that was read
+  (`geotech_extract/borehole/ags_miner.py`). In a PDF file it is read
+  from the text of the log, where the text says that the figure is the
+  hammer's (`geotech_extract/borehole/miner.py`).
+
+**The rule that took the value.**
 
 - **The kind** says which column the value can go to. The groundwater
   level is chosen only among `measured`, `derived` and `stated` findings,
@@ -197,9 +240,17 @@ same finding another number.
   [glossary](../glossary.md#kind-of-a-value) gives every kind.
 - **The note** says what the package did to the value as written. In the
   example, `1.5` was written positive under a label of levels, and the
-  package took it as a depth of 1.5 m below the ground.
-- **The label** must be listed. Write `label_as_written` in lower case,
-  without a closing colon (`water level (m)`), and search for it in
+  package took it as a depth of 1.5 m below the ground. To find the code
+  that wrote a note, search the package for a short piece of it (a long
+  note can be split over two lines in the code):
+
+  ```bash
+  grep -rn "written positive" geotech_extract/
+  ```
+
+- **The label** of a CPT file or a dilatometer file must be listed. Write
+  `label_as_written` in lower case, without a closing colon
+  (`water level (m)`), and search for it in
   `geotech_extract/cpt/supplemental_labels.py::LABELS`. Its entry says
   where the value may stand, the kind of the label, and its unit. The
   class `geotech_extract/cpt/supplemental_labels.py::Label` explains each
@@ -208,44 +259,81 @@ same finding another number.
   [Usage](../../README.md#usage): read the paragraphs that begin "Beside
   its trace, a CPT file states the groundwater level".
 
-To find the code that wrote a note, search the package for a few of its
-words. A long note can be split over two lines in the code, so search
-for a short piece:
+For a CPT record, the same findings are in
+`results/supplemental_values/supplemental_findings.csv` of the workspace,
+under other names: `quantity` is written with an underscore
+(`groundwater_level`), `label` is `label_as_written`, `written` is
+`value_as_written`, and `row` and `column` count from 0, as `label_row`
+and `label_column` do.
 
-```bash
-grep -rn "written positive" geotech_extract/
-```
+A `finding_id` is a number within one build: the next build can give the
+same finding another number. Write down the file, the sheet and the cell.
 
-## A reading of a test
+The query gives no block for the quantity you look for:
 
-A reading has no finding. The row of its test names the file, and other
-columns or result files say how the file wrote it:
+- The column is empty for this test. An empty value has no row in
+  `value_source`. To see every finding of the test, the ones not chosen
+  too, use `geotech_extract/read.py::findings` (see
+  [Reading the databases](../../README.md#reading-the-databases)).
+- The id is not a test of this database: see section 9.
 
-| Reading | Its file and its place in the file | What the file wrote, and how it was read |
-| --- | --- | --- |
-| A row of a trace (`cpt_reading`) | `cpt.source_file`, `cpt.source_sheet` | the table `cpt_trace_source`: the header of each column as written, the unit the header states, and the factor applied; `results/cpt_sheets.csv` |
-| An SPT test (`spt_test`) | `borehole.spt_source_file` | `nval_as_written`, `main_as_written` and `reported_as_written` of `spt_test`; `results/spt/ags_spt_increments.csv` for a test given by its increments |
-| A soil layer (`soil_layer`) | `borehole.soil_source_file` | for a PDF file, `results/spt/pdf_pages.csv`: each page that was read, and what it gave |
-| A velocity reading (`velocity_reading`) | `velocity_profile.source_file`, `source_sheet`, `source_column` | `results/velocity/velocity_columns.csv`: each column of velocities, and the decision |
-| A dilatometer reading (`dilatometer_reading`) | `dilatometer.source_file`, `dilatometer.source_sheet` | `results/dilatometer/dilatometer_sheets.csv` |
+## 2. A row of a trace
 
-For a trace, this query gives the file, the sheet, and the header, unit
-and factor of each column:
+A reading of a trace (`cpt_reading`: depth, cone resistance, sleeve
+friction, pore pressure) has no finding. The row of the sounding names the
+file, and `cpt_trace_source` gives, for each column of the trace, the
+header as the file writes it, the unit the header states, and the factor
+applied:
 
 ```sql
-SELECT r.source_record_id, c.source_file, c.source_sheet, s.*
+SELECT r.source_record_id, c.source_file, c.source_sheet, c.source_location,
+       c.trace_origin, s.*
 FROM cpt AS c
 JOIN record AS r ON r.record_id = c.record_id
 JOIN cpt_trace_source AS s ON s.cpt_id = c.cpt_id
 WHERE c.cpt_id = 20000001;
 ```
 
-For an SPT test, this one gives the file and what it wrote for each test
-of the borehole 30000001 of the practice workspace:
+For the practice workspace, the first lines are:
+
+```text
+source_record_id         1
+source_file              CPT_1_Raw01.xlsx
+source_sheet             Data
+source_location          None
+trace_origin             file of the investigation
+cpt_id                   20000001
+depth_header_as_written  Depth (m)
+depth_unit_stated        m
+depth_factor             1.0
+qc_header_as_written     qc (MPa)
+```
+
+- `source_location` names the location within a file that holds the
+  traces of several locations, such as an AGS file.
+- `trace_origin` says what kind of file the trace was read from. A trace
+  read from an AGS file that the source digitised is not the
+  investigators' own data: the README says when such a file is read, in
+  the paragraph that begins "A CPT trace is read from every sheet".
+
+To find the rows of the trace in its sheet, find the row of the sheet in
+`results/cpt_sheets.csv` of the workspace. It gives the header rows
+(`header_rows`) and the first row of data (`first_data_row`). These two
+count from 1, as a spreadsheet shows them, and not from 0 as
+`label_row` does. The README explains this file in its section
+[Usage](../../README.md#usage), in the paragraph that begins
+"`results/cpt_sheets.csv` has a row for every sheet read".
+
+## 3. A borehole and its SPT tests
+
+An SPT test (`spt_test`) has no finding. The row of its borehole names
+the file, and the test keeps what the file wrote:
 
 ```sql
-SELECT r.source_record_id, b.spt_source_file, t.test_number, t.depth_m,
-       t.n_value, t.nval_as_written, t.main_as_written, t.reported_as_written
+SELECT r.source_record_id, b.spt_source_file, b.borehole_diameter_mm,
+       b.casing_diameter_mm, t.test_number, t.depth_m, t.n_value,
+       t.nval_as_written, t.main_as_written, t.reported_as_written,
+       t.hammer_efficiency_percent
 FROM spt_test AS t
 JOIN borehole AS b ON b.borehole_id = t.borehole_id
 JOIN record AS r ON r.record_id = b.record_id
@@ -253,76 +341,489 @@ WHERE t.borehole_id = 30000001
 ORDER BY t.test_number;
 ```
 
-Run either one with the script of step 2: put it in `QUERY` in place of
-the other query, and write `params=()` in place of
-`params=(TEST_KIND, TEST_ID)`.
+For the borehole 30000001 of the practice workspace, the first block is:
 
-To find the rows of a trace in its sheet, look up the sheet in
-`results/cpt_sheets.csv` of the workspace. It gives the header rows
-(`header_rows`) and the first row of data (`first_data_row`). These two
-count from 1, as a spreadsheet shows them, and not from 0 as `label_row`
-does. The README explains this file in its section
-[Usage](../../README.md#usage).
+```text
+source_record_id         3
+spt_source_file          Borehole_3.ags
+borehole_diameter_mm     100.0
+casing_diameter_mm       125.0
+test_number              1
+depth_m                  1.5
+n_value                  12
+nval_as_written          12
+main_as_written          12
+reported_as_written      2,3/3,3,3,3
+hammer_efficiency_percent 72.0
+```
+
+- **The hole of an AGS file.** One AGS file can log several holes. The
+  database names only the file. `results/spt/ags_log.csv` gives the hole
+  that was read, in `matched_LOCA_ID`, and every hole of the file in
+  `all_LOCA_ID`. In the practice workspace, `Borehole_3.ags` logs `BH01`
+  and `BH02`, and `BH01` was read.
+- **The cells of an AGS test.** `nval_as_written` is `ISPT_NVAL`,
+  `main_as_written` is `ISPT_MAIN`, and `reported_as_written` is
+  `ISPT_REP`, of the row of the test in the `ISPT` group.
+  `hammer_efficiency_percent` of the test is its `ISPT_ERAT`.
+  `results/spt/ags_spt_increments.csv` lists each test whose count was
+  read from its increments, and why.
+- **A PDF log.** `results/spt/pdf_pages.csv` lists each page that was
+  read, and what it gave. `main_as_written` is the count read from the
+  page.
+- **The diameters** of a borehole are the first number other than 0 in
+  `HDIA_DIAM` (the hole) and in `CDIA_DIAM` (the casing), in the rows of
+  the hole that was read
+  (`geotech_extract/borehole/ags_miner.py::_first_diameter`). A PDF log
+  gives no diameter.
+- **The hammer efficiency of the borehole** is a supplemental value: see
+  section 1.
+
+The README explains these files in its section
+[Usage](../../README.md#usage), in the paragraphs that begin
+"`results/spt/ags_spt_increments.csv` lists each such" and
+"`results/spt/pdf_pages.csv` has a row for each page".
+
+## 4. Soil layers and density terms
+
+A soil layer (`soil_layer`), its soil types (`soil_layer_type`) and a
+density term (`density_layer`) have no finding. The row of the borehole
+names the file in `soil_source_file`:
+
+```sql
+SELECT r.source_record_id, b.soil_source_file, l.layer_number,
+       l.top_depth_m, l.bottom_depth_m, t.soil_type
+FROM soil_layer AS l
+JOIN borehole AS b ON b.borehole_id = l.borehole_id
+JOIN record AS r ON r.record_id = b.record_id
+LEFT JOIN soil_layer_type AS t
+  ON t.borehole_id = l.borehole_id AND t.layer_number = l.layer_number
+WHERE l.borehole_id = 30000001
+ORDER BY l.layer_number;
+```
+
+```sql
+SELECT layer_number, top_depth_m, bottom_depth_m, density_term
+FROM density_layer
+WHERE borehole_id = 30000001
+ORDER BY layer_number;
+```
+
+For the borehole 30000001 of the practice workspace, layer 1 is from
+0.0 m to 2.0 m, of the soil type `sand`, with the density term `loose`.
+
+- **A soil type** is a class that the package makes from the words of the
+  description of the layer. It reads the names of soils that a log
+  writes in capitals: `Silty SAND` gives the soil type `sand`. The
+  description is not stored. The rules are in the docstring of
+  `geotech_extract/borehole/text.py::extract_soil_report`.
+- **In an AGS file**, the layers are the rows of the `GEOL` group of the
+  hole that was read (see section 3), and the description is their
+  `GEOL_DESC`. A density term is a term of that description that is
+  listed in `density_related_keywords` under `[parameters.borehole]`
+  (`geotech_extract/borehole/ags_miner.py::_density_layers`).
+- **In a PDF file**, `results/spt/pdf_pages.csv` gives each page that was
+  read, its log, and how many descriptions it gave.
+
+## 5. A velocity reading
+
+A velocity reading (`velocity_reading`) has no finding. The row of its
+profile names the file, the sheet and the column:
+
+```sql
+SELECT r.source_record_id, p.source_file, p.source_sheet, p.source_column,
+       p.source_location, p.source_kind, v.reading_number, v.depth_m,
+       v.velocity_m_per_s, v.lower_bound_m_per_s, v.upper_bound_m_per_s
+FROM velocity_reading AS v
+JOIN velocity_profile AS p ON p.velocity_profile_id = v.velocity_profile_id
+JOIN record AS r ON r.record_id = p.record_id
+WHERE v.velocity_profile_id = 40000001
+ORDER BY v.reading_number;
+```
+
+The practice workspace has no velocity profile, so this query gives no
+row there.
+
+- `source_column` is the header of the column of velocities, as the file
+  writes it. `source_location` names the location and the test within an
+  AGS file.
+- `lower_bound_m_per_s` and `upper_bound_m_per_s` are the bounds that the
+  file gives for the velocity, if it gives any.
+- `results/velocity/velocity_columns.csv` lists every column of
+  velocities that was found, and why each was taken or not. The README
+  explains it in the paragraph that begins
+  "`results/velocity/velocity_columns.csv` lists every velocity column".
+
+## 6. A dilatometer reading
+
+A dilatometer reading (`dilatometer_reading`) has no finding. The row of
+its test names the file and the sheet:
+
+```sql
+SELECT r.source_record_id, d.source_file, d.source_sheet, d.test_name,
+       d.push, d.source_kind, m.reading_number, m.depth_m, m.a_kpa, m.b_kpa
+FROM dilatometer_reading AS m
+JOIN dilatometer AS d ON d.dilatometer_id = m.dilatometer_id
+JOIN record AS r ON r.record_id = d.record_id
+WHERE m.dilatometer_id = 50000001
+ORDER BY m.reading_number;
+```
+
+The practice workspace has no dilatometer test, so this query gives no
+row there.
+
+- `test_name` is the name the file gives the test, as written; for an
+  AGS file, the location. `push` says which push of the test the readings
+  are of, where the file numbers them.
+- `results/dilatometer/dilatometer_sheets.csv` lists every sheet that was
+  looked at, and why each was read or not.
+- A groundwater level, a collapse depth or a predrill depth of a
+  dilatometer test is a supplemental value: see section 1, with
+  `test_kind` `dilatometer`.
+
+## 7. A value of the record
+
+The place, the dates and the status of a record (`latitude`, `longitude`,
+`position_origin`, `position_discrepancy_m`, `investigation_date`,
+`source_created_at`, `source_modified_at`, `source_status`) come from no
+file. They come from the [catalog](../glossary.md#catalog) of the source,
+through the record index that `gex index my-workspace` makes from it:
+
+```sql
+SELECT record_id, source_record_id, latitude, longitude, position_origin,
+       position_discrepancy_m, investigation_date, source_created_at,
+       source_modified_at, source_status
+FROM record
+WHERE source_record_id = '1';
+```
+
+To see the row of the record index, save this script as
+`record_index_row.py` and run it with `python record_index_row.py`:
+
+```python
+import pandas as pd
+
+WORKSPACE = "my-workspace"
+NZGD_ID = 1
+
+# The row of the record in the record index, which gex index made from the catalog.
+index = pd.read_csv(f"{WORKSPACE}/results/record_index.csv.gz")
+row = index[index["nzgd_id"] == NZGD_ID]
+columns = ["Latitude", "Longitude", "Northings", "Eastings", "position_origin"]
+columns += ["EndDate", "CreatedOn", "LastModifiedOn"]
+print(row[columns].T.to_string(header=False))
+```
+
+For the practice workspace you see:
+
+```text
+Latitude                                 -43.5
+Longitude                                172.5
+Northings                                  NaN
+Eastings                                   NaN
+position_origin  listed latitude and longitude
+EndDate                                    NaN
+CreatedOn                                  NaN
+LastModifiedOn                             NaN
+```
+
+- `latitude` and `longitude` are `Latitude` and `Longitude` of the index.
+  `position_origin` says which place of the source they were taken from.
+  Where the source lists both a latitude and longitude and a northing and
+  easting, `position_discrepancy_m` says how far apart the two places
+  are (`geotech_extract/db/records.py::_place`).
+- `investigation_date` is the day of `EndDate`; it is empty where
+  `EndDate` is empty or not a date in the form the package reads
+  (`geotech_extract/db/records.py::day`). `source_created_at` and
+  `source_modified_at` are `CreatedOn` and `LastModifiedOn`, in UTC
+  (`geotech_extract/db/records.py::utc`).
+- The catalog is the file that `investigation_catalog` under `[source]`
+  names. Where that is not set, and `root` under `[source]` is, it is the
+  sync's catalog, `<root>/nzgd/state/investigation_catalog.csv.gz`.
+
+## 8. A place name or a model value
+
+The site context (`site_context.db`) holds no value read from a file of
+the record. `gex index my-workspace` worked out its values from the place
+of the record (section 7), and `gex build-db my-workspace` wrote them to
+the file:
+
+```sql
+SELECT record_id, region, district, city, suburb
+FROM record_place_name
+WHERE record_id = 10000001;
+```
+
+```sql
+SELECT v.model, v.value, m.quantity, m.unit, m.raster_file, m.citation
+FROM record_model_value AS v
+JOIN model AS m ON m.model = v.model
+WHERE v.record_id = 10000001;
+```
+
+Run them with `run_query.py`: it opens the site context beside the
+curated database.
+
+- **A place name** is the name of the area, of the boundary files named
+  in `config.toml`, that holds the place of the record.
+  `gex index my-workspace` keeps the names it gave in
+  `location_assignments.csv.gz` of the workspace,
+  and a record keeps them from one build to the next
+  (`geotech_extract/context/location.py::classify_locations`).
+- **A model value** is the value of a published model at the place of
+  the record, read from the raster file that `raster_file` names
+  (`geotech_extract/context/rasters.py::sample_model_columns`). The
+  record index holds the same values, in its columns that begin with
+  `model_`.
+
+## 9. A decision of curation
+
+Curation decides which tests stand, and which values they keep.
+`curated.db` keeps each decision. `as_extracted.db` holds the tests as
+the files gave them, before curation: a test that stands has the same id
+in both.
+
+**What became of an id.** In `run_query.py`, after the line with
+`read.open_database`, add these lines:
+
+```python
+print(read.resolve(con, "cpt", 20000002))
+print(read.resolve_record(con, "2"))
+```
+
+For the practice workspace, the first line is:
+
+```text
+{'status': 'merged', 'kind': 'cpt', 'id': 20000002, 'record_id': 10000001, 'into_id': 20000001, 'rule': 'same test in a merged record', 'reason': None}
+```
+
+`status` is one of these:
+
+- `row`: the test stands under this id.
+- `merged`: it is a copy of the test `into_id`, by the `rule`. The table
+  `merged_test` (and `merged_record` for a record) keeps the `evidence`
+  that the rule compared.
+- `rejected`: it was left out, for the `reason`. The table
+  `rejected_test` keeps the `detail` of what was found. The table
+  `rejected_record` names a record that then had no test.
+- `retired`: an earlier build held it, and this one does not, for the
+  `reason` (table `retired_id`).
+- `unknown`: no build gave this id.
+
+**A value that copies state differently.**
+`reports/curation/value_conflicts.csv` of the workspace has a row for
+each value that the copies of a sounding, or the sheets of a record, state
+differently: the record, the `column`, the `values`, the sounding
+(`cpt_id`), the `sheets` that state them, the value `kept` (empty where
+none was given), and `why`. A sounding keeps a value that it states
+itself, and takes one from a copy only where it states none:
+
+- `geotech_extract/curate/values.py::fill_from` takes a value from a copy
+  of the sounding in another record;
+- `geotech_extract/curate/values.py::record_wide` takes a value that the
+  sheets of one record agree on, and none where they disagree.
+
+The practice workspace has no such row.
+
+**A predrill depth judged by the trace.** Where one sheet states more
+than one predrill depth, curation chooses among them by the trace: first
+a depth that the trace does not contradict, then a 0, last a depth that
+it contradicts. The trace contradicts a depth where it ends above it, or
+reads firm ground above it
+(`geotech_extract/curate/predrill.py::contradiction`). Where this changes
+the depth, `value_conflicts.csv` has a row for the column
+`predrill_depth_m`
+(`geotech_extract/curate/values.py::predrill_by_the_trace`).
+
+**An emptied channel.** Where the pore pressure of a sounding has one
+value in every reading, it was not measured: curation stores it empty, and
+keeps the sounding. The table `emptied_channel` keeps the channel and the
+value it had:
+
+```sql
+SELECT cpt_id, channel, constant_value_mpa, reading_count
+FROM emptied_channel
+WHERE cpt_id = 20000001;
+```
+
+The practice workspace has no emptied channel, so this query gives no
+row there.
+
+To see a value before curation, run the queries of sections 1 to 6 on
+`as_extracted.db`.
+
+## 10. A Vs30 estimate
+
+`gex vs30 my-workspace` writes its estimates to a file of their own,
+`databases/vs30_estimates.db`. Each row of `vs30_estimate` names the
+correlation (`vs_method`) and the way of making Vs30 (`vs30_method`), and
+gives the estimate, or the `reason` there is none. `vs30_input` gives
+what was assumed for the test, each with where it came from, and
+`vs30_run` gives the settings of the run. Save this script as
+`vs30_trace.py`:
+
+```python
+import sqlite3
+
+DATABASE = "my-workspace/databases/vs30_estimates.db"
+TEST_KIND = "borehole"  # "cpt" or "borehole"
+TEST_ID = 30000001
+
+con = sqlite3.connect(f"file:{DATABASE}?mode=ro", uri=True)
+
+# The estimates of the test: one row for each correlation and way of making Vs30.
+for row in con.execute(
+    "SELECT vs_method, vs30_method, outcome, reason, vs30_m_per_s"
+    " FROM vs30_estimate WHERE test_kind = ? AND test_id = ?",
+    (TEST_KIND, TEST_ID),
+):
+    print(row)
+
+# What was assumed for the test, and where each value came from.
+cursor = con.execute(
+    "SELECT * FROM vs30_input WHERE test_kind = ? AND test_id = ?",
+    (TEST_KIND, TEST_ID),
+)
+names = [column[0] for column in cursor.description]
+for name, value in zip(names, cursor.fetchone()):
+    print(f"{name:36} {value}")
+
+# The settings of the run that made the file.
+print(con.execute("SELECT settings FROM vs30_run").fetchone()[0])
+con.close()
+```
+
+```bash
+python vs30_trace.py
+```
+
+In the practice workspace, the boreholes are too shallow: each row of
+`vs30_estimate` has the outcome `not eligible`, and a `reason` such as
+`the profile does not reach 30 m`. The table `vs30_method` describes
+each method, with its citation. The README explains the file in its
+section [Vs30 estimates (optional)](../../README.md#vs30-estimates-optional).
+In a combined file with the estimates, `combined_with_vs30.db`, the same
+script runs: name that file in `DATABASE`.
+
+## Find the file
+
+The files of a record are in a folder named by NZGD's id of the record
+(`source_record_id`), not by the package's `record_id`. The workspace
+reads them from the first of these that it has:
+
+1. `<NZGD id>/` in the folder that `files_dir` under `[source]` names;
+2. else `<root>/nzgd/mirror/<NZGD id>/`, the sync's mirror, where `root`
+   under `[source]` is set;
+3. else `files/<NZGD id>/` in the workspace.
+
+The result files of a record are named by the same id, such as
+`results/cpt_trace/<NZGD id>.parquet`.
+
+**The file may be newer than the build.** The mirror holds NZGD's newest
+copy of each file. When NZGD changes a file, a sync takes the old copy
+to `<root>/nzgd/archive/<run>/`, in a folder of the record, and
+`manifest.tsv` there lists each file it took. A run is named by the time
+it began, in UTC, such as `20261201T102030Z-3`. `built_at` in the table
+`build_info` of your database gives the time of the build, in UTC. Look
+in the first run after `built_at` that took the file: its copy is the
+one the build read.
+
+**You have only the databases.** Then you have no mirror. Get the files
+of the record from NZGD, by NZGD's id. They can be newer than the files
+that the build read, if NZGD changed them after `built_at`.
 
 ## If it refuses
 
 `read.open_database` refuses a file that is not a database of a build.
 The last line of the error says why.
 
-| The last line you see | The usual cause | What to do |
-| --- | --- | --- |
-| `geotech_extract.read.ReadError: there is no file my-workspace/databases/curated.db` | The path is wrong. A relative path starts at the folder where you run the script. | Run the script from the folder that holds the workspace, or give the full path. |
-| `... ReadError: ... is the site context of a build: give the curated database first ...` | `DATABASE` names `site_context.db`. | Name `curated.db` or `as_extracted.db`. |
-| `... ReadError: ... is the file of the Vs30 estimates of a build ...` | `DATABASE` names `vs30_estimates.db`. | Name `curated.db`. |
-| `... ReadError: ... is a database without build_info ...` | The file is the old single database (the releases up to v0.9.0). | Its tables are not the tables of this page. Read [Moving from the old database](../migrating-from-the-old-shape.md). |
-| `... ReadError: ... was made with schema version ...` | Another version of the package made the database. | Open it without the check: in the script, write `con = sqlite3.connect(f"file:{DATABASE}?mode=ro", uri=True)` in place of the line with `read.open_database`, and add `import sqlite3` at the top. If the query then fails, use the version of the package that made the database (`git_commit` in its table `build_info`). |
+### There is no file
 
-The script runs, and no block has the quantity you look for:
+You see:
 
-- The id is not a test of this database. Curation may have merged it into
-  another test. In the script, after the line with `read.open_database`,
-  add `print(read.resolve(con, TEST_KIND, TEST_ID))`. It says what became
-  of the id, and `into_id` names the test that stands
-  (`geotech_extract/read.py::resolve`).
-- The column is empty for this test. An empty value has no row in
-  `value_source`. To see every finding of the test, the ones not chosen
-  too, use `geotech_extract/read.py::findings` (see
-  [Reading the databases](../../README.md#reading-the-databases)).
-- The value is a reading, not a supplemental value: see
-  [A reading of a test](#a-reading-of-a-test).
+```text
+geotech_extract.read.ReadError: there is no file my-workspace/databases/curated.db
+```
+
+The path is wrong. A short path starts at the folder where you run the
+script. Run the script from the folder that holds the workspace, or give
+the full path.
+
+### The site context, or the Vs30 file, given first
+
+You see one of these:
+
+```text
+... ReadError: ... is the site context of a build: give the curated database first ...
+... ReadError: ... is the file of the Vs30 estimates of a build ...
+```
+
+`DATABASE` names `site_context.db` or `vs30_estimates.db`. Name
+`curated.db` or `as_extracted.db`. Open the Vs30 file as in section 10.
+
+### The old single database
+
+You see `... ReadError: ... is a database without build_info ...`. The
+file is the old single database (the releases up to v0.9.0). Its tables
+are not the tables of this page. Read
+[Moving from the old database](../migrating-from-the-old-shape.md).
+
+### Another version of the package
+
+You see `... ReadError: ... was made with schema version ...`. Another
+version of the package made the database. Open it without the check: in
+the script, write `con = sqlite3.connect(f"file:{DATABASE}?mode=ro", uri=True)`
+in place of the line with `read.open_database`, and add `import sqlite3`
+at the top. If the query then fails, use the version of the package that
+made the database (`git_commit` in its table `build_info`).
 
 ## How to check the result
 
 - Open the file, go to the cell, and read the label and the value
   yourself. They must match `label_as_written` and `value_as_written`.
 - Check that the stored value is the value of the finding after its note
-  (here 1.5 m), and that its kind fits the column (step 1).
-- For a value of a CPT record, the same findings are in
-  `results/supplemental_values/supplemental_findings.csv` of the
-  workspace. Its columns `row` and `column` count from 0, as `label_row`
-  and `label_column` do.
-- To check a decision of curation, run the same script on
-  `as_extracted.db`. It holds every reading of every file before
-  curation, under the same ids.
+  (here 1.5 m), and that its kind fits the column (section 1).
+- Check that the file is the one the build read (see
+  [Find the file](#find-the-file)).
+- To check a decision of curation, run the same query on
+  `as_extracted.db`.
 
 ## Where the code is
 
-| What it does | Code |
-| --- | --- |
-| Reads the supplemental values of one sheet | `geotech_extract/cpt/supplemental.py::read_sheet` |
-| Reads the cell beside a label as a number | `geotech_extract/cpt/supplemental.py::_Reader._read_value` |
-| Keeps a groundwater level with its kind and its note | `geotech_extract/cpt/supplemental.py::_Reader._add_level` |
-| Lists the labels, with where each value stands | `geotech_extract/cpt/supplemental_labels.py::LABELS` |
-| Reads every sheet of a record, then chooses | `geotech_extract/cpt/supplemental_record.py::read_record` |
-| Chooses one value of each quantity among the findings | `geotech_extract/cpt/supplemental_choice.py::choose` |
-| Links a sounding to the findings that gave its values | `geotech_extract/db/findings.py::load_cpt` |
-| Chooses again in curation, among the copies of a sounding | `geotech_extract/curate/values.py::fill_from` |
-| Chooses the groundwater level of a borehole from its AGS file | `geotech_extract/borehole/groundwater.py::groundwater_level` |
-| Reads the values beside a dilatometer test | `geotech_extract/dilatometer/setup.py` |
-| Finds the table of a trace and the header of each column | `geotech_extract/cpt/tables.py::find_table` |
-| Reads a trace and brings it to metres and MPa | `geotech_extract/cpt/trace.py::read_trace` |
-| Reads an SPT test given by its increments | `geotech_extract/borehole/increments.py::read_drive` |
-| Finds the velocity profiles of a record | `geotech_extract/velocity/run.py::record_profiles` |
+- `geotech_extract/cpt/supplemental.py::read_sheet`: reads the
+  supplemental values of one sheet.
+- `geotech_extract/cpt/supplemental.py::_Reader._read_value`: reads the
+  cell beside a label as a number.
+- `geotech_extract/cpt/supplemental.py::_Reader._add_level`: keeps a
+  groundwater level with its kind and its note.
+- `geotech_extract/cpt/supplemental_labels.py::LABELS`: lists the labels,
+  with where each value stands.
+- `geotech_extract/cpt/supplemental_record.py::read_record`: reads every
+  sheet of a record, then chooses.
+- `geotech_extract/cpt/supplemental_choice.py::choose`: chooses one value
+  of each quantity among the findings.
+- `geotech_extract/db/findings.py::load_cpt`: links a sounding to the
+  findings that gave its values.
+- `geotech_extract/borehole/groundwater.py::groundwater_level`: chooses
+  the groundwater level of a borehole from its AGS file.
+- `geotech_extract/dilatometer/setup.py`: reads the values beside a
+  dilatometer test.
+- `geotech_extract/cpt/tables.py::find_table`: finds the table of a trace
+  and the header of each column.
+- `geotech_extract/cpt/trace.py::read_trace`: reads a trace and brings it
+  to metres and MPa.
+- `geotech_extract/borehole/increments.py::read_drive`: reads an SPT test
+  given by its increments.
+- `geotech_extract/velocity/run.py::record_profiles`: finds the velocity
+  profiles of a record.
+- `geotech_extract/curate/values.py::fill_from` and
+  `geotech_extract/curate/values.py::record_wide`: give a sounding a value
+  that its copies state.
+- `geotech_extract/curate/predrill.py::contradiction`: says whether a
+  trace contradicts a predrill depth.
+- `geotech_extract/read.py::resolve`: says what became of the id of a
+  test.
+- `geotech_extract/db/records.py::described`: makes the values of a
+  record from its row of the record index.
 
-For a borehole, `results/spt/ags_groundwater_readings.csv` lists every
-water reading of its AGS file, and why each was used or not.
+Each section above names the code of its own route too.
