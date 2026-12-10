@@ -22,7 +22,8 @@ open the databases read-only, and change nothing.
 
 The examples use the practice workspace of the repository's tests
 (`tests/synthetic_workspace.py`). Its records are made up. Your ids and
-values will differ.
+values will differ. To make it and its databases, follow steps 2 and 3 of
+[Getting started](../getting-started.md#2-make-the-practice-workspace).
 
 ## What kind of value is it?
 
@@ -237,6 +238,13 @@ and no column.
 
 **The rule that took the value.**
 
+- **The choice.** A sheet can give more than one finding of one
+  quantity. For a CPT file,
+  `geotech_extract/cpt/supplemental_choice.py::choose` takes one of them
+  when `gex extract my-workspace` reads the sheet: one of the best rank
+  (a groundwater level by its kind, below; a predrill depth that is not 0
+  before a 0), and of those, the first in the sheet. Its docstring gives
+  the whole rule. Curation can change the choice: see section 9.
 - **The kind** says which column the value can go to. The groundwater
   level is chosen only among `measured`, `derived` and `stated` findings,
   in that order. An `estimated` or `assumed` finding never becomes the
@@ -596,9 +604,13 @@ curated database.
 ## 9. A decision of curation
 
 Curation decides which tests stand, and which values they keep.
-`curated.db` keeps each decision. `as_extracted.db` holds the tests as
-the files gave them, before curation: a test that stands has the same id
-in both.
+`geotech_extract/cpt/supplemental_choice.py::choose` chooses every value of
+a sounding at extraction (section 1); curation may then change it, by the
+routes below. A value that curation did not change has the same value in
+`as_extracted.db`, and no row for its sounding and column in
+`reports/curation/value_conflicts.csv`. `curated.db` keeps each
+decision. `as_extracted.db` holds the tests as the files gave them,
+before curation: a test that stands has the same id in both.
 
 **What became of an id.** In `run_query.py`, after the line with
 `read.open_database`, add these lines:
@@ -638,10 +650,12 @@ none was given), and `why`. Three functions choose:
   sheets of one sounding in one record: the sheet of its trace, the
   sheets of values tied to it, and the copies folded into it. It takes
   the value as the reader ranks the values (such as a measured level
-  before a stated one), then the value of the sheet of the trace, then the
-  value most sheets state, then the value of the first sheet in the order
-  of the source. `why` names the step that decided. This choice can
-  replace what the sounding's own sheet states.
+  before a stated one; a predrill depth by the trace, as in the paragraph
+  below), then the value of the sheet of the trace, then the value most
+  sheets state, then the value of the first sheet in the order of the
+  source. `why` names the first step of this order that sets the kept
+  value apart from the others. This choice can replace what the
+  sounding's own sheet states.
 - `geotech_extract/curate/values.py::fill_from` takes a value from a copy
   of the sounding in another record. There a sounding keeps a value that
   it states itself, and takes one from the copy only where it states none.
@@ -650,15 +664,18 @@ none was given), and `why`. Three functions choose:
 
 The practice workspace has no such row.
 
-**A predrill depth judged by the trace.** Where one sheet states more
-than one predrill depth, curation chooses among them by the trace: first
+**A predrill depth judged by the trace.** Where one sheet, or the sheets
+of one sounding, state more than one predrill depth, curation chooses
+among them by the trace: first
 a depth that the trace does not contradict, then a 0, last a depth that
 it contradicts. The trace contradicts a depth where it ends above it, or
 reads firm ground above it
 (`geotech_extract/curate/predrill.py::contradiction`). Where this changes
 the depth, `value_conflicts.csv` has a row for the column
 `predrill_depth_m`
-(`geotech_extract/curate/values.py::predrill_by_the_trace`).
+(`geotech_extract/curate/values.py::predrill_by_the_trace` for one sheet,
+`geotech_extract/curate/values.py::of_the_cluster` for the sheets of a
+sounding).
 
 **An emptied channel.** Where the pore pressure of a sounding has one
 value in every reading, it was not measured: curation stores it empty, and
