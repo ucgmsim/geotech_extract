@@ -5,7 +5,7 @@
   the Python you will meet in the code, how to show what a change did, and
   where to change what.
 - **When you need it:** before you change a line of the package, or when a
-  recipe sends you here because it cannot mend your case.
+  recipe sends you here because it cannot fix your case.
 - **Before you start:** a clone of the repository with its environment, as
   [Getting started](getting-started.md) makes it, and the programs git and
   uv. If you work with a coding assistant, read [AGENTS.md](../AGENTS.md)
@@ -201,19 +201,21 @@ secrets and the logging that a test set up.
 ### When you type git commit
 
 The hook that lefthook installed runs three checks on the Python files
-you staged. They mend what they can and report the rest. They never stop a
+you staged. They fix what they can and report the rest. They never stop a
 commit:
 
-1. **ruff check, with mending:** finds faults in the code, by the rules
+1. **ruff check, with fixes:** finds faults in the code, by the rules
    under "[tool.ruff.lint]" in [pyproject.toml](../pyproject.toml). It
-   mends some, such as an import that nothing uses.
+   fixes some, such as an import that nothing uses.
 2. **ruff format:** writes the layout of the code (spaces, line ends,
    quotes) in the one form the package uses.
 3. **ty check:** checks the types that the code states (see
    [Type hints](#type-hints)), in the whole package.
 
-What ruff mended is put into the commit. So read what it printed: a fault
-it could not mend is in your commit now. These checks are set in
+What ruff fixed is put into the commit. So read what it printed: a fault
+it could not fix is in your commit now. The last line of lefthook says,
+for example, 3 passed: that means only that the three checks ran, not
+that they found nothing. These checks are set in
 [lefthook.yml](../lefthook.yml), which brings in the file lefthook/ci.yml
 of the repository ucgmsim/meta-ci-action: lefthook fetches it when you
 install the hooks.
@@ -225,8 +227,11 @@ one fails: ruff check, ruff format --check, ty check, npdlint, deptry,
 every test, and yamllint for a changed YAML file. Each gate runs only if
 the push changes a file of its kind: the tests run only when a Python file
 changed. So a push that changes only a guide runs no test: run
-uv run pytest tests/test_docs.py yourself. GitHub runs the same checks
-again for a pull request and for the branch main. It also checks that
+uv run pytest tests/test_docs.py yourself. To find what the push changes,
+lefthook compares the branch with the branch it pushes to, or, for a new
+branch, with the main branch of the remote. If it finds neither, it checks
+every file and runs every test. GitHub runs the same checks again for a
+pull request and for the branch main. It also checks that
 the tests run 95% of the lines of the package (the files listed under
 "[tool.coverage.run]" in [pyproject.toml](../pyproject.toml) aside), and
 that no commit message holds a link to an assistant's session.
@@ -243,7 +248,7 @@ uv run pytest
 ```
 
 Each must end without a complaint. Never skip a check, and never commit
-with git's option that turns the hooks off. If you cannot mend a
+with git's option that turns the hooks off. If you cannot fix a
 complaint, ask for help (see [Ask an assistant](#ask-an-assistant-for-help)).
 
 ### What each check says, and what to do
@@ -260,7 +265,7 @@ D103 Missing docstring in public function
 
 `D103`: a function has no docstring. Write one, in the form of the
 functions around it. `ANN001`: a parameter has no type hint; add one. The
-line under the code gives the file, the line and the column. The rules are
+line that begins `-->` gives the file, the line and the column. The rules are
 explained at https://docs.astral.sh/ruff/rules/.
 
 **ruff format --check.** It says `1 file would be reformatted` and shows
@@ -280,7 +285,7 @@ error[invalid-return-type]: Return type does not match returned value
    |            ^^^^^^^^ expected `int`, found `str`
 ```
 
-The type hint says one thing, and the code gives another. Mend the one
+The type hint says one thing, and the code gives another. Fix the one
 that is wrong. ty does not check the files listed under "[tool.ty.src]"
 in [pyproject.toml](../pyproject.toml); that list may only grow shorter.
 
@@ -309,13 +314,15 @@ agreed, add it under "dependencies" in [pyproject.toml](../pyproject.toml),
 run uv sync --all-extras --dev (it also writes [uv.lock](../uv.lock)),
 and commit the two files together.
 
-**A link to a session in a commit message.** Nothing stops it when you
-commit. Then the test
+**A link to a session in a commit message.** A coding assistant may end
+its commit messages with a line that begins Claude-Session: and holds
+such a link. Nothing stops it when you commit. Then the test
 `tests/test_repo_hygiene.py::test_commit_messages_have_no_session_links`
 fails the next time the tests run, and the check on GitHub fails too. If
-it is your last commit, run git commit --amend: the message opens in your
-editor. Take the line out, save and close. For an older commit, ask for
-help before you change the history.
+it is your last commit, and you have not pushed it, run
+git commit --amend: the message opens in your editor. Take the line out,
+save and close. For an older commit, or one you pushed, ask for help
+before you change the history.
 
 **Data or a private path in a commit.**
 `tests/test_repo_hygiene.py::test_tracked_files_are_clean` fails when a
