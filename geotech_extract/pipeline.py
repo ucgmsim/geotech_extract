@@ -921,6 +921,9 @@ def extract(
         ),
     )
 
+    # Each kind runs inside _stating, which first removes the kind's earlier
+    # results and what a killed run of it left (_clear), and states what the
+    # new results were made from when the kind ends.
     if "cpt" in wanted:
         from geotech_extract.cpt.run import extract_cpt_soundings
 
