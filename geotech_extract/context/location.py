@@ -62,7 +62,7 @@ def read_boundaries(path: Path) -> gpd.GeoDataFrame:
 
 
 def _in_the_system_of(
-    points: gpd.GeoDataFrame, boundaries: gpd.GeoDataFrame, what: str
+    points: gpd.GeoDataFrame, boundaries: gpd.GeoDataFrame
 ) -> gpd.GeoDataFrame:
     """Take points into the coordinate system of boundaries.
 
@@ -71,25 +71,15 @@ def _in_the_system_of(
     points : gpd.GeoDataFrame
         The points, in the system they state.
     boundaries : gpd.GeoDataFrame
-        The boundaries.
-    what : str
-        What the boundaries are, for the refusal.
+        The boundaries, in the system they state (:func:`read_boundaries`
+        refuses a file that states none).
 
     Returns
     -------
     gpd.GeoDataFrame
         The points as they are where the two systems are one, so that their
         coordinates stay bit for bit; else the points transformed.
-
-    Raises
-    ------
-    PipelineError
-        If the boundaries state no coordinate system.
     """
-    if boundaries.crs is None:
-        raise PipelineError(
-            f"the {what} states no coordinate system: no record can be placed in it"
-        )
     if points.crs == boundaries.crs:
         return points
     return points.to_crs(boundaries.crs)
@@ -108,10 +98,12 @@ def classify_locations(
         Columns `nzgd_id`, `Latitude`, `Longitude` (WGS84). NaN or
         out-of-polygon coordinates classify as "unclassified".
     district_gdf : gpd.GeoDataFrame
-        LINZ land districts; field `name` becomes `region`.
+        LINZ land districts, as :func:`read_boundaries` reads them, with
+        their coordinate system; field `name` becomes `region`.
     suburbs_gdf : gpd.GeoDataFrame
-        LINZ suburbs and localities; `territoria` becomes `district`,
-        `major_na_2` becomes `city`, `name_ascii` becomes `suburb`.
+        LINZ suburbs and localities, read the same way; `territoria`
+        becomes `district`, `major_na_2` becomes `city`, `name_ascii`
+        becomes `suburb`.
 
     Returns
     -------
@@ -120,11 +112,6 @@ def classify_locations(
         each name as the boundary file writes it, in input order. A point is
         joined to each frame in the frame's own coordinate system, so that a
         point near a boundary is decided where the boundary is drawn.
-
-    Raises
-    ------
-    PipelineError
-        If a frame states no coordinate system.
     """
     points = gpd.GeoDataFrame(
         points_df[["nzgd_id"]].copy(),
@@ -133,13 +120,13 @@ def classify_locations(
     )
 
     district_hits = gpd.sjoin(
-        _in_the_system_of(points, district_gdf, "land districts"),
+        _in_the_system_of(points, district_gdf),
         district_gdf[["name", "geometry"]],
         how="left",
         predicate="within",
     ).drop_duplicates(subset="nzgd_id")
     suburb_hits = gpd.sjoin(
-        _in_the_system_of(points, suburbs_gdf, "suburbs and localities"),
+        _in_the_system_of(points, suburbs_gdf),
         suburbs_gdf[["territoria", "major_na_2", "name_ascii", "geometry"]],
         how="left",
         predicate="within",

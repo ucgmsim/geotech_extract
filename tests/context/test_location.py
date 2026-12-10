@@ -175,17 +175,6 @@ def test_boundaries_in_the_points_own_system_are_joined_as_they_are(
     assert out["suburb"].tolist() == ["Aranui"]
 
 
-@pytest.mark.parametrize("which", ["districts", "suburbs"])
-def test_boundaries_that_state_no_system_are_refused(which: str) -> None:
-    district_gdf, suburbs_gdf = _toy_gdfs()
-    stated = {"districts": district_gdf, "suburbs": suburbs_gdf}
-    stated[which] = stated[which].set_crs(None, allow_override=True)
-    points = pd.DataFrame({"nzgd_id": [10], "Latitude": [-43.5], "Longitude": [172.5]})
-
-    with pytest.raises(PipelineError, match="states no coordinate system"):
-        classify_locations(points, stated["districts"], stated["suburbs"])
-
-
 def test_a_boundary_file_that_states_no_system_is_refused_when_read(
     tmp_path: Path,
 ) -> None:
