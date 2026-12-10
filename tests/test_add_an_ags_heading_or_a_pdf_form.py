@@ -223,6 +223,8 @@ def _check_the_result(folder: Path) -> str:
             retired.append(set(con.execute(rows).fetchall()))
     assert f"retired={len(retired[0])}," in printed["build-db"]
     assert retired[1] <= retired[0], "rows of retired_id only after"
+    on_practice = f"({len(retired[0])} on the practice workspace)"
+    assert on_practice in _prose_of("How to check the result")
     return printed["compare"]
 
 
@@ -317,6 +319,29 @@ def _the_lines_that_teach_the_heading() -> list[tuple[str, str]]:
         (columns.group(), f"{columns.group()}\n{constant}"),
         (under, f"{under}{lines}"),
     ]
+
+
+def test_the_page_says_where_to_check_above_the_steps_of_the_check() -> None:
+    """The safeguard for the real data stands, in its words, above step 1.
+
+    No run can hold this paragraph: it says what a person must not do on the
+    real data. So its words are held here: the practice workspace first, the
+    word of the person, a copy of the registry of ids named by
+    ``id_registry``, the databases never handed over, and ids given for good.
+    """
+    said = _prose_of("How to check the result")
+    where = said.index("Where you check.")
+    first_step = said.index("Extract the stage again")
+    assert where < first_step
+    paragraph = said[where:first_step]
+    for words in (
+        "on the practice workspace first",
+        "only with the word of the person responsible for the databases",
+        "a workspace whose `id_registry` names a copy of the registry of ids",
+        "never hand them over",
+        "A build that numbers with the shared registry gives its ids for good",
+    ):
+        assert words in paragraph, f"{RECIPE.name}: Where you check lacks: {words}"
 
 
 def test_a_heading_of_the_page_is_not_read_then_taught_as_the_page_shows(
