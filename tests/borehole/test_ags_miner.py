@@ -214,10 +214,11 @@ def test_each_file_has_a_row_of_what_was_extracted_from_it(
     )
 
 
-def test_a_run_without_ags_files_writes_no_status_file(
+def test_a_run_without_ags_files_writes_the_status_file_with_its_header_alone(
     tmp_path: Path,
     default_parameters: BoreholeParameters,
 ) -> None:
+    """As the log is written: a run of fewer records writes every file of the whole run."""
     warnings_dir = tmp_path / "ags_warnings"
 
     ags_miner.mine_borehole_log(
@@ -229,8 +230,15 @@ def test_a_run_without_ags_files_writes_no_status_file(
         default_parameters,
     )
 
-    assert warnings_dir.is_dir()
-    assert list(warnings_dir.iterdir()) == []
+    assert [path.name for path in warnings_dir.iterdir()] == [
+        "all_spt_ags_extraction_status.csv"
+    ]
+    assert (warnings_dir / "all_spt_ags_extraction_status.csv").read_text() == (
+        ",".join(ags_miner.STATUS_COLUMNS) + "\n"
+    )
+    assert (tmp_path / "ags_log.csv").read_text() == (
+        ",".join(ags_miner.LOG_COLUMNS) + "\n"
+    )
 
 
 def test_worker_processes_use_the_parameters_they_are_given(

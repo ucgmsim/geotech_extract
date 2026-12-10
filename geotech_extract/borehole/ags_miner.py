@@ -2621,11 +2621,10 @@ def _write_status(warnings_dir: Path, statuses: Sequence[dict[str, Any]]) -> Non
     warnings_dir : Path
         The folder that receives ``all_spt_ags_extraction_status.csv``.
     statuses : Sequence[dict[str, Any]]
-        The row of each file (see :func:`_status`). Without any, no file
-        is written.
+        The row of each file (see :func:`_status`). Without any, the file
+        has its header alone, as the log has: a run over fewer records
+        writes every file that a run over all of them writes.
     """
-    if not statuses:
-        return
     status_df = pd.DataFrame(list(statuses), columns=pd.Index(STATUS_COLUMNS))
     status_df.sort_values(by=["nzgd_id", "file_name"], inplace=True, ignore_index=True)
     with atomic_path(warnings_dir / "all_spt_ags_extraction_status.csv") as temporary:
