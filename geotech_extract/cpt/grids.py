@@ -946,7 +946,12 @@ def text_grid(data: bytes) -> list[list[Any]]:
             delimited = _with_decimal_points(delimited)
         found = _rows_and_numbers_of_a_table(delimited)
         ways.append(((*found, sample.count(delimiter)), delimited))
-    return max(ways, key=lambda way: way[0])[1]
+    # The first way that gives the most, by the three numbers in turn.
+    best_score, best_grid = ways[0]
+    for score, grid in ways[1:]:
+        if score > best_score:
+            best_score, best_grid = score, grid
+    return best_grid
 
 
 def _ags_grid(data: bytes) -> list[list[Any]]:
