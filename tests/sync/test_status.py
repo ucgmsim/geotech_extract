@@ -1521,6 +1521,11 @@ def test_a_log_left_by_a_command_cut_off_is_read_or_refused_in_one_line(
         found = _read(workspace, config)
     assert found["run"]["note"] == "written by a command cut off"
     assert set(_tree(folder)) == names
+    # As the README says.
+    assert (
+        "Where the index is there, status reads the log through it, whether the"
+        " caller may write in `state/` or not."
+    ) in " ".join(README.read_text(encoding="utf-8").split())
 
     # Without the log's index, a reader must write one beside the store.
     index.unlink()
@@ -1531,13 +1536,39 @@ def test_a_log_left_by_a_command_cut_off_is_read_or_refused_in_one_line(
     (line,) = result.stderr.splitlines()
     owner = pwd.getpwuid(os.getuid()).pw_name
     assert line.startswith(f"Error: the sync's store {store.resolve()} cannot be read")
-    assert f"owned by {owner}" in line
+    # The caller owns the folder: no other account is named.
+    assert line.endswith(
+        f"which SQLite can take in only by writing in {store.resolve().parent}, and"
+        " here it could not. The next gex sync run takes the changes in, and then"
+        " gex sync status can read the store. Nothing was changed"
+    )
+    assert "run as" not in line
     with _read_only(folder):
         assert _error_of(workspace) == (
             "left_by_a_command_cut_off",
             line.removeprefix("Error: "),
         )
+    # Given by another account, the words name the folder's owner.
+    with (
+        _read_only(folder),
+        unittest.mock.patch.object(
+            status.os, "geteuid", return_value=_an_account_not(os.getuid())
+        ),
+    ):
+        _, words = _error_of(workspace)
+    other = pwd.getpwuid(_an_account_not(os.getuid())).pw_name
+    assert words.endswith(
+        f"and here it could not: gex sync status runs as {other}, and the folder is"
+        f" owned by {owner}. The next gex sync run, run as {owner}, takes the"
+        " changes in, and then gex sync status can read the store. Nothing was"
+        " changed"
+    )
     assert _tree(folder) == before
+
+
+def _an_account_not(uid: int) -> int:
+    """The id of an account of this machine other than ``uid``."""
+    return next(user.pw_uid for user in pwd.getpwall() if user.pw_uid != uid)
 
 
 # The JSON, the README, and the command.

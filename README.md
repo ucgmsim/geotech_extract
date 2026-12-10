@@ -1224,12 +1224,14 @@ folder another account owns, as the other `gex sync` commands do. While a
 naming the command, and does not read the store, which that command is
 writing. The one case: a command cut off in the middle of a write (a kill,
 a power cut) can leave changes in a log beside the store
-(`sync.sqlite-wal`, in `state/`) that SQLite reads only by writing in
-`state/`. Where the caller may write there, SQLite writes the index of the
-log, `sync.sqlite-shm`, as any reader of the store does, and leaves the
-store and the log as they are; where the caller may not, status is refused
-in one line that names the folder's owner, and the next `gex sync run`,
-run by that owner, takes the log in.
+(`sync.sqlite-wal`, in `state/`), which SQLite reads through the log's
+index, `sync.sqlite-shm`, beside it. Where the index is there, status reads
+the log through it, whether the caller may write in `state/` or not. Where
+it is not, and the caller may write there, SQLite writes it, as any reader
+of the store does, and leaves the store and the log as they are. Where the
+caller may not, status is refused in one line, which names the folder's
+owner if that is another account, and the next `gex sync run`, run as the
+folder's owner, takes the log in.
 
 For a run that stopped at its plan, it prints this (a made-up sync folder
 of the tests, `tests/sync/states.py`, in the state `stopped-at-plan`,

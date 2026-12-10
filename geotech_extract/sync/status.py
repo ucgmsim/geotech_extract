@@ -292,8 +292,8 @@ def read_status(
     SyncStop
         If the store cannot be read, is not a sync store, or is of another
         schema version than this one; or if it can be read only by writing
-        beside it (a log left by a command cut off), which this account may
-        not do. Nothing is changed.
+        beside it (a log left by a command cut off), which could not be done
+        here. Nothing is changed.
     OSError
         If the lock file cannot be opened for reading, or is a symbolic link.
     """
@@ -607,15 +607,23 @@ def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> tuple[str, str]:
     store, state = layout.store.resolve(), layout.state.resolve()
     needs_writing = name.startswith("SQLITE_READONLY") or name == "SQLITE_CANTOPEN"
     if needs_writing and _left_by_a_command_cut_off(layout.store):
-        owner = _account(layout.state.stat().st_uid)
+        # Another account is named only where it is not the caller's own: the
+        # owner may also be refused, by a folder it may not write in, or by a
+        # journal that a store open read-only cannot take in.
+        caller, owner = os.geteuid(), layout.state.stat().st_uid
+        by, run_as = "", ""
+        if caller != owner:
+            by = (
+                f": gex sync status runs as {_account(caller)}, and the folder is"
+                f" owned by {_account(owner)}"
+            )
+            run_as = f", run as {_account(owner)},"
         return "left_by_a_command_cut_off", (
             f"the sync's store {store} cannot be read without writing"
             f" ({error}): a command that was cut off left changes beside it,"
-            f" which SQLite can read only by writing in {state}, and"
-            f" gex sync status runs here as {_account(os.geteuid())}, who may"
-            f" not write there. The folder is owned by {owner}: the next gex sync run, run"
-            f" as {owner}, takes the changes in, and then gex sync status can"
-            " read the store. Nothing was changed"
+            f" which SQLite can take in only by writing in {state}, and here it"
+            f" could not{by}. The next gex sync run{run_as} takes the changes in,"
+            " and then gex sync status can read the store. Nothing was changed"
         )
     return "other", (
         f"the sync's store {store} cannot be read ({error}), so how the"

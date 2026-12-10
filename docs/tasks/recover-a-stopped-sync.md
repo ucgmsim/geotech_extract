@@ -786,12 +786,13 @@ use the newest version of the package, and change nothing in the store.
 #### `the sync's store <path> cannot be read without writing`
 
 Usual cause: a command was cut off (a kill, a power cut) while it wrote
-the store, and left its changes in a log beside it. SQLite reads that log
-only by writing in `state/`, and the account you work as may not write
-there. The message names the account that owns the folder.
+the store, and left its changes beside it. SQLite can take them in only by
+writing in `state/`, and here it could not. Where the folder is owned by
+another account than the one you work as, the message names both.
 
-What to do: work as that account. Its `gex sync status` reads the store,
-and its next `gex sync run` takes the changes in.
+What to do: run `gex sync run "$SYNC"` as the account that owns the folder
+(yours, if the message names no other): it takes the changes in, and then
+`gex sync status` reads the store.
 
 #### `is not a sync store: it has no table store_info`
 
