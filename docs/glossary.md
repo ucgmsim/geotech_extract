@@ -326,11 +326,16 @@ Also written as: the table `spt_test`; the group `ISPT` of an AGS file.
 
 ### N value
 
-The count of blows of an SPT test that the package stores as its result.
-It is empty when the test was refused.
+The count of blows of an SPT test that the package stores as its result:
+the blows of the main drive. Where a file gives the blows of each
+increment, it is their sum over a complete main drive of 300 mm; else it
+is the total the file gives. It is empty where the test was refused, where
+the main drive stopped short, and where the file does not let the count be
+known.
 
-Also written as: `n_value` (table `spt_test`); `ISPT_NVAL` (AGS file);
-`nval_as_written` (as the file writes it); `N =` in a PDF log.
+Also written as: `n_value` (table `spt_test`); `ISPT_MAIN`, else
+`ISPT_NVAL` (AGS file); `nval_as_written` (as the file writes it); `N =`
+in a PDF log.
 
 ### seating drive, main drive and increment
 
@@ -476,6 +481,9 @@ they give the cell of the label, not of the value. The value stands to the
 right of the label, under it, or in the same cell. A finding of a borehole
 or of an AGS file has no row and no column.
 
+A finding's number, `finding_id`, is not kept from one build to the
+next: to name a finding to someone, give its file, sheet and cell.
+
 Also written as: the table `finding`, with `finding_id`, `label_row` and
 `label_column`; the files `supplemental_findings.csv` (columns `row` and
 `column`) and `dilatometer_findings.csv`; `read.findings`.
@@ -558,8 +566,8 @@ defaults are in `geotech_extract/resources/defaults.toml`. A workspace
 changes one under `[parameters]` in its `config.toml`.
 
 Also written as: `build_info.settings`, `curation_run.settings` and
-`vs30_run` (the settings a database was made with); `parameters` in each
-statement.
+`vs30_run.settings` (the settings a database was made with); `parameters`
+in the statement of each stage of `gex extract`.
 
 ### step
 
@@ -571,7 +579,8 @@ before it wrote.
 ### record index
 
 The table of every record of the catalog, with the place names and model
-values of each. `gex index` makes it, and every later step reads it.
+values of each. `gex index` makes it, and `gex extract`, `gex build-db`
+and `gex summary` read it.
 
 Also written as: `results/record_index.csv.gz`; `build_info.catalog` (the
 name and SHA-256 of the record index that `gex build-db` read).
@@ -642,8 +651,9 @@ lists the files.
 
 ### statement
 
-A file that a step writes when it ends. It says what the step's results
-were made from, and the version and commit of the package. For a stage of
+A file that `gex index`, and each stage of `gex extract`, writes when it
+ends. It says what the results were made from, and the version and commit
+of the package. For a stage of
 `gex extract` that is the record index, the state of the source files and
 the settings. A step that stops leaves no statement, and `gex build-db`
 refuses results without one.
@@ -754,7 +764,8 @@ context, for whoever wants one file.
 
 Also written as: `databases/combined.db`; the role `combined`
 (`build_info.role`); `databases/combined_with_vs30.db` (with the Vs30
-estimates, from `gex combine --with-vs30`).
+estimates, from `gex combine --with-vs30`; its role is
+`combined with vs30 estimates`).
 
 ### summary
 
@@ -770,9 +781,10 @@ An estimate of Vs30, the time-averaged shear wave velocity of the top
 30 m, from a sounding or from the SPT tests of a borehole, by a published
 correlation. The estimates are not part of the published database.
 
-Also written as: `databases/vs30_estimates.db`; `gex vs30`; the tables
-`vs30_estimate`, `vs30_input`, `vs30_method` and `vs30_run`; `not
-eligible` (an `outcome` with no estimate).
+Also written as: `databases/vs30_estimates.db`, whose role is
+`vs30 estimates`; `gex vs30`; the tables `vs30_estimate`, `vs30_input`,
+`vs30_method` and `vs30_run`. The `outcome` of an estimate is `estimated`,
+`not eligible` or `failed`; only `estimated` has a value.
 
 ### report
 
@@ -780,8 +792,9 @@ A file that the package writes for a person to read. Examples:
 `results/cpt_sheets.csv` (each sheet of a CPT record and what it gave),
 the files of `reports/curation/`, and the `report.txt` of a run of the
 sync. Two other meanings: a PDF document among the files of a record, and,
-in the borehole stage, what one file gives of a borehole (one file of
-`results/spt/records/` for each report of a record).
+in the borehole stage, what the AGS file or the PDF logs of a record give
+of its borehole (the files `results/spt/records/ags/<NZGD id>.json` and
+`results/spt/records/pdf/<NZGD id>.json`).
 
 ### data dictionary
 
@@ -922,11 +935,16 @@ Also written as: `taken up` (events of the store and the run's log).
 
 ### abandon
 
-To end a run that waits before its apply, with no request to NZGD and no
-file moved. The next run lists NZGD again from the start. This is right
-when the plan no longer fits the folder, for example after a mistake in
-`config.toml` that you have fixed. A run in its apply or its catalog
-cannot be abandoned: the next `gex sync run` finishes it.
+To end, by hand, a run that has not yet begun to change the mirror
+(before its `apply` phase), with no request to NZGD and no file moved. The
+next run lists NZGD again from the start. This is right when the plan no
+longer fits the folder: for example, a run stopped by a plan that the
+apply would refuse. A run in its `apply` or `catalog` phase cannot be
+abandoned: the next `gex sync run` finishes it.
+
+A verify can be abandoned too, at any point, since a verify moves nothing.
+What it marked stays marked, and the next `gex sync verify` begins a new
+pass.
 
 Also written as: `--abandon` of `gex sync run` and of `gex sync verify`;
 `abandoned by hand` (the note of the run).
@@ -955,6 +973,11 @@ file store, by their length, and by their MD5 where the file store gives
 one. A file that differs is only marked: the next `gex sync run` takes its
 copy to the archive and fetches it again. A verify moves no file.
 
+### API
+
+The way in which a program, such as the sync, asks NZGD over the web for
+its list of records and for the links to their files. It needs a key.
+
 ### file store and blob
 
 NZGD keeps the files themselves in a file store apart from its API. A
@@ -969,8 +992,8 @@ variable `NZGD_API_KEY` only. Never write it in a file.
 ### no longer listed
 
 A record that NZGD listed before and no longer lists. The first run that
-does not find it marks it first missed; when the next run does not find it
-either, it is no longer listed, and its files go to the archive.
+does not find it only notes that it is missing. When the next run does not
+find it either, it is no longer listed, and its files go to the archive.
 
 Also written as: `no longer listed` (`record.source_status`);
 `no_longer_in_nzgd` (`State` in the catalog).
@@ -982,7 +1005,9 @@ do not change the same files at once. A command that finds a lock held is
 refused, and its line names the holder.
 
 Also written as: `<root>/nzgd/state/lock` (the source); `id_registry.lock`
-beside the registry of ids; `.lock` in a workspace.
+beside the registry of ids; `.lock` in a workspace. Beside a lock that
+several commands may hold at once, a folder such as
+`state/id_registry.lock.holders/` holds a note for each holder.
 
 ## One quantity, many names
 

@@ -96,7 +96,8 @@ build. The README lists the commands in order, in its section
   one record of its answer is read by
   `geotech_extract/sync/listing.py::parse_record`.
 
-`gex sync verify` checks held files against NZGD's file store. It changes
+`gex sync verify` checks the files of the mirror against NZGD's file
+store. It changes
 nothing in the mirror, the archive or `staging/`. Its report and its log
 are in `state/runs/<verify>/`. Code:
 `geotech_extract/sync/verify.py::verify`.
@@ -127,9 +128,10 @@ The README explains the sync in its section
   `geotech_extract/context/record_index.py::build_record_index`.
 
 A new workspace has no `location_assignments.csv.gz`, and `gex index`
-stops and says so. Copy the file from the workspace of the last build, or
-give `--new-location-assignments` to give every record its place names
-again, from the boundary files.
+stops and says so. For the real data, copy the file from the workspace of
+the last build. Only for a first build, or for the practice workspace,
+give `gex index` the option `--new-location-assignments`: it gives every
+record its place names anew, from the boundary files.
 
 `gex index` prints the records that have no place, by NZGD's id. This is
 not an error of the run: the catalog gives these records no place. They
@@ -137,9 +139,9 @@ stay in the index, with the place names `unclassified`.
 
 ## 4. The results: `gex extract`
 
-- **Reads:** the record index, the files of each record (the mirror, the
-  folder that `files_dir` names, or else the workspace's `files/`), and the
-  settings under `[parameters]`.
+- **Reads:** the record index, the files of each record (the folder that
+  `files_dir` names; else, where `root` is set, the mirror; else the
+  workspace's `files/`), and the settings under `[parameters]`.
 - **Writes:** the files below under `results/`, and a statement for each
   stage in `results/statements/<stage>.json`.
 - **Code:** `geotech_extract/pipeline.py::extract`, which runs the four
@@ -148,8 +150,8 @@ stay in the index, with the place names `unclassified`.
 | Stage | Records it reads | What it writes under `results/` | Code: start here |
 | --- | --- | --- | --- |
 | `cpt` | records of type `SCP`: their workbooks and text files, and their AGS files where no other file gives a trace | `cpt_trace/` (one file of traces for each record), `failed_cpt_trace/`, `cpt_sheets.csv` (each sheet, and what it gave), `supplemental_values/` (four files of the supplemental values) | `geotech_extract/cpt/run.py::extract_cpt_soundings` |
-| `spt` | records whose `TypeDisplay` is listed in `record_types` under `[parameters.borehole]`: one AGS file and every PDF log | `spt/records/` (one file for each report of a record), `spt/ags_groundwater_readings.csv`, `spt/ags_spt_increments.csv`, `spt/pdf_pages.csv`, `spt/ags_log.csv`, `spt/ags_warnings/` | `geotech_extract/borehole/run.py::mine_boreholes` |
-| `velocity` | the spreadsheets of every record, and the AGS file of a dilatometer record whose spreadsheets give no profile | `velocity/velocity_columns.csv` (each velocity column, and the decision), `velocity/velocity_measurements.csv` | `geotech_extract/velocity/run.py::extract_velocity_profiles` |
+| `spt` | records whose `TypeDisplay` is listed in `record_types` under `[parameters.borehole]`: one AGS file and every PDF log | `spt/records/` (`ags/<NZGD id>.json` and `pdf/<NZGD id>.json`: what the AGS file and the PDF logs of each record give; and the mark `complete`), `spt/ags_groundwater_readings.csv`, `spt/ags_spt_increments.csv`, `spt/pdf_pages.csv`, `spt/ags_log.csv`, `spt/ags_warnings/` | `geotech_extract/borehole/run.py::mine_boreholes` |
+| `velocity` | the spreadsheets and text files of every record, and the AGS file of a dilatometer record whose spreadsheets give no profile | `velocity/velocity_columns.csv` (each velocity column, and the decision), `velocity/velocity_measurements.csv` | `geotech_extract/velocity/run.py::extract_velocity_profiles` |
 | `dilatometer` | records of type `DMT`: their workbooks, and their AGS file where no workbook gives a test | `dilatometer/` (the tests, their readings, their findings, what the tables report, and each sheet looked at) | `geotech_extract/dilatometer/run.py::extract_dilatometer_tests` |
 
 `gex extract --only spt` runs one stage. The README says how each stage
@@ -169,7 +171,8 @@ reads its files, in its section [Usage](../README.md#usage).
   `geotech_extract/db/registry.py::Registry`, and
   `geotech_extract/source_places.py::id_registry` finds where it is. Every
   table and column of the databases is declared once, in
-  `geotech_extract/db/shape.py`.
+  `geotech_extract/db/shape.py`; those of the Vs30 estimates are in
+  `geotech_extract/vs30/shape.py`.
 
 `gex build-db` is refused if the results do not all come from the same
 record index, source files and settings: for example, a stage that stopped
@@ -226,13 +229,13 @@ section [Reading the databases](../README.md#reading-the-databases).
 | The mirror: the files of NZGD | `<root>/nzgd/mirror/<NZGD id>/` | `gex sync run` | `gex extract` |
 | The archive | `<root>/nzgd/archive/<run>/` | `gex sync run` | a person |
 | Staging | `<root>/nzgd/staging/` | `gex sync run` | `gex sync run` |
-| The store of the sync | `<root>/nzgd/state/sync.sqlite` | `gex sync run`, `gex sync verify` | the same |
+| The store of the sync | `<root>/nzgd/state/sync.sqlite` | `gex sync run`, `gex sync verify` | `gex sync run`, `gex sync verify`, `gex index`, `gex extract` |
 | The plan, report and log of a run | `<root>/nzgd/state/runs/<run>/` | `gex sync run`, `gex sync verify` | a person |
 | The catalog | `<root>/nzgd/state/investigation_catalog.csv.gz`, or the file `investigation_catalog` names | `gex sync run` | `gex index` |
 | The registry of ids | `<root>/nzgd/state/id_registry.db`, or `state/id_registry.db` in the workspace, or the file `id_registry` names | `gex build-db`, `gex restore-registry` | `gex build-db` |
 | The configuration | `config.toml` in the workspace | `gex init`, then you | every command |
 | The location assignments | `location_assignments.csv.gz` in the workspace | `gex index` | `gex index` |
-| The record index | `results/record_index.csv.gz` | `gex index` | every later step |
+| The record index | `results/record_index.csv.gz` | `gex index` | `gex extract`, `gex build-db`, `gex summary` |
 | The results | `results/` | `gex extract` | `gex build-db` |
 | The statements | `results/statements/` | `gex index`, `gex extract` | `gex extract`, `gex build-db` |
 | The as-extracted database | `databases/as_extracted.db` | `gex build-db` | `gex curate`, `gex restore-registry`, a person who checks a decision |
@@ -264,7 +267,16 @@ Which of these to hand to a researcher is in
 | `geotech_extract/vs30/` | The Vs30 estimates. |
 | `geotech_extract/read.py` | Reading the databases from Python. |
 | `geotech_extract/statements.py` | The statements of the steps. |
+| `geotech_extract/summary.py` | `gex summary`. |
 | `geotech_extract/config.py` and `geotech_extract/parameters.py` | Reading `config.toml` and the settings. |
+| `geotech_extract/workspace.py` | The folders of a workspace, and its lock. |
+| `geotech_extract/source_places.py` | Where a workspace finds its source: its files, its catalog and the registry of ids. |
+| `geotech_extract/registry_place.py` | The registry of ids at its place: what may be there, and its lock. |
+| `geotech_extract/result_files.py` | What the stages write in their results, where `gex build-db` reads it. |
+| `geotech_extract/catalog_columns.py` | The fields of a record that the catalog keeps. |
+| `geotech_extract/sounding_names.py` | How the names of soundings and boreholes are compared. |
+| `geotech_extract/credentials.py` | Secrets, such as the API key: read from the environment, and kept out of logs. |
+| The other files at the top of `geotech_extract/` | Rules that several steps share: cells, errors, what a step refuses of its inputs, writing files, locks, logs, processes, the commit of the package, SQL and times. The first line of each file says what it is for. |
 | `geotech_extract/resources/defaults.toml` | The default settings, with a comment on each. |
 | `tests/` | The tests. `tests/synthetic_workspace.py` makes the practice workspace. |
 
@@ -285,7 +297,7 @@ Which of these to hand to a researcher is in
 | How is a PDF log read? | `results/spt/pdf_pages.csv`. Code: `geotech_extract/borehole/pdf_log.py`. |
 | Why were two records merged, or not merged? | The table `merged_record`, and `reports/curation/not_merged.csv`. Code: `geotech_extract/curate/identical.py::merge` and `geotech_extract/curate/near.py::merge`. |
 | Which record stands for a test? | `geotech_extract/curate/survivor.py::choose`. |
-| What does a column of a database mean? | The table `data_dictionary` of the database. Code: `geotech_extract/db/shape.py`. |
+| What does a column of a database mean? | The table `data_dictionary` of the database. Code: `geotech_extract/db/shape.py`, and `geotech_extract/vs30/shape.py` for the Vs30 estimates. |
 | Which ids did a build give, and which did it retire? | The tables `id_registry` and `retired_id`. Code: `geotech_extract/db/registry.py::Registry`. |
 | How does the sync read a record of NZGD's API? | `geotech_extract/sync/listing.py::parse_record`, and the fields in `geotech_extract/catalog_columns.py::CATALOG_FIELDS`. |
 | Why did a run of the sync stop? | `report.txt` in the folder of the run. Code of the safeguards: `geotech_extract/sync/plan.py::findings`. |
