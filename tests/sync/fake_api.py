@@ -140,6 +140,12 @@ def record(
     record's id where it is None. ``changes`` replace fields
     (``Remarks="a, b"``, ``State="Draft"``, ...).
     """
+    entries: list[dict[str, Any]] = []
+    for entry in files:
+        copied = dict(entry)
+        if copied.get("EntityKey") is None:
+            copied["EntityKey"] = record_id
+        entries.append(copied)
     row: dict[str, Any] = {
         "Id": record_id,
         "State": "Published",
@@ -168,15 +174,7 @@ def record(
         "CreatedOn": "2020-01-03T04:05:06.789",
         "LastModifiedOn": "2021-02-03T04:05:06.789",
         "MadeUpExtra": "a field the catalog does not keep",
-        "Files": [
-            {
-                **entry,
-                "EntityKey": record_id
-                if entry.get("EntityKey") is None
-                else entry["EntityKey"],
-            }
-            for entry in files
-        ],
+        "Files": entries,
     }
     row.update(changes)
     return row
