@@ -332,12 +332,12 @@ only because a build said that no registry is there: the registry may
 be lost, or the configuration may name the wrong place. So do not add
 `--first-build` here. (On the real data, in a workspace of your own, the
 registry is a copy: see [A workspace of your own on the shared
-data](a-workspace-of-your-own.md).) You see two lines, such as:
+data](a-workspace-of-your-own.md).) You see three lines, such as:
 
 ```text
 as_extracted.db: Summary(records=8, soundings=3, boreholes=2, profiles=5, dilatometers=2, findings=14, retired=0, tests_without_a_depth=0, layers_without_a_top=0)
 site_context.db: {'record_place_name': 7, 'model': 5, 'record_model_value': 40}
-.../state/id_registry.db: the registry of ids that this build numbered with, which holds ... ids after this build
+.../state/id_registry.db: the registry of ids that this build numbered with, which holds 20 ids after this build
 ```
 
 `retired` must be 0. `soundings` counts the soundings of

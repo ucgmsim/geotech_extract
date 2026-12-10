@@ -163,7 +163,9 @@ gex curate my-workspace
 
    `gex extract` takes about 2 hours: start it as
    [Long steps](run-a-sync-and-a-build.md#long-steps-and-a-closed-terminal)
-   shows.
+   shows. The last line that `gex build-db` prints names the registry of
+   ids that it numbered with. It must be your copy: the path ends
+   `my-workspace/state/id_registry.db`.
 
 6. Check that your build kept every id of the last shared build:
 
@@ -195,7 +197,7 @@ the same workspace, as [Changing the code](../changing-the-code.md#show-that-not
 says. Your registry goes on from your copy: the same test keeps the same
 id in each of your builds. The tests that your change loses do not show
 in the check of step 6: their ids stay in the registry, as retired. The
-count `retired` in the line that `gex build-db` prints grows by them.
+count `retired` in the first line that `gex build-db` prints grows by them.
 
 ## If it refuses
 

@@ -614,9 +614,11 @@ gex build-db "$NEW"
 ```
 
    It reads the shared registry of ids, and adds the new ids to it. It
-   prints two lines, `as_extracted.db: Summary(...)` and
-   `site_context.db: {...}` (step 3 of [Practise first](#practise-first)
-   shows them). In the first line:
+   prints three lines: `as_extracted.db: Summary(...)`,
+   `site_context.db: {...}`, and the registry of ids that the build
+   numbered with, with how many ids it holds after the build (step 3 of
+   [Practise first](#practise-first) shows them). The path of the
+   registry must be `<root>/nzgd/state/id_registry.db`. In the first line:
    - `retired` counts every id in the registry that this build does not
      hold: ids retired by this build or by any build before it. It grows
      a little from build to build (125 in December 2026). `gex build-db`
