@@ -362,18 +362,12 @@ def _as_one(earlier: pd.DataFrame, later: pd.DataFrame, name: str) -> pd.DataFra
             )
         ]
     ]
-    together = pd.concat(
-        [
-            *(
-                [pd.DataFrame([["UNIT", *units]], columns=earlier.columns)]
-                if any((copy["HEADING"] == "UNIT").any() for copy in (earlier, later))
-                else []
-            ),
-            earlier[earlier["HEADING"] != "UNIT"],
-            added,
-        ],
-        ignore_index=True,
-    )
+    parts = []
+    if any((copy["HEADING"] == "UNIT").any() for copy in (earlier, later)):
+        parts.append(pd.DataFrame([["UNIT", *units]], columns=earlier.columns))
+    parts.append(earlier[earlier["HEADING"] != "UNIT"])
+    parts.append(added)
+    together = pd.concat(parts, ignore_index=True)
     # A row of units of version 3 not as long as the headings, in either copy,
     # makes the group one whose units cannot be told to their headings.
     as_written = [
