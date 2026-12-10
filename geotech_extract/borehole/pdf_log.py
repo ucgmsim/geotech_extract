@@ -43,6 +43,9 @@ Be careful:
 
 - A tidier pattern changes which lines match. The look-behind at the start
   of ``_COUNT`` keeps "min = 5" from being read as a count.
+- ``_SIGN_OF_A_COUNT`` repeats the letters and signs of ``_COUNT``, to end
+  the lines read for a refusal at the line of the next test: teach a new
+  form of a count to both.
 - The tolerances, the constants in points and in metres, move the depths of
   many tests at once. They were set when this reader was written (commit
   00b216d), and the reader as a whole was measured against the 6,542

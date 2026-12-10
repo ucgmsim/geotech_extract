@@ -16,6 +16,26 @@ more give 0 as the blows of the main drive of a test that was refused: the
 ground stopped the sampler, nearly always in the seating drive, so that no
 main drive was driven. :func:`is_zero_for_a_refusal` tells those from the 0
 of a sampler that sank.
+
+Where it sits in a run: in the ``spt`` stage, the AGS miner reads the
+increments of each test with :func:`read_drive` and the functions above
+(``ags_miner._with_counts_from_increments``), and writes each test that it
+read from its increments to ``results/spt/ags_spt_increments.csv``.
+``pdf_log.py`` reads with :func:`read_drive` the blows by increment that a
+PDF log writes. ``counts.reconcile`` reads what the increments say, in
+``gex build-db`` too.
+
+When you would change it: when a file writes its increments in a layout that
+is not read (:func:`in_their_places`), or gives totals that are not blows in
+another way. Why the rules are as they are: rules 4 and 5 of
+docs/methods/boreholes-from-ags-files.md.
+
+Be careful: what the increments say (``COMPLETE`` and the words after it)
+and why a test was read from them (``NO_TOTALS`` and the words after it) are
+stored words, in ``ags_spt_increments.csv``; the first are also in the
+results of the stage, where ``counts.reconcile`` reads them back. The
+database side loads this file through ``counts.py``, so it imports only the
+standard library.
 """
 
 import math

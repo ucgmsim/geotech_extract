@@ -11,6 +11,24 @@ is kept, with the decision made about it, for a report.
 
 No groundwater model takes part in the choice, so that the adopted depths
 can be compared with a model afterwards.
+
+Where it sits in a run: in the ``spt`` stage, ``ags_miner.process_borehole``
+calls :func:`groundwater_level` for each borehole, with the bounds
+``min_allowed_gwl`` and ``max_allowed_gwl`` of ``[parameters.borehole]``.
+:func:`choose_level` sets readings aside and adopts one.
+``ags_miner.mine_borehole_log`` writes every reading to
+``results/spt/ags_groundwater_readings.csv``, and ``gex build-db`` makes a
+finding of each (``db/findings.py``).
+
+When you would change it: when a file writes a water depth under a group or
+heading not in ``_SOURCES``, or its time in a form that :func:`parse_time`
+does not read, or the rule of :func:`choose_level` is decided otherwise.
+Why the rule is as it is: rule 9 of docs/methods/boreholes-from-ags-files.md.
+
+Be careful: the words of a reading that is set aside
+(``_rejection_reason``) and of the reason it was adopted
+(``adoption_basis``) are stored, as the notes of the borehole's findings in
+the table ``finding``.
 """
 
 import re

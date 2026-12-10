@@ -1,4 +1,24 @@
-"""What both borehole miners read in text: the hammer's label, its figure, the soil types."""
+"""What both borehole miners read in text: the hammer's label, its figure, the soil types.
+
+:func:`hammer_label` finds where a text names the efficiency of the SPT
+hammer, and :func:`nearest_percentage` the figure that stands nearest it.
+:func:`extract_soil_report` reads the soil types that a description names in
+capitals, such as ``SAND`` in "Silty SAND".
+
+Where it sits in a run: in the ``spt`` stage, the AGS miner
+(``ags_miner._geology``, ``ags_miner._efficiency_in_text``), the PDF miner
+(``miner.get_ratio_near``) and ``pdf_log.py`` call these functions.
+``results.py`` keeps only the soil types of ``SOIL_TYPES``, which are the
+words of the table ``soil_layer_type`` (``SOIL_TYPES`` of ``db/shape.py``).
+
+When you would change it: when a log names the hammer's efficiency in other
+words, or writes a soil type beside a sign that is not read. A new soil type
+goes into ``db/shape.py``, and the Vs30 settings then need its unit weights
+(``soil_unit_weights_kn_per_m3``).
+
+Be careful: the database side loads this file through ``results.py``, so it
+imports only ``db/shape.py`` and the standard library.
+"""
 
 import re
 from collections.abc import Sequence

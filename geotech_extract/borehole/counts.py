@@ -9,10 +9,28 @@ without knowing the file's habits, and says where the ground stopped a
 test that has none.
 
 The rule was settled on a survey of every test of every AGS file of the
-mirror (58,734 tests), and its two open cases by the user on 2026-11-26: a
-total of 50 or more with nothing else to go on is the count the file gives,
-and where the two totals differ without a sign of refusal the blows of the
-main drive hold.
+mirror (58,734 tests), and its two open cases by the author of the package
+on 26 November 2026: a total of 50 or more with nothing else to go on is the
+count the file gives, and where the two totals differ without a sign of
+refusal the blows of the main drive hold. Rule 6 of
+docs/methods/boreholes-from-ags-files.md gives the evidence.
+
+Where it sits in a run: ``gex build-db`` calls :func:`reconcile` for every
+test of every borehole result, of an AGS file or of a PDF log
+(``db/boreholes.py``): its count and refusal are the ``n_value`` and the
+``refusal`` of the table ``spt_test``. In the ``spt`` stage, the AGS miner
+calls it too, to compare tests as the database will; the AGS miner and
+``pdf_log.py`` call :func:`says_refused`. This file reads the drives of
+``increments.py``.
+
+When you would change it: when a file writes a refusal or a count in words
+that are not read, or a rule of the count is decided otherwise.
+
+Be careful: a change here changes what the next ``gex build-db`` stores, even
+from results extracted before. ``_A_LENGTH`` and ``_A_REFUSAL_NAMED`` of
+``pdf_log.py`` copy parts of ``_SAYS_REFUSED``: change them together. The
+database side imports this file (``tests/db/test_layers.py`` allows it), so
+it must not import a miner.
 """
 
 import itertools

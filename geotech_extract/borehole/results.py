@@ -10,6 +10,21 @@ A result holds what the borehole tables of the database need and no more
 than the miners know: the tests with their totals as the miner holds them
 and as the file writes them, the layers of the log, and the values of the
 borehole as a whole.
+
+Where it sits in a run: in the ``spt`` stage, ``ags_miner.mine_borehole_log``
+and ``miner.mine_borehole_log`` call :func:`write` for each report; it
+writes ``results/spt/records/ags/<NZGD id>.json`` or
+``results/spt/records/pdf/<NZGD id>.json``. In ``gex build-db``,
+``db/boreholes.py`` reads them back with :func:`read`.
+
+When you would change it: when the database needs a value of a borehole
+that the results do not hold yet. The miners, :func:`write`, :func:`read`
+and ``db/boreholes.py`` then change together.
+
+Be careful: the database side imports this file (``tests/db/test_layers.py``
+allows it), so it must not import a miner. A field that :func:`read` asks
+for and an earlier result lacks makes that result unreadable: the build
+then says to run ``gex extract --only spt`` again.
 """
 
 import json

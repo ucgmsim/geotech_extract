@@ -1,4 +1,24 @@
-"""Run the borehole data extraction code."""
+"""Run the borehole stage: choose the files of each borehole record, and mine them.
+
+The records whose type is listed in ``record_types`` of
+``[parameters.borehole]`` are mined. Of each record, one AGS file is mined
+(:func:`ags_file_to_mine`), and every PDF file (:func:`pdf_files_to_mine`).
+An AGS file that is left out is named in a warning. The record index gives
+the name of each borehole and the depth at which it ends: the PDF miner uses
+them to tell the record's log from others, and to bound the parts of a log
+split over several files.
+
+Where it sits in a run: ``gex extract`` (``pipeline.extract``) calls
+:func:`mine_boreholes` for the ``spt`` stage. It calls
+``ags_miner.mine_borehole_log`` with the AGS files, then
+``miner.mine_borehole_log`` with the PDF files. Each writes its results
+under ``results/spt/``.
+
+When you would change it: to change which files of a record are mined. How
+a file is read is in ``ags_miner.py``, ``miner.py`` and ``pdf_log.py``.
+Why one AGS file is mined for a record: rule 1 of
+docs/methods/boreholes-from-ags-files.md.
+"""
 
 import re
 import warnings

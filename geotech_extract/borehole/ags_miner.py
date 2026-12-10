@@ -1,22 +1,51 @@
 """Mine the AGS files of the borehole records.
 
-:func:`mine_borehole_log`, which the borehole stage
-(:func:`geotech_extract.borehole.run.mine_boreholes`) calls, mines each
+From the AGS file of each borehole record, the miner reads the record's own
+hole (its borehole): the SPT tests, with their totals read and reconciled
+(:mod:`geotech_extract.borehole.increments`), a test that the file writes as
+several rows once (:func:`_each_test_once`); the soil types and density
+terms of its layers; the hammer efficiency; the borehole and casing
+diameters; and its water readings
+(:mod:`geotech_extract.borehole.groundwater`).
+
+Where it sits in a run: in the ``spt`` stage of ``gex extract``,
+``run.mine_boreholes`` calls :func:`mine_borehole_log`, which mines each
 record's AGS file in a worker process (:func:`process_borehole`). The file is
 read into its groups by
-:func:`geotech_extract.files.ags_parser.load_ags_tables`. From the record's
-own hole (its borehole) the miner reads: the SPTs, with their totals read and
-reconciled (:mod:`geotech_extract.borehole.increments`), a test that the file
-writes as several rows once (:func:`_each_test_once`); the soil types and
-density terms of its layers; the hammer efficiency; the borehole and casing
-diameters; and its water readings (:mod:`geotech_extract.borehole.groundwater`).
-It writes one result per record (:mod:`geotech_extract.borehole.results`), and
+:func:`geotech_extract.files.ags_parser.load_ags_tables`. The soil types and
+the label of the hammer's efficiency are read by ``text.py``. The miner
+writes one result per record (:mod:`geotech_extract.borehole.results`), and
 under ``results/spt/``: the log of how the record's hole was found among the
 file's (``ags_log.csv``), the reports of the water readings
 (``ags_groundwater_readings.csv``) and of the SPTs read from their increments
 (``ags_spt_increments.csv``), and the extraction status of every file
 (``ags_warnings/all_spt_ags_extraction_status.csv``), which counts the rows of
-a test written twice that were left out.
+a test written twice that were left out. ``gex build-db`` reads the results
+and the report of the water readings.
+
+When you would change it: when a file writes a value under a heading, or in a
+form, that the miner does not read. The details below say where each group
+and heading is named. Why each rule is as it is:
+docs/methods/boreholes-from-ags-files.md.
+
+Be careful:
+
+- A ``GEOL`` group without ``GEOL_TOP``, ``GEOL_BASE`` or ``GEOL_DESC`` drops
+  the whole file: nothing of it is kept, the flags of its row in the
+  extraction status are all 0, and a warning on the terminal says that the
+  file could not be mined.
+- An ``ISPT`` group that writes its counts under other headings (``ISPT_N``
+  in place of ``ISPT_NVAL``, say) keeps its tests where they give a reported
+  result (``ISPT_REP``), but the miner stores no count for them. The database
+  then gives such a test an N value only where its ``ISPT_REP`` is wholly the
+  blows of its increments in a form that
+  :func:`geotech_extract.borehole.counts.reconcile` reads (``4,5//6,7,8,9``
+  gives 30; ``4,5/6,7,8,9`` gives none). The extraction status says 1 for its
+  SPTs, and nothing is printed.
+- The order of the ways in which the record's hole is found was set for named
+  records (see :func:`_find_matching_loca_from_investigation`): keep it.
+
+The details follow.
 
 The words: an AGS file holds groups (``ISPT`` for the SPTs, ``GEOL`` for the
 soil layers, and others). Each group has headings, the names of its columns
@@ -25,8 +54,7 @@ heading ``LOCA_ID`` (AGS 4) or ``HOLE_ID`` (AGS 3); a file may hold several
 holes. In the names of the functions and variables here, a group is a
 "table", a heading a "column", and a hole a "LOCA_ID" or "location ID".
 
-When you would change it: when a file writes a value under a heading, or in a
-form, that the miner does not read. Where each group and heading is named:
+Where each group and heading is named:
 
 - ``ISPT``, the SPTs: ``ISPT_COLUMNS`` and ``TEST_AS_WRITTEN_COLUMNS`` below;
   the increments (``ISPT_INC1`` to ``ISPT_INC6``, ``ISPT_PEN1`` to
@@ -48,23 +76,6 @@ form, that the miner does not read. Where each group and heading is named:
   ``density_related_keywords`` of ``[parameters.borehole]``; the words that
   may stand before them (``very``, ``medium``), ``DENSITY_MODIFIERS``, are
   code, here.
-
-Be careful:
-
-- A ``GEOL`` group without ``GEOL_TOP``, ``GEOL_BASE`` or ``GEOL_DESC`` drops
-  the whole file: nothing of it is kept, the flags of its row in the
-  extraction status are all 0, and a warning on the terminal says that the
-  file could not be mined.
-- An ``ISPT`` group that writes its counts under other headings (``ISPT_N``
-  in place of ``ISPT_NVAL``, say) keeps its tests where they give a reported
-  result (``ISPT_REP``), but the miner stores no count for them. The database
-  then gives such a test an N value only where its ``ISPT_REP`` is wholly the
-  blows of its increments in a form that
-  :func:`geotech_extract.borehole.counts.reconcile` reads (``4,5//6,7,8,9``
-  gives 30; ``4,5/6,7,8,9`` gives none). The extraction status says 1 for its
-  SPTs, and nothing is printed.
-- The order of the ways in which the record's hole is found was set for named
-  records (see :func:`_find_matching_loca_from_investigation`): keep it.
 """
 
 import re

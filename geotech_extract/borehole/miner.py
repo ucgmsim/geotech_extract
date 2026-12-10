@@ -7,6 +7,23 @@ soil descriptions against it. The hammer efficiency is read from the text
 alone. Of the PDF files of one borehole, one supplies its report (see
 :func:`reports_to_store`), and each report is written to a file of its own
 (see :mod:`geotech_extract.borehole.results`).
+
+Where it sits in a run: in the ``spt`` stage of ``gex extract``,
+``run.mine_boreholes`` calls :func:`mine_borehole_log` with every PDF file of
+the borehole records. Each file is mined in a worker process
+(:func:`process_borehole`), which calls ``pdf_log.read_log``, and
+``text.hammer_label`` and ``text.nearest_percentage`` for the hammer
+efficiency. :func:`reports_to_store` then puts one report together for each
+borehole, ``results.write`` writes it, and :func:`write_pages_report` writes
+``results/spt/pdf_pages.csv``.
+
+When you would change it: when the pages of a PDF file give no lines of
+text (``_ParserOfUnendedObjects`` mends one such fault of the files), or to
+change how the reports of several files of one borehole are put together.
+How a page of a log is read is in ``pdf_log.py``.
+
+Be careful: ``pdf_pages.csv`` is read by others, so a note of an error names
+the file by its name, not by its path (``process_borehole_no_exceptions``).
 """
 
 import csv
