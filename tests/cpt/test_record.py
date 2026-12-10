@@ -357,6 +357,55 @@ def test_a_logger_s_pairs_with_too_few_rows_for_a_ratio_give_no_trace(
     )
 
 
+def test_where_one_unit_gives_too_few_rows_for_a_ratio_the_reason_says_so(
+    tmp_path: Path,
+) -> None:
+    # The header gives the cone resistance in kPa: in that unit no row has a
+    # cone resistance above 0.2 MPa. In the logger's MPa all 30 rows have one,
+    # and the friction ratio bears out neither unit. The reason is that of the
+    # unit with the fewer rows.
+    in_kilopascals = [
+        "#",
+        "H [m]",
+        None,
+        "qc [kPa]",
+        None,
+        "fs [MPa]",
+        None,
+        "u2 [MPa]",
+    ]
+    folder = _logger_workbook(tmp_path, _IN_NEITHER, header=in_kilopascals)
+
+    (row,) = _process(folder, tmp_path)
+
+    assert (row["outcome"], row["reason"]) == (
+        "no trace",
+        (
+            "the workbook's own header gives the sleeve friction of the logger's "
+            "pairs in mpa, where the logger writes it in kpa, and fewer than 10 of "
+            "its rows give a friction ratio (a cone resistance above 0.2 MPa)"
+        ),
+    )
+
+
+def test_of_two_pairs_under_names_of_other_quantities_the_first_is_named(
+    tmp_path: Path,
+) -> None:
+    # Over the values of the logger's D and QC, the workbook's own header
+    # names the pore pressure and the sleeve friction. Each of those two also
+    # stands over its own pair, further right. The reason names the quantity
+    # of the first pair from the left.
+    moved = ["#", "u2 [MPa]", None, "fs [MPa]", None, "fs [MPa]", None, "u2 [MPa]"]
+    folder = _logger_workbook(tmp_path, _IN_MEGAPASCALS, header=moved)
+
+    (row,) = _process(folder, tmp_path)
+
+    assert (row["outcome"], row["reason"]) == (
+        "no trace",
+        "two rows of names over the table give the pore pressure different columns",
+    )
+
+
 def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_trace(
     tmp_path: Path,
 ) -> None:
