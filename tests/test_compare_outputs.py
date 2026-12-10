@@ -2534,6 +2534,53 @@ def test_a_table_name_that_is_not_utf_8_is_said_in_fixed_words(tmp_path: Path) -
         )
 
 
+def test_equal_speaks_of_the_rows_and_not_of_a_damaged_index(tmp_path: Path) -> None:
+    """A page of an index of B is damaged, and the comparison still says ``Equal.``.
+
+    This is the documented limit of the command, not a fault: it reads the
+    rows of each table and never an index, so ``Equal.`` speaks of the
+    schema and of the rows, not of whether a file is sound. SQLite's own
+    check, ``PRAGMA quick_check``, sees the damage; it takes about as long
+    for one database as a whole comparison of two, so the command does not
+    run it. The README says so where it says what ``Equal.`` means (section
+    Two databases), and check 5 of How to check the result in
+    docs/tasks/run-a-sync-and-a-build.md runs the check on each database
+    handed over.
+    """
+    statements = [
+        "CREATE TABLE t (k TEXT PRIMARY KEY, v INTEGER)",
+        (
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n"
+            " WHERE i < 2000) INSERT INTO t SELECT printf('key %08d', i), i FROM n"
+        ),
+    ]
+    before = _made_up_database(tmp_path / "a.db", statements)
+    after = _made_up_database(tmp_path / "b.db", statements)
+    (root,) = _values(
+        after, "SELECT rootpage FROM sqlite_master WHERE name = 'sqlite_autoindex_t_1'"
+    )
+    (size,) = _values(after, "PRAGMA page_size")
+    # The first page of the index holds pointers to its other pages: each
+    # pointer to a cell of the page is moved on by one byte.
+    content = bytearray(after.read_bytes())
+    page = (root - 1) * size
+    cells = int.from_bytes(content[page + 3 : page + 5], "big")
+    assert content[page] == 2, "the first page of the index points to others"
+    for cell in range(cells):
+        at = page + 12 + 2 * cell
+        pointer = int.from_bytes(content[at : at + 2], "big")
+        content[at : at + 2] = (pointer + 1).to_bytes(2, "big")
+    after.write_bytes(bytes(content))
+
+    for options in ([], ["--no-values"]):
+        result = _compare(before, after, *options)
+
+        assert result.exit_code == 0, result.output
+        assert result.output.endswith("Equal.\n")
+    assert _values(before, "PRAGMA quick_check") == ["ok"]
+    assert _values(after, "PRAGMA quick_check") != ["ok"]
+
+
 def test_the_ids_not_kept_are_counted_by_the_rule_of_the_recipes(
     two_builds: SimpleNamespace, tmp_path: Path
 ) -> None:
