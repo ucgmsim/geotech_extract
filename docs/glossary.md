@@ -57,12 +57,13 @@ names of each value side by side.
   [build_info](#build_info), [refused](#refused).
 - **The sync:** [sync](#sync), [root](#root), [mirror](#mirror),
   [archive](#archive), [staging](#staging), [store](#store), [run](#run),
-  [phase](#phase), [listing](#listing), [plan](#plan),
+  [call](#call), [phase](#phase), [listing](#listing), [plan](#plan),
   [safeguard](#safeguard), [take up](#take-up), [abandon](#abandon), [half
   applied](#half-applied), [held back](#held-back), [not
-  fetched](#not-fetched), [verify](#verify), [API](#api), [file store and
-  blob](#file-store-and-blob), [API key](#api-key), [no longer
-  listed](#no-longer-listed), [lock](#lock).
+  fetched](#not-fetched), [passed by](#passed-by), [verify](#verify),
+  [API](#api), [file store and blob](#file-store-and-blob), [API
+  key](#api-key), [no longer listed](#no-longer-listed), [lock](#lock),
+  [baseline](#baseline).
 
 
 ## The source and its records
@@ -556,6 +557,11 @@ or of an AGS file has no row and no column.
 A finding's number, `finding_id`, is not kept from one build to the
 next: to name a finding to someone, give its file, sheet and cell.
 
+The sync uses the word in another sense. Its code calls the lines that
+say which safeguards a plan trips its findings
+(`geotech_extract/sync/plan.py::findings`). See
+[safeguard](#safeguard).
+
 Also written as: the table `finding`, with `finding_id`, `label_row` and
 `label_column`; the files `supplemental_findings.csv` (columns `row` and
 `column`) and `dilatometer_findings.csv`; `read.findings`.
@@ -974,6 +980,17 @@ named by the time it began and a number, such as `20261201T102030Z-3`.
 Also written as: the folder `<root>/nzgd/state/runs/<run>/`, with
 `plan.tsv`, `report.txt` and `run.log`.
 
+### call
+
+One `gex sync run` or `gex sync verify` command, from its start to its
+end. A run can take several calls: a run that stops is left unfinished,
+and the next call takes it up. The code and some messages say "call"
+where the guides say "command". In a message, "the next run" often means
+the next call.
+
+Also written as: "call" in the code of the sync, and in the words of
+some events, such as `it stopped an earlier call too`.
+
 ### phase
 
 How far a run has come. The phases are, in order: `list`, `compare`,
@@ -1045,8 +1062,14 @@ A verify can be abandoned too, at any point, since a verify moves nothing.
 What it marked stays marked, and the next `gex sync verify` begins a new
 pass.
 
+The note `abandoned` alone is another thing. The next `gex sync run`
+writes it on a run that it ends because the run began 24 hours or more
+before and had not reached its fetch (see [take up](#take-up)). Nobody
+abandoned that run by hand.
+
 Also written as: `--abandon` of `gex sync run` and of `gex sync verify`;
-`abandoned by hand` (the note of the run).
+`abandoned by hand` (the note of the run). Not to be mixed up with
+`abandoned` (the note of a run ended by the next run after 24 hours).
 
 ### half applied
 
@@ -1066,6 +1089,25 @@ does not make the command fail.
 
 A file that a run could not get. The next run plans it again. It does not
 make the command fail; the report names it.
+
+### passed by
+
+Skipped. When NZGD or its file store fails 10 times in a row, the call
+stops, and the record it was working on is noted. If, in a later call of
+the same run, the tenth failure in a row comes again at that record,
+that call passes the record by: it skips the record and goes on with the
+next. The files of that record are not fetched (or not checked, in a
+verify) in that run, and a later run asks for them again. So a record
+that always fails stops a run only once.
+
+The reports also say that an upload as it was is passed by: a held PDF
+of the size that NZGD lists, whose blob has another length, because NZGD
+wrote its PDFs anew in November 2024. The check keeps that copy as it
+is.
+
+Also written as: the words of an event that end
+`it stopped an earlier call too: passed by`;
+`geotech_extract/sync/stops.py::once`.
 
 ### verify
 
@@ -1109,6 +1151,18 @@ Also written as: `<root>/nzgd/state/lock` (the source); `id_registry.lock`
 beside the registry of ids; `.lock` in a workspace. Beside a lock that
 several commands may hold at once, a folder such as
 `state/id_registry.lock.holders/` holds a note for each holder.
+
+### baseline
+
+A run of the kind `baseline`: the adoption, once, of a folder of files
+that was held before the sync. The command gex sync baseline of an
+earlier version of the package made it; that command has been removed
+(CHANGELOG.md, under Removed). A store may still hold a baseline. One
+that has ended is read as any run. One that has not ended makes
+`gex sync run` and `gex sync verify` refuse, and only the earlier
+version can end it.
+
+Also written as: `geotech_extract/sync/model.py::KIND_BASELINE`.
 
 ## One quantity, many names
 

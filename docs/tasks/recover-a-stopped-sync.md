@@ -587,8 +587,10 @@ Usual cause: NZGD, its file store or your network does not answer.
 next run goes on with the run by itself.
 
 What to do: run `gex sync run "$SYNC"` again later. If one record caused
-the stop while the run fetched, the next `gex sync run` skips that
-record, and a later run fetches its files.
+the stop while the run fetched, and it fails again in the next
+`gex sync run`, that command passes the record by: it skips the record
+and goes on (see [passed by](../glossary.md#passed-by)). A later run
+fetches its files.
 
 #### `the request cannot be sent`
 
