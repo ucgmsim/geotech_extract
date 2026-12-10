@@ -1,5 +1,6 @@
 """The tables of the database, declared once as data."""
 
+import hashlib
 import re
 
 import pytest
@@ -586,3 +587,68 @@ def test_the_sheet_of_a_file_read_as_text_is_said_to_be_0() -> None:
         assert "empty for a file without sheets" not in described, column
         assert "read as text" in described, column
         assert "empty for a finding of a borehole" in described, column
+
+
+def test_the_kinds_of_test_and_the_models_are_these_field_by_field() -> None:
+    """Each kind of test and each model, every field of it, as the code makes it.
+
+    Their words are stored (the vocabulary, the table ``model``) and the
+    first ids are fixed, so a change of the form in which they are written
+    must make the same objects. The ``repr`` of an object names every field
+    with its value and its type (``True`` is not ``1``).
+    """
+    assert [repr(test) for test in shape.TESTS] == [
+        (
+            "KindOfTest(kind='cpt', id_start=20000001, meaning='A sounding.',"
+            " meaning_of_id='A reading of a sounding.', has_findings=True)"
+        ),
+        (
+            "KindOfTest(kind='borehole', id_start=30000001, meaning='A borehole.',"
+            " meaning_of_id='A reading of a borehole.', has_findings=True)"
+        ),
+        (
+            "KindOfTest(kind='velocity_profile', id_start=40000001,"
+            " meaning='A velocity profile.', meaning_of_id='A velocity profile.',"
+            " has_findings=False)"
+        ),
+        (
+            "KindOfTest(kind='dilatometer', id_start=50000001,"
+            " meaning='A dilatometer test.', meaning_of_id='A dilatometer test.',"
+            " has_findings=True)"
+        ),
+    ]
+    assert [repr(model) for model in shape.MODELS] == [
+        (
+            "Model(name='westerhoff_2018_gwl', quantity='groundwater depth', unit='m',"
+            " citation='Westerhoff et al. (2018)',"
+            " index_column='model_gwl_westerhoff_2018_m', raster='westerhoff_2018_gwl')"
+        ),
+        (
+            "Model(name='nlm_2025_gwl', quantity='groundwater depth', unit='m',"
+            " citation='National Liquefaction Model (2025)',"
+            " index_column='model_gwl_nlm_2025_m', raster='nlm_2025_gwd')"
+        ),
+        (
+            "Model(name='nlm_2025_gwl_stddev',"
+            " quantity='standard deviation of the groundwater depth', unit='m',"
+            " citation='National Liquefaction Model (2025)',"
+            " index_column='model_gwl_nlm_2025_stddev_m', raster='nlm_2025_gw_std')"
+        ),
+        (
+            "Model(name='foster_2019_vs30', quantity='Vs30', unit='m/s',"
+            " citation='Foster et al. (2019)',"
+            " index_column='model_vs30_foster_2019_m_per_s', raster='foster_2019_vs30')"
+        ),
+        (
+            "Model(name='foster_2019_vs30_stddev',"
+            " quantity='standard deviation of ln Vs30', unit='',"
+            " citation='Foster et al. (2019)',"
+            " index_column='model_vs30_stddev_foster_2019_ln', raster='foster_2019_vs30')"
+        ),
+    ]
+    assert hashlib.sha256(repr(shape.TESTS).encode()).hexdigest() == (
+        "31e735c6b79a212c50ed6d5b37fe96cae4b9d6cb84a052d24f2bcd10f7e0e84a"
+    )
+    assert hashlib.sha256(repr(shape.MODELS).encode()).hexdigest() == (
+        "6c131e0ea338e2652cb0b52ad4e6430cbefc44163766adb1824401af2bdbbce1"
+    )
