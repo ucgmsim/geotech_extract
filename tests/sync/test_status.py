@@ -1094,11 +1094,16 @@ def test_runs_given_with_plan_only_count_among_the_runs_not_done(
 
 def test_the_readme_names_the_runs_in_a_row_after_which_do_tells() -> None:
     words = " ".join(README.read_text(encoding="utf-8").split())
+    changes = " ".join((README.parent / "CHANGELOG.md").read_text("utf-8").split())
 
     assert (
         f"Where no person is needed but {status.RUNS_NOT_DONE_IN_A_ROW} runs or more"
         " in a row have not ended as done (`runs_since_last_done`), `Do:` adds so"
     ) in words
+    assert (
+        f"where no person is needed but {status.RUNS_NOT_DONE_IN_A_ROW} runs or more"
+        " in a row have not ended as done"
+    ) in changes
 
 
 RUN_RECIPE = README.parent / "docs" / "tasks" / "run-a-sync-and-a-build.md"
