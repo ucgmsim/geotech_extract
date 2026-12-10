@@ -6,6 +6,9 @@ reads them: both sides import them from here, so that each is stated once.
 (``CSV_COLUMNS``).
 The module imports nothing, so that the loaders of the databases need not
 load a stage to read what it wrote.
+
+Be careful: a change to a word or a column here changes the result files
+that the stages write, and what the build reads from them.
 """
 
 TRACE = "trace"
@@ -23,6 +26,14 @@ column that is a profile of the record."""
 REJECTED = "rejected"
 """The decision on one that is not."""
 
+# In the table ``finding`` of the databases, these columns have other names
+# (geotech_extract/db/findings.py makes the rows): ``nzgd_id`` is found as
+# the ``record_id`` of the record; ``file_name`` is ``source_file``;
+# ``sheet_name`` is ``source_sheet``; ``label`` is ``label_as_written``;
+# ``written`` is ``value_as_written``; ``row`` is ``label_row``; ``column``
+# is ``label_column``. ``quantity``, ``value``, ``kind`` and ``note`` keep
+# their names; the words of ``quantity`` become those of the database
+# (``QUANTITY_OF`` of db/findings.py: groundwater_level is "groundwater level").
 FINDING_COLUMNS = (
     "nzgd_id",
     "file_name",

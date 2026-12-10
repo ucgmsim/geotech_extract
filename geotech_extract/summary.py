@@ -5,6 +5,20 @@ the curated database holds of each record of the source, with the place
 names and the model values of the site context, and the columns of the
 catalog beside them. A record of the index that the database holds no
 data of has a row that says so.
+
+``gex summary`` calls :func:`write_summary` (through
+:func:`geotech_extract.pipeline.summarise`), which writes
+``reports/record_summary.csv``. It reads the curated database through
+:mod:`geotech_extract.read`. It chooses the values beside a sounding (the
+groundwater level, the predrill depth, ...) again, once for each record,
+among the record's soundings and its sheets of values
+(:func:`_chosen`, with :func:`geotech_extract.curate.values.among`). So
+a value of the summary can differ from the value of one sounding in the
+table ``cpt``: that is by design.
+
+Be careful: the summary is handed to researchers. Its columns (``COLUMNS``),
+their order and the words of ``availability`` are public: do not rename or
+change them.
 """
 
 import json
@@ -173,24 +187,31 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
     Returns
     -------
     int
-        The rows written: one for each record of the index, in its order.
-        ``availability`` says whether the database holds data of the
-        record (``has data``: a sounding, a borehole, a velocity profile,
-        a dilatometer test, or a value stated in its files), holds it
-        under another record that is the same investigation (``merged``,
-        with that record's number), left out every test of it
-        (``rejected``), or has none (``no data``). ``source_status`` is
-        empty for a record the database holds nothing of that the index
-        gives a state that is not known. The counts are of the
-        tests the record holds now, and the depths of its soundings.
+        The number of rows written: one for each record of the index, in
+        its order.
+
+        ``availability`` says what the database holds of the record:
+        ``has data`` (a sounding, a borehole, a velocity profile, a
+        dilatometer test, or a value stated in its files); ``merged`` (its
+        data are held under another record that is the same investigation,
+        whose NZGD id is given); ``rejected`` (every test of it was left
+        out); or ``no data``.
+
+        ``source_status`` is empty for a record of which the database
+        holds nothing and whose state in the index is not known.
+
+        The counts are of the tests the record holds now. The depths are
+        those of its soundings.
+
         The values beside a sounding are chosen among the sheets of the
         record (its soundings, and the sheets that state values and gave
-        no trace) as the extraction chooses among the files of a record;
-        the files are those of its tests (for a borehole, also those its
-        tests and its layers were taken from) and of those sheets, each
-        once. What the
-        sheet of a sounding states that curation left out is not among
+        no trace), as the extraction chooses among the files of a record.
+        The values of a sounding that curation left out are not among
         them.
+
+        The files are those of the record's tests (for a borehole, also the
+        files its tests and its layers were taken from) and those of its
+        sheets of values, each named once.
 
     Raises
     ------
@@ -222,6 +243,9 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         # A sounding that curation left out has no row, and its findings
         # would read as those of a sheet that gave no trace: what such a
         # sheet states is let go of with it, as curation does.
+        # reading_key is what the registry of ids knows a reading by: for a
+        # sounding, the JSON list [file, sheet, ""]. Its first two items
+        # are the file and the sheet of the sounding.
         left_out = {
             (record_id, *json.loads(key)[:2])
             for record_id, key in con.execute(

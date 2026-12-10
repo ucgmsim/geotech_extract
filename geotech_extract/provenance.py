@@ -4,6 +4,15 @@ A build is run from a checkout of the repository or from a copy of one
 commit made by ``git archive``. The copy has no history to ask, so the
 repository has a file, ``.git_archival.txt``, into which ``git archive``
 writes the commit it copies.
+
+Who calls it: :mod:`geotech_extract.pipeline` (``gex build-db``,
+``gex curate``, ``gex vs30``), :mod:`geotech_extract.statements` (the
+statement of each step of ``gex index`` and ``gex extract``), and
+:mod:`geotech_extract.curate.run` for the time. What it gives is stored:
+the commit, with its marks (``UNCOMMITTED``, ``OTHER_RESULTS``), goes into
+``build_info.git_commit``, ``curation_run.git_commit``,
+``vs30_run.git_commit`` and the ``git_commit`` of each statement. So do
+not change the words of the marks.
 """
 
 import subprocess
@@ -68,6 +77,10 @@ def with_mark(commit: str, mark: str) -> str:
 
 
 _ARCHIVE_FILE = ".git_archival.txt"
+# In a checkout, .git_archival.txt holds the text "$Format:%H$" as the
+# repository has it. ``git archive`` fills it in with the commit (the file is
+# marked export-subst in .gitattributes). So a value that still begins with
+# "$Format" was never filled in: the folder is a checkout, not a copy.
 _NOT_FILLED_IN = "$Format"
 
 

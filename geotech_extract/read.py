@@ -16,6 +16,18 @@ A database holds four kinds of test: soundings (:func:`soundings`,
 :func:`soil_layers`, :func:`density_layers`), velocity profiles
 (:func:`velocity_profiles`, :func:`velocity_readings`) and dilatometer
 tests (:func:`dilatometer_tests`, :func:`dilatometer_readings`).
+
+Who uses it: researchers' own scripts, the scripts of the guides (such as
+``docs/tasks/trace-a-value.md``), and :mod:`geotech_extract.summary`, which
+reads the curated database through it. So every public name here, every
+parameter of a public function, and every column and word that a function
+returns is public: do not rename or change them. The functions only read;
+the connection that :func:`open_database` makes cannot write.
+
+A record is asked for by NZGD's id of it (its number in its source, the
+column ``source_record_id``), not by the package's ``record_id``. A test or
+a record that was merged into another one is answered by the one that
+stands: the test or the record that is kept.
 """
 
 import math
@@ -47,6 +59,8 @@ _ID_OF = {test.kind: (test.table, test.id_column) for test in shape.TESTS}
 _CONTEXT = "context"
 """The name under which the site context is attached."""
 
+# A guard: in a broken database, merges that form a loop would be followed
+# forever. The number was set by hand; no study is recorded.
 _MOST_HOPS = 100
 """More merges in a row than this mean a database that does not resolve."""
 
@@ -85,7 +99,7 @@ def _id(given: object) -> int:
 
 
 def _number_of_a_record(given: object) -> str:
-    """Give the number of a record in its source as the database writes it.
+    """Give NZGD's id of a record as the database writes it (``source_record_id``).
 
     Parameters
     ----------
@@ -597,7 +611,8 @@ def resolve_record(
     con : sqlite3.Connection
         A connection made by :func:`open_database`.
     source_record_id : str or float
-        The number of the record in its source.
+        NZGD's id of the record: its number in its source
+        (``source_record_id``).
     source : str or None, optional
         The source. It need only be given if two sources of the database
         use the same number.
@@ -606,8 +621,8 @@ def resolve_record(
     -------
     dict[str, object]
         ``status``: ``row`` (the record stands), ``merged`` (it is the
-        same investigation as the record ``into_record_id``, whose number
-        in the source is ``into_source_record_id``, by the ``rule``),
+        same investigation as the record ``into_record_id``, whose NZGD id
+        is ``into_source_record_id``, by the ``rule``),
         ``rejected`` (every test of it was left out; ``reason``),
         ``retired`` (an earlier build held it and this one does not;
         ``reason``) or ``unknown`` (no build has held data of it). Also
@@ -724,7 +739,7 @@ def _holder(con: sqlite3.Connection, source_record_id: str | float) -> int | Non
     con : sqlite3.Connection
         The connection.
     source_record_id : str or float
-        The number of the record in its source.
+        NZGD's id of the record.
 
     Returns
     -------
@@ -757,7 +772,7 @@ def _tests(
     test_id : int or None
         The id of a test, or None.
     source_record_id : str or float or None
-        The number of a record in its source, or None.
+        NZGD's id of a record, or None.
 
     Returns
     -------
@@ -837,8 +852,8 @@ def cpt_readings(
         The id of a sounding. One that was found to be a copy of another
         gives the readings of that other.
     source_record_id : str or float or None, optional
-        The number of a record in its source. A record that was merged
-        into another gives the soundings of that other.
+        NZGD's id of a record. A record that was merged into another gives
+        the soundings of that other.
 
     Returns
     -------
@@ -873,8 +888,8 @@ def spt_tests(
         The id of a borehole; a copy gives the tests of what it is a
         copy of.
     source_record_id : str or float or None, optional
-        The number of a record in its source; a merged record gives the
-        boreholes of its survivor.
+        NZGD's id of a record; a merged record gives the boreholes of the
+        record that stands.
 
     Returns
     -------
@@ -908,8 +923,8 @@ def soil_layers(
         The id of a borehole; a copy gives the layers of what it is a
         copy of.
     source_record_id : str or float or None, optional
-        The number of a record in its source; a merged record gives the
-        boreholes of its survivor.
+        NZGD's id of a record; a merged record gives the boreholes of the
+        record that stands.
 
     Returns
     -------
@@ -958,8 +973,8 @@ def density_layers(
         The id of a borehole; a copy gives the layers of what it is a
         copy of.
     source_record_id : str or float or None, optional
-        The number of a record in its source; a merged record gives the
-        boreholes of its survivor.
+        NZGD's id of a record; a merged record gives the boreholes of the
+        record that stands.
 
     Returns
     -------
@@ -996,8 +1011,8 @@ def velocity_readings(
         The id of a profile; a copy gives the readings of what it is a
         copy of.
     source_record_id : str or float or None, optional
-        The number of a record in its source; a merged record gives the
-        profiles of its survivor.
+        NZGD's id of a record; a merged record gives the profiles of the
+        record that stands.
 
     Returns
     -------
@@ -1034,8 +1049,8 @@ def dilatometer_readings(
         The id of a test; a copy gives the readings of what it is a copy
         of.
     source_record_id : str or float or None, optional
-        The number of a record in its source; a merged record gives the
-        tests of its survivor.
+        NZGD's id of a record; a merged record gives the tests of the
+        record that stands.
 
     Returns
     -------
@@ -1077,15 +1092,24 @@ def findings(
     con : sqlite3.Connection
         A connection made by :func:`open_database`.
     cpt_id : int or None, optional
-        The id of a sounding: the findings weighed for it.
+        The id of a sounding: every CPT finding of the record that holds
+        it, and of the records merged into that record, also those of its
+        other soundings. ``is_chosen`` marks those that gave its values. A
+        sounding that was merged gives the findings of the one that stands
+        for it. An id that was rejected, retired or never given gives no
+        rows.
     borehole_id : int or None, optional
-        The id of a borehole: the findings weighed for it.
+        The id of a borehole: every borehole finding of the record that
+        holds it, and of the records merged into that record, also those
+        of its other boreholes. ``is_chosen`` marks those that gave its
+        values. An id that was rejected, retired or never given gives no
+        rows.
     dilatometer_id : int or None, optional
         The id of a dilatometer test: every dilatometer finding of the
         record that holds it, also those of its other tests.
     source_record_id : str or float or None, optional
-        The number of a record in its source: the findings of every test
-        of the record that holds its data now.
+        NZGD's id of a record: the findings of every test of the record
+        that holds its data now.
 
     Returns
     -------
