@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from geotech_extract import summary
+from geotech_extract import read, summary
 from geotech_extract.config import load_defaults
 from geotech_extract.curate import run
 from geotech_extract.db import shape, site_context
@@ -606,6 +606,171 @@ def test_a_record_without_a_sounding_gives_what_its_files_state(made: Made) -> N
     assert table.loc[7, "source_files"] == "CPT_7.csv; CPT_7.xls"
 
 
+def test_the_summary_and_curation_differ_also_where_records_were_merged(
+    made: Made,
+) -> None:
+    """Three more cases in which the summary gives another value than curation.
+
+    The same two rules as in the test above, and the same ruling: this test
+    holds the behaviour as it is today, and section 11 of
+    ``docs/tasks/trace-a-value.md`` describes it. If the owner changes either
+    rule, change this test with it: a failure here is no reason to keep the
+    rule.
+
+    Record 2 has two soundings: P states a level of 2.0 (stated), Q states
+    none, and a sheet of values in a third file states 3.0 (measured).
+    Record 4 holds the sounding of record 3 again, and is merged into it;
+    record 3's sounding states 2.5 (stated), and a sheet of values of record
+    4 states 4.0 (measured). Record 6 holds the sounding of record 5 again,
+    and is merged into it; the copy of record 6 itself states 4.0
+    (measured).
+    """
+    level = "groundwater level"
+    two = made.record(2, latitude=-43.0)
+    p = made.extracted.sounding(
+        two,
+        "P.csv",
+        None,
+        trace(DEPTHS, 3.0),
+        measured_gwl_m=2.0,
+        measured_gwl_kind="stated",
+    )
+    made.extracted.link(
+        "cpt", p, made.extracted.finding(two, "P.csv", None, level, 2.0, "stated")
+    )
+    q = made.extracted.sounding(two, "Q.csv", None, trace(DEPTHS, 7.0))
+    made.extracted.finding(two, "N2.xlsx", "Notes", level, 3.0, "measured")
+    # Records 3 and 4: one sounding twice; a sheet of values of record 4.
+    three = made.record(3, latitude=-41.0)
+    c3 = made.extracted.sounding(
+        three,
+        "C3.csv",
+        None,
+        trace(DEPTHS, 2.0),
+        measured_gwl_m=2.5,
+        measured_gwl_kind="stated",
+    )
+    made.extracted.link(
+        "cpt", c3, made.extracted.finding(three, "C3.csv", None, level, 2.5, "stated")
+    )
+    four = made.record(4, latitude=-41.0)
+    c4 = made.extracted.sounding(four, "C4.csv", None, trace(DEPTHS, 2.0))
+    made.extracted.finding(four, "N4.xlsx", "Notes", level, 4.0, "measured")
+    # Records 5 and 6: one sounding twice; the copy of record 6 states 4.0.
+    five = made.record(5, latitude=-39.0)
+    c5 = made.extracted.sounding(
+        five,
+        "C5.csv",
+        None,
+        trace(DEPTHS, 5.0),
+        measured_gwl_m=2.5,
+        measured_gwl_kind="stated",
+    )
+    made.extracted.link(
+        "cpt", c5, made.extracted.finding(five, "C5.csv", None, level, 2.5, "stated")
+    )
+    six = made.record(6, latitude=-39.0)
+    c6 = made.extracted.sounding(
+        six,
+        "C6.csv",
+        None,
+        trace(DEPTHS, 5.0),
+        measured_gwl_m=4.0,
+        measured_gwl_kind="measured",
+    )
+    made.extracted.link(
+        "cpt", c6, made.extracted.finding(six, "C6.csv", None, level, 4.0, "measured")
+    )
+
+    table = made.summary()
+
+    connection = sqlite3.connect(made.folder / "curated.db")
+    try:
+        # Q stays empty: in a record of several soundings, no sheet of
+        # values gives a value. Each sounding that stands keeps its own.
+        assert connection.execute(
+            "select cpt_id, record_id, measured_gwl_m, measured_gwl_kind"
+            " from cpt order by cpt_id"
+        ).fetchall() == [
+            (p, two, 2.0, "stated"),
+            (q, two, None, None),
+            (c3, three, 2.5, "stated"),
+            (c5, five, 2.5, "stated"),
+        ]
+        assert connection.execute(
+            "select merged_record_id, into_record_id, rule from merged_record"
+            " order by merged_record_id"
+        ).fetchall() == [
+            (four, three, "identical readings"),
+            (six, five, "identical readings"),
+        ]
+        assert connection.execute(
+            "select merged_test_id, into_test_id, rule from merged_test"
+            " order by merged_test_id"
+        ).fetchall() == [
+            (c4, c3, "same test in a merged record"),
+            (c6, c5, "same test in a merged record"),
+        ]
+        assert connection.execute(
+            "select v.test_id, f.value from value_source v"
+            " join finding f using (finding_id) order by v.test_id"
+        ).fetchall() == [(p, 2.0), (c3, 2.5), (c5, 2.5)]
+    finally:
+        connection.close()
+    with (made.folder / "reports" / "value_conflicts.csv").open() as file:
+        conflicts = {
+            row["source_record_id"]: (
+                row["column"],
+                row["values"],
+                row["cpt_id"],
+                row["kept"],
+                row["why"],
+            )
+            for row in csv.DictReader(file)
+        }
+    # Record 2 has no row: curation weighed its sheet of values with no
+    # sounding.
+    assert conflicts == {
+        "3": (
+            "measured_gwl_m",
+            "2.5; 4.0",
+            "",
+            "",
+            "the sheets of the sounding differ: none of them is given the value",
+        ),
+        "5": (
+            "measured_gwl_m",
+            "2.5; 4.0",
+            str(c5),
+            "2.5",
+            (
+                "a sounding keeps what it states; a copy of another record gives it"
+                " only what it states none of"
+            ),
+        ),
+    }
+    # The summary takes the 3.0 of record 2's sheet of values, and weighs
+    # neither the sheet of values of record 4 nor the copy of record 6.
+    assert table.loc[[2, 3, 5], "measured_gwl_m"].tolist() == [3.0, 2.5, 2.5]
+    assert table.loc[[2, 3, 5], "measured_gwl_kind"].tolist() == [
+        "measured",
+        "stated",
+        "stated",
+    ]
+    assert table.loc[[4, 6], "availability"].tolist() == ["merged", "merged"]
+    # read.findings lists the 4.0 of each, under the merged record.
+    con = read.open_database(made.folder / "curated.db")
+    try:
+        for number, stands, merged in ((3, three, four), (5, five, six)):
+            found = read.findings(con, source_record_id=number)
+            assert found[["record_id", "value", "is_chosen"]].values.tolist() == [
+                [stands, 2.5, 1],
+                [merged, 4.0, 0],
+            ]
+    finally:
+        con.close()
+
+
 def test_the_files_of_the_tests_come_before_those_of_the_sheets(made: Made) -> None:
     """The files of a record: those of its tests, then those of its sheets.
 
@@ -678,14 +843,16 @@ def test_the_summary_and_curation_choose_by_two_rules(made: Made) -> None:
     The summary and curation follow two rules. Curation chooses a value
     among the sheets of one sounding (a sheet of values counts there only
     if it is weighed with the sounding), judges a predrill depth by the
-    trace, and fills a value from the record's other sheets only where they
-    agree. The summary chooses again among all the sheets of the record,
-    also those of a copy that curation folded, with no trace. Section 11 of
+    trace, and fills an empty value only where the sheets agree. The
+    summary chooses again among the record's own sheets, also those of a
+    copy folded within the record, with no trace. Section 11 of
     ``docs/tasks/trace-a-value.md`` describes it.
 
     This test holds the behaviour as it is today. Whether the summary
     should take curation's value is for the person who owns the data to
-    decide; the test does not say that either rule is right.
+    decide; the test does not say that either rule is right. If the owner
+    changes either rule, change this test with it: a failure here is no
+    reason to keep the rule.
 
     Record 1 has one sounding that states a level of 2.0 (stated); a sheet
     of values in another file states 3.0 (measured). Record 2 has two
