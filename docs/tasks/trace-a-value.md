@@ -9,7 +9,10 @@
   `as_extracted.db` and `site_context.db` beside it), NZGD's id of the
   record, and the Python of the environment where the package is
   installed. For the files themselves you need the workspace of the build,
-  or a mirror of NZGD.
+  or a mirror of NZGD. If a column is not clear to you, read the tables
+  `data_dictionary` (a sentence and the unit of every column) and
+  `vocabulary` (the meaning of every word that a column can hold): every
+  database has them.
 
 **Where you work.** Work in a folder of your own, outside the folder of
 the repository, so that nothing you make on this page lands in the
@@ -62,6 +65,7 @@ Find the table of your value, and read its section:
 | `record_place_name`, `record_model_value` (site context) | [8](#8-a-place-name-or-a-model-value) |
 | a test merged, rejected or retired; a value chosen by curation | [9](#9-a-decision-of-curation) |
 | `vs30_estimate` of `vs30_estimates.db` | [10](#10-a-vs30-estimate) |
+| a column of `reports/record_summary.csv` | [11](#11-a-value-of-the-summary) |
 
 Each section ends at something you can open: a file, a sheet and a cell,
 a row of a report, or a function. To open the file itself, read
@@ -304,9 +308,13 @@ same finding another number. Write down the file, the sheet and the cell.
 The query gives no block for the quantity you look for:
 
 - The column is empty for this test. An empty value has no row in
-  `value_source`. To see every finding of the test, the ones not chosen
-  too, use `geotech_extract/read.py::findings` (see
-  [Reading the databases](../../README.md#reading-the-databases)).
+  `value_source`. To see the findings that were not chosen too, use
+  `geotech_extract/read.py::findings` (see
+  [Reading the databases](../../README.md#reading-the-databases)). For a
+  sounding or a borehole, it gives every finding of that kind of test in
+  the record that holds the test, and in the records merged into that
+  record: also the findings of the record's other tests. Its column
+  is_chosen is 1 for the findings that gave a value of your test.
 - The id is not a test of this database: see section 9.
 
 ## 2. A row of a trace
@@ -710,6 +718,31 @@ none was given), and `why`. Three functions choose:
 
 The practice workspace has no such row.
 
+**A value that curation filled in.** A value can be empty in
+`as_extracted.db` and filled in `curated.db`. Where the sheets that state
+it agree, `value_conflicts.csv` has no row for it: the report lists only
+values that sheets state differently. To find where such a value came
+from, run the query of section 1 on `curated.db`. Its block names the
+record, the file and the sheet of the finding that gave the value. Then
+look for that file and sheet in the table `cpt` of `as_extracted.db`:
+
+- If a sounding there has that file and sheet, and the table
+  `merged_test` of `curated.db` has a row for its `cpt_id` (in
+  `merged_test_id`), that sounding is a copy that was folded into the
+  sounding named in `into_test_id`. The `rule` of the row names the code
+  that took the value from the copy: `same sounding in one record` is
+  `geotech_extract/curate/values.py::of_the_cluster`, and
+  `same test in a merged record` is
+  `geotech_extract/curate/values.py::fill_from`. A value can pass through
+  more than one copy: read the rows of each sounding folded into yours.
+  If `into_test_id` is not your sounding, `record_wide` then gave the
+  value to yours from that sounding, which stands beside it.
+- Otherwise, the sheet is a sheet of values (it gave no trace), or a
+  sounding that stands beside yours. `of_the_cluster` or `record_wide`
+  gave the value: to your sounding, or first to a copy that was then
+  folded into it. The finding always names the sheet that states the
+  value, not a copy that passed it on.
+
 **A predrill depth judged by the trace.** Where one sheet, or the sheets
 of one sounding, state more than one predrill depth, curation chooses
 among them by the trace: first
@@ -796,6 +829,42 @@ each method, with its citation. The README explains the file in its
 section [Vs30 estimates (optional)](../../README.md#vs30-estimates-optional).
 In a combined file with the estimates, `combined_with_vs30.db`, the same
 script runs: name that file in `DATABASE`.
+
+## 11. A value of the summary
+
+`gex summary my-workspace` writes `reports/record_summary.csv`, one row
+for each record of the record index. It reads the curated database and
+the site context, and takes most columns from them:
+
+- The columns of the record, such as `latitude` and `investigation_date`:
+  section 7. For a record that the database does not hold, they come from
+  the record index. The columns of the catalog that the summary carries
+  as they are, such as `GroundLevel`, come from the record index too.
+- `min_depth_m` and `max_depth_m`: the shallowest and the deepest depth of
+  the record's soundings in `cpt` (section 2). The counts count the tests
+  that the record holds now.
+- The columns of a borehole, such as `borehole_diameter_mm`: those of the
+  record's first borehole (section 3).
+- The place names and the model values: section 8.
+
+**The values beside a sounding** (`measured_gwl_m`, `predrill_depth_m`, and
+the others of section 1) are chosen again, once for each record.
+`geotech_extract/summary.py::_chosen` chooses each value among all the
+sheets of the record: its soundings, and its sheets of values. It uses
+`geotech_extract/curate/values.py::among`, with the order of section 9:
+the rank, then the sheet of the trace, then the value most sheets state,
+then the first sheet. Two things differ. It gives `among` no labels, so
+a value ranks by its kind alone (a measured level before a stated one).
+It gives `among` no trace, so a predrill depth that is not 0 comes before
+a 0, as at extraction. So, in a record with more than one sounding, the
+summary's value can differ from the value of one sounding in `cpt`. To
+trace it, find the record's soundings ([Find the test](#find-the-test)),
+and run the query of section 1 for each of them.
+
+A record that was merged into another has `merged` in `availability`, and
+none of the values beside a sounding: look for them under the record
+named in `merged_into_source_record_id`. `source_files` names the files
+of the record's tests and sheets, each once.
 
 ## Find the file
 
@@ -923,5 +992,7 @@ made the database (`git_commit` in its table `build_info`).
   test.
 - `geotech_extract/db/records.py::described`: makes the values of a
   record from its row of the record index.
+- `geotech_extract/summary.py::write_summary`: writes
+  `reports/record_summary.csv`, one row of each record.
 
 Each section above names the code of its own route too.
