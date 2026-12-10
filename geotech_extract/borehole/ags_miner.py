@@ -656,7 +656,7 @@ def investigation_names(index: pd.DataFrame) -> dict[Any, str | None]:
 def _filter_by_investigation(
     df: pd.DataFrame,
     investigation_id: str | None,
-    diagnostics: LocaDiagnostics | None = None,
+    diagnostics: LocaDiagnostics,
 ) -> pd.DataFrame:
     """Filter a table to rows matching the matched location ID (LOCA_ID or HOLE_ID) from diagnostics.
 
@@ -666,8 +666,9 @@ def _filter_by_investigation(
         The DataFrame to filter.
     investigation_id : str | None
         The InvestigationId string (kept for compatibility, but matching is done via diagnostics).
-    diagnostics : LocaDiagnostics | None
-        Diagnostics object containing the matched location ID.
+    diagnostics : LocaDiagnostics
+        Diagnostics object containing the matched location ID, and which of
+        its warnings were given.
 
     Returns
     -------
@@ -700,40 +701,27 @@ def _filter_by_investigation(
     # another borehole, or a file whose borehole was not found, gives
     # nothing, as a group of several boreholes does.
     if len(unique_loca_ids) <= 1:
-        if not unique_loca_ids or diagnostics is None or not diagnostics.has_multiple:
+        if not unique_loca_ids or not diagnostics.has_multiple:
             return df
         matched = diagnostics.matched_loca_id
         if matched and unique_loca_ids[0].upper() == matched.strip().upper():
             return df
 
-    # Use the matched location ID from diagnostics if available
-    matched_loca_id = diagnostics.matched_loca_id if diagnostics else None
+    # Use the matched location ID from diagnostics
+    matched_loca_id = diagnostics.matched_loca_id
 
     # If no match was found in InvestigationId, return empty DataFrame
     if not matched_loca_id:
-        if diagnostics:
-            if not investigation_id:
-                if not diagnostics.warned_no_InvestigationID:
-                    diagnostics.warned_no_InvestigationID = True
-                    warnings.warn(
-                        f"Multiple {location_id_col} values present but no InvestigationId found; "
-                        "returning empty DataFrame."
-                    )
-            else:
-                if not diagnostics.warned_no_match:
-                    diagnostics.warned_no_match = True
-                    warnings.warn(
-                        f"No {location_id_col} found in InvestigationId '{investigation_id}'; "
-                        "returning empty DataFrame."
-                    )
-        else:
-            # Fallback: warn if no diagnostics available
-            if not investigation_id:
+        if not investigation_id:
+            if not diagnostics.warned_no_InvestigationID:
+                diagnostics.warned_no_InvestigationID = True
                 warnings.warn(
                     f"Multiple {location_id_col} values present but no InvestigationId found; "
                     "returning empty DataFrame."
                 )
-            else:
+        else:
+            if not diagnostics.warned_no_match:
+                diagnostics.warned_no_match = True
                 warnings.warn(
                     f"No {location_id_col} found in InvestigationId '{investigation_id}'; "
                     "returning empty DataFrame."
@@ -752,7 +740,7 @@ def _filter_by_investigation(
         return df[mask]
     else:
         # Matched location ID doesn't exist in this table, return empty DataFrame
-        if diagnostics and not diagnostics.warned_no_match:
+        if not diagnostics.warned_no_match:
             diagnostics.warned_no_match = True
             warnings.warn(
                 f"Matched {location_id_col} '{matched_loca_id}' from InvestigationId "
