@@ -905,7 +905,7 @@ def extract(
     # clears anything: no run of a sync read can end while the extraction
     # holds its lock, so the state read now is the one each kind states. The
     # statements of the other kinds are not looked at: they may come next.
-    of_the_index, _ = _the_index_stated(layout)
+    of_the_index = _the_index_stated(layout)
     _refuse_a_raster_the_index_did_not_sample(
         of_the_index, _the_rasters_named(workspace, config)
     )
@@ -1129,7 +1129,7 @@ def _refuse_a_raster_the_index_did_not_sample(
             )
 
 
-def _the_index_stated(layout: Layout) -> tuple[dict[str, Any], str]:
+def _the_index_stated(layout: Layout) -> dict[str, Any]:
     """Read the statement of the record index, refused where there is none of it.
 
     Parameters
@@ -1139,8 +1139,9 @@ def _the_index_stated(layout: Layout) -> tuple[dict[str, Any], str]:
 
     Returns
     -------
-    tuple[dict[str, Any], str]
-        The statement, and the SHA-256 of the index it is of.
+    dict[str, Any]
+        The statement; its ``record_index_sha256`` is the SHA-256 of the
+        index there.
 
     Raises
     ------
@@ -1162,7 +1163,7 @@ def _the_index_stated(layout: Layout) -> tuple[dict[str, Any], str]:
             " there is of another index (one copied in or restored); run"
             " `gex index`, then `gex extract`"
         )
-    return of_the_index, index_sha256
+    return of_the_index
 
 
 def _refuse_a_source_the_index_is_not_of(
@@ -1259,7 +1260,7 @@ def _made_together(
         If the results were not made together.
     """
     layout = Layout(workspace)
-    of_the_index, index_sha256 = _the_index_stated(layout)
+    of_the_index = _the_index_stated(layout)
     _refuse_a_raster_the_index_did_not_sample(of_the_index, rasters)
 
     stated = {
@@ -1315,7 +1316,7 @@ def _made_together(
     of_another_index = [
         kind
         for kind, each in of_the_stages.items()
-        if each["record_index_sha256"] != index_sha256
+        if each["record_index_sha256"] != of_the_index["record_index_sha256"]
     ]
     if of_another_index:
         named = _stages_named(of_another_index)
