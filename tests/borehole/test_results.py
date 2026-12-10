@@ -49,7 +49,7 @@ def _ags_report(record: int = 7) -> results.Report:
         groundwater_m=2.3,
         diameter=100.0,
         casing_diameter=None,
-        tests=tests,
+        tests=ags_miner._stored_tests(tests),
         layers=soil,
         density_layers=density,
     )
@@ -267,7 +267,7 @@ def _ags_report_of_every_kind_of_cell() -> results.Report:
         groundwater_m=2.3,
         diameter=np.float64(100.0),
         casing_diameter=float("nan"),
-        tests=tests,
+        tests=ags_miner._stored_tests(tests),
         layers=soil,
         density_layers=density,
     )

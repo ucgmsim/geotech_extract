@@ -15,7 +15,6 @@ and the extraction status of every file, which counts the rows of a test
 written twice that were left out.
 """
 
-import math
 import re
 import warnings
 from collections.abc import Sequence
@@ -1118,7 +1117,7 @@ def process_borehole(
         spt_table["energy_ratio_percent"] = ratios.where(ratios.between(low, high))
 
     # A test that the file writes as several rows is stored once.
-    spt_table, repeated_spt_rows = _each_test_once(spt_table)
+    tests, repeated_spt_rows = _each_test_once(spt_table)
 
     # What the record's result holds of the file.
     result = _result_of(
@@ -1128,7 +1127,7 @@ def process_borehole(
         groundwater_m=groundwater_level.adopted_m,
         diameter=diameter,
         casing_diameter=casing_diameter,
-        tests=spt_table,
+        tests=tests,
         layers=geology_table,
         density_layers=density_layers,
     )
@@ -1183,7 +1182,7 @@ def _result_of(
     groundwater_m: float | None,
     diameter: float | None,
     casing_diameter: float | None,
-    tests: pd.DataFrame,
+    tests: Sequence[results.SptTest],
     layers: pd.DataFrame,
     density_layers: Sequence[results.DensityLayer],
 ) -> results.Report:
@@ -1198,9 +1197,9 @@ def _result_of(
     efficiency, groundwater_m, diameter, casing_diameter : float or None
         The hammer efficiency, the depth of the groundwater adopted, and the
         diameters of the borehole and of its casing.
-    tests : pd.DataFrame
-        The tests of the record's borehole, with the columns of
-        :func:`_spt_table`, each once (see :func:`_each_test_once`).
+    tests : Sequence[results.SptTest]
+        The tests of the record's borehole as its result holds them, each
+        once (see :func:`_each_test_once`).
     layers : pd.DataFrame
         Its layers, with the soil types read in each (see :func:`_geology`).
     density_layers : Sequence[results.DensityLayer]
@@ -1212,7 +1211,8 @@ def _result_of(
         The report, each value and cell read as a number or as text (see
         :func:`geotech_extract.borehole.results.number` and
         :func:`geotech_extract.borehole.results.text`), with the name of the
-        file: of the layers those in which a soil type was read (see
+        file: the tests as they are given, of the layers those in which a
+        soil type was read (see
         :func:`_stored_soil_layers`), and of the density terms those whose
         top is a number.
     """
@@ -1224,7 +1224,7 @@ def _result_of(
         measured_gwl_m=results.number(groundwater_m),
         borehole_diameter_mm=results.number(diameter),
         casing_diameter_mm=results.number(casing_diameter),
-        tests=tuple(_stored_tests(tests)),
+        tests=tuple(tests),
         soil_layers=tuple(_stored_soil_layers(layers)),
         density_layers=tuple(
             results.DensityLayer(
@@ -1475,44 +1475,34 @@ def _hole(cell: object) -> str:
     return "" if pd.isna(cell) else str(cell).strip().upper()  # ty: ignore[invalid-argument-type]
 
 
-def _number_or_none(cell: object) -> float | None:
-    """Give a cell of a test that holds a number, or None for a missing one."""
-    return None if pd.isna(cell) else float(cell)  # ty: ignore[invalid-argument-type]
-
-
-def _what_it_states(test: pd.Series) -> tuple[object, ...]:
+def _what_it_states(test: results.SptTest) -> tuple[object, ...]:
     """Give the values of a test that the database stores, its texts aside.
 
     Parameters
     ----------
-    test : pd.Series
-        A test of the borehole, with the columns of :func:`_spt_table`.
+    test : results.SptTest
+        A test of the borehole, as its result holds it (see
+        :func:`_stored_tests`).
 
     Returns
     -------
     tuple[object, ...]
         The N value and the refusal that the database gives the test (see
-        :func:`geotech_extract.borehole.counts.reconcile`, of the cells as
-        the result of the borehole holds them), the blows and the length of
-        the main drive that its increments give, and its energy ratio; each
-        None where the test does not state it. The cells of the test as
-        written (``ISPT_MAIN``, ``ISPT_NVAL``, ``ISPT_REP``) are not among
-        them.
+        :func:`geotech_extract.borehole.counts.reconcile`, called as the
+        database calls it), the blows and the length of the main drive that
+        its increments give, and its energy ratio; each None where the test
+        does not state it. The totals and the words of the test (``main``,
+        ``nval``, ``reported``) are not among them.
     """
-    blows = _number_or_none(test.get("main_drive_blows"))
     count = counts.reconcile(
-        _cell_as_written(test.get("ISPT_MAIN")),
-        _cell_as_written(test.get("ISPT_NVAL")),
-        _cell_as_written(test.get("ISPT_REP")),
-        _cell_as_written(test.get("outcome")),
-        None if blows is None else int(blows),
+        test.main, test.nval, test.reported, test.outcome, test.main_drive_blows
     )
     return (
         count.n_value,
         count.refusal,
-        blows,
-        _number_or_none(test.get("main_drive_penetration_mm")),
-        _number_or_none(test.get("energy_ratio_percent")),
+        test.main_drive_blows,
+        test.main_drive_penetration_mm,
+        test.energy_ratio_percent,
     )
 
 
@@ -1535,7 +1525,7 @@ def _states_all_of(test: tuple[object, ...], other: tuple[object, ...]) -> bool:
     )
 
 
-def _each_test_once(spt_table: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+def _each_test_once(spt_table: pd.DataFrame) -> tuple[list[results.SptTest], int]:
     """Keep one row of a test that the file writes as several rows.
 
     Some files write one test as two rows at one hole and one depth: a
@@ -1551,11 +1541,12 @@ def _each_test_once(spt_table: pd.DataFrame) -> tuple[pd.DataFrame, int]:
 
     Returns
     -------
-    tuple[pd.DataFrame, int]
-        The tests, in their order, where those of one place are one test,
-        that one alone. A place is the tests of one hole (a row whose hole
-        is empty is of no hole the file names) at one depth, read as the
-        number it is stored as; a test without a depth is in no place. The
+    tuple[list[results.SptTest], int]
+        The tests as the result holds them (see :func:`_stored_tests`), in
+        their order, where those of one place are one test, that one alone.
+        A place is the tests of one hole (a row whose hole is empty is of no
+        hole the file names) at one depth, as it is stored; a test without a
+        depth is in no place. The
         tests of a place are one test where one of them states every value
         that any of them states (see :func:`_what_it_states`) and no two of
         them state a value differently: that one is kept, of several such
@@ -1563,19 +1554,22 @@ def _each_test_once(spt_table: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         other case each test of the place is kept. Then how many rows were
         left out.
     """
+    stored = _stored_tests(spt_table)
     location = location_column(spt_table)
+    holes = [
+        "" if location is None else _hole(row.get(location))
+        for _label, row in spt_table.iterrows()
+    ]
     places: dict[tuple[str, float], list[int]] = {}
-    for at, (_label, test) in enumerate(spt_table.iterrows()):
-        depth = _depth(test.get("Depth"))
-        if depth is None or not math.isfinite(depth):
+    for at, (hole, test) in enumerate(zip(holes, stored, strict=True)):
+        if test.depth_m is None:
             continue
-        hole = "" if location is None else _hole(test.get(location))
-        places.setdefault((hole, depth), []).append(at)
+        places.setdefault((hole, test.depth_m), []).append(at)
     left_out: set[int] = set()
     for rows in places.values():
         if len(rows) < 2:
             continue
-        stated = [_what_it_states(spt_table.iloc[at]) for at in rows]
+        stated = [_what_it_states(stored[at]) for at in rows]
         # The first test that states each value that any test of the place
         # states, and states it as they do, is kept.
         kept = next(
@@ -1589,10 +1583,8 @@ def _each_test_once(spt_table: pd.DataFrame) -> tuple[pd.DataFrame, int]:
         if kept is None:
             continue
         left_out.update(at for place, at in enumerate(rows) if place != kept)
-    if not left_out:
-        return spt_table, 0
-    stays = [at not in left_out for at in range(len(spt_table))]
-    return spt_table[stays].copy(), len(left_out)
+    kept_tests = [test for at, test in enumerate(stored) if at not in left_out]
+    return kept_tests, len(left_out)
 
 
 def _geology(
