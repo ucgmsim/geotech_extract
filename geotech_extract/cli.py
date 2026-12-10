@@ -859,14 +859,30 @@ def sync_status_command(
     Raises
     ------
     typer.Exit
-        With status 1, after printing a one-line message, if the
-        configuration is missing or cannot be used, or the store cannot be
-        read, is of another schema version, or could be read only by writing
-        beside it (see :func:`_sync_errors`). Any state read, a run that
-        stopped among them, exits with status 0.
+        With status 1, if the configuration is missing or cannot be used, or
+        the store cannot be read, is of another schema version, or could be
+        read only by writing beside it: after one line ``Error: ...`` on
+        standard error (see :func:`_sync_errors`), or, with ``--json``, one
+        JSON object on standard output, ``{"format": 1, "error": {"kind":
+        ..., "words": ...}}`` (``sync_status.ERROR_KINDS``). Any state read,
+        a run that stopped among them, exits with status 0.
     """
-    with _sync_command(workspace) as (target, config):
-        status = sync_status.read_status(target, config, now=time.time())
+    target = Workspace(workspace)
+    with _sync_errors(), made_private():
+        try:
+            config = load_config(target.config_path)
+            status = sync_status.status_or_error(target, config, now=time.time())
+        except _SYNC_FAILURES as error:
+            if not as_json:
+                raise
+            status = sync_status.error_status("other", str(error))
+        if "error" in status:
+            words = redact(status["error"]["words"])
+            if not as_json:
+                raise SyncStop(words)
+            status["error"]["words"] = words
+            say(json.dumps(status, indent=1))
+            raise typer.Exit(code=1)
         if as_json:
             say(json.dumps(status, indent=1))
             return

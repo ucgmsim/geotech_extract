@@ -118,6 +118,22 @@ KEYS = (
 after a dot (``run.name``). :func:`read_status` gives them all, in every
 state, and the README's table lists them."""
 
+ERROR_KINDS = (
+    "older_schema",
+    "newer_schema",
+    "not_a_sync_store",
+    "left_by_a_command_cut_off",
+    "other",
+)
+"""Why the state cannot be read, for a program: the values of ``error.kind``
+in the JSON of a failure (:func:`error_status`). ``older_schema``: the store
+is of an earlier schema version, which the next ``gex sync run`` brings on;
+``newer_schema``: of a later one, which this version of gex does not know;
+``not_a_sync_store``: the file is a database but not a sync store;
+``left_by_a_command_cut_off``: a command cut off left changes beside the
+store, which this account cannot read without writing; ``other``: anything
+else, the configuration among it."""
+
 # Each stop is classified by the name of its class, as ``common.note_stop``
 # stores it in the run's event ``in phase <phase>, <Class>[: <words>]``.
 # The test ``test_every_stop_the_sync_defines_is_classified_once`` fails
@@ -235,6 +251,42 @@ def read_status(
     OSError
         If the lock file cannot be opened for reading, or is a symbolic link.
     """
+    status = status_or_error(workspace, config, now=now)
+    if "error" in status:
+        raise SyncStop(status["error"]["words"])
+    return status
+
+
+def status_or_error(
+    workspace: Workspace, config: RunConfig, *, now: float
+) -> dict[str, Any]:
+    """Say how the sync stands, or why it cannot be told, as :func:`read_status` does.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace whose configuration names the source.
+    config : RunConfig
+        Its configuration.
+    now : float
+        The time, in seconds since the epoch.
+
+    Returns
+    -------
+    dict[str, Any]
+        The status, as :func:`read_status` gives it; or, if the store cannot
+        be read, is not a sync store, or is of another schema version, the
+        object of :func:`error_status`, whose words :func:`read_status`
+        raises.
+
+    Raises
+    ------
+    ConfigError
+        If the source is not ``nzgd``, or ``source.root`` or ``source.types``
+        is not set as it must be.
+    OSError
+        If the lock file cannot be opened for reading, or is a symbolic link.
+    """
     common.check_source(workspace, config)
     layout = source_layout(workspace, config)
     configured = sorted(set(configured_types(config)))
@@ -247,21 +299,47 @@ def read_status(
         status["runs_since_last_done"] = 0
         _set(status, "no_run_yet", "begin_a_new_run", False)
         return status
+    adoption, by_itself = None, True
     try:
         with contextlib.closing(_open_store(layout.store)) as store:
-            adoption, by_itself = _read_store(store, layout, status)
+            refused = _refusal(store, layout.store)
+            if refused is None:
+                adoption, by_itself = _read_store(store, layout, status)
     except sqlite3.Error as error:
-        holders = held_alone(layout.lock)
-        if holders is not None:
-            return _working(_blank(layout, configured), holders)
-        raise SyncStop(_cannot_read(layout, error)) from None
+        refused = _cannot_read(layout, error)
     # A command that began while the store was read may have changed it under
-    # the read: then what was read is not trusted, and it is working.
+    # the read, or brought it to this schema version: then what was read is
+    # not trusted, and it is working.
     holders = held_alone(layout.lock)
     if holders is not None:
         return _working(_blank(layout, configured), holders)
+    if refused is not None:
+        return error_status(*refused)
     _decide(status, adoption, by_itself, now)
     return status
+
+
+def error_status(kind: str, words: str) -> dict[str, Any]:
+    """Give the JSON of a status that cannot be read: its kind and its one line.
+
+    Parameters
+    ----------
+    kind : str
+        One of :data:`ERROR_KINDS`.
+    words : str
+        Why, in words for a person: those ``gex sync status`` prints after
+        ``Error:``.
+
+    Returns
+    -------
+    dict[str, Any]
+        ``{"format": FORMAT, "error": {"kind": kind, "words": words}}``, the
+        words on one line.
+    """
+    return {
+        "format": FORMAT,
+        "error": {"kind": kind, "words": " ".join(words.split("\n"))},
+    }
 
 
 def _working(status: dict[str, Any], holders: list[Note]) -> dict[str, Any]:
@@ -433,7 +511,7 @@ def _left_by_a_command_cut_off(path: Path) -> bool:
     return False
 
 
-def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> str:
+def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> tuple[str, str]:
     """Say why the store cannot be read, and what to do.
 
     Parameters
@@ -445,14 +523,14 @@ def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> str:
 
     Returns
     -------
-    str
-        The words of the stop.
+    tuple[str, str]
+        The kind of the refusal (:data:`ERROR_KINDS`) and its words.
     """
     name = getattr(error, "sqlite_errorname", "") or ""
     needs_writing = name.startswith("SQLITE_READONLY") or name == "SQLITE_CANTOPEN"
     if needs_writing and _left_by_a_command_cut_off(layout.store):
         owner = _account(layout.state.stat().st_uid)
-        return (
+        return "left_by_a_command_cut_off", (
             f"the sync's store {layout.store} cannot be read without writing"
             f" ({error}): a command that was cut off left changes beside it,"
             f" which SQLite can read only by writing in {layout.state}, and"
@@ -461,13 +539,13 @@ def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> str:
             f" as {owner}, takes the changes in, and then gex sync status can"
             " read the store. Nothing was changed"
         )
-    return (
+    return "other", (
         f"the sync's store {layout.store} cannot be read ({error}), so how the"
         " sync stands cannot be told. Nothing was changed"
     )
 
 
-def _check_version(store: sqlite3.Connection, path: Path) -> None:
+def _refusal(store: sqlite3.Connection, path: Path) -> tuple[str, str] | None:
     """Refuse a store that is not a sync store of this schema version.
 
     Parameters
@@ -477,29 +555,34 @@ def _check_version(store: sqlite3.Connection, path: Path) -> None:
     path : Path
         Its file, for the words.
 
-    Raises
-    ------
-    SyncStop
-        If it has no table ``store_info``, or its version is not this
-        one's. An earlier version is not brought to this one: only a
-        ``gex sync run`` (or ``verify``) does that.
+    Returns
+    -------
+    tuple[str, str] or None
+        None for a sync store of this schema version. Otherwise the kind of
+        the refusal (:data:`ERROR_KINDS`) and its words: it has no table
+        ``store_info``, or its version is not this one's. An earlier version
+        is not brought to this one: only a ``gex sync run`` (or ``verify``)
+        does that.
     """
     tables = {name for (name,) in store.execute("SELECT name FROM sqlite_master")}
     if "store_info" not in tables:
-        raise SyncStop(f"{path} is not a sync store: it has no table store_info")
+        words = f"{path} is not a sync store: it has no table store_info"
+        return "not_a_sync_store", words
     versions = store.execute("SELECT schema_version FROM store_info").fetchall()
     found = versions[0][0] if len(versions) == 1 else None
     if found == SCHEMA_VERSION:
-        return
+        return None
     if found in MIGRATIONS:
-        raise SyncStop(
+        return "older_schema", (
             f"the sync's store {path} is of schema version {found}; this version"
             f" of gex reads schema version {SCHEMA_VERSION}. The next gex sync run"
             " brings it there, one way (copy it aside first if an earlier"
             " version of gex must still open it); gex sync status changes no"
             " store. Nothing was changed"
         )
-    raise SyncStop(
+    newer = isinstance(found, int) and found > SCHEMA_VERSION
+    kind = "newer_schema" if newer else "other"
+    return kind, (
         f"the sync's store {path} is of schema version {found}, which this"
         f" version of gex does not know (it reads schema version"
         f" {SCHEMA_VERSION}): use the version of gex that wrote it. Nothing was"
@@ -577,12 +660,9 @@ def _read_store(
 
     Raises
     ------
-    SyncStop
-        If the store is not a sync store of this schema version.
     sqlite3.Error
         If it cannot be read.
     """
-    _check_version(store, layout.store)
     kind_run = model.KIND_RUN
     unfinished = _run_row(store, "kind = ? AND ended_at IS NULL", kind_run)
     ended = _run_row(store, "kind = ? AND ended_at IS NOT NULL", kind_run)

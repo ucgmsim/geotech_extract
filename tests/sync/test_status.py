@@ -1005,16 +1005,17 @@ def test_status_never_makes_migrates_or_writes_the_store(
         assert _tree(folder) == before, state
 
     # A store of an earlier schema version is not brought on, nor one of a
-    # later version touched: each is refused in one line.
-    for version, words in (
-        (1, "next gex sync run brings it"),
-        (99, "does not know"),
+    # later version touched: each is refused in one line, or, under --json,
+    # in one JSON object that names the kind of the refusal.
+    for version, words, kind in (
+        (1, "next gex sync run brings it", "older_schema"),
+        (99, "does not know", "newer_schema"),
     ):
         workspace, config = copy("done")
         _set_version(_layout(workspace, config).store, version)
         before = _tree(workspace.root.parent)
 
-        result = runner.invoke(app, ["sync", "status", str(workspace.root), "--json"])
+        result = runner.invoke(app, ["sync", "status", str(workspace.root)])
 
         assert result.exit_code == 1
         assert result.stdout == ""
@@ -1022,7 +1023,23 @@ def test_status_never_makes_migrates_or_writes_the_store(
         assert line.startswith("Error: the sync's store ")
         assert f"schema version {version}" in line
         assert words in line
+        assert _error_of(workspace) == (kind, line.removeprefix("Error: "))
         assert _tree(workspace.root.parent) == before
+
+
+def _error_of(workspace: Workspace | Path) -> tuple[str, str]:
+    """Run ``gex sync status --json`` that fails: the kind and words of its error."""
+    root = workspace.root if isinstance(workspace, Workspace) else workspace
+    result = runner.invoke(app, ["sync", "status", str(root), "--json"])
+    assert result.exit_code == 1
+    assert result.stderr == ""
+    found = json.loads(result.stdout)
+    assert list(found) == ["format", "error"]
+    assert found["format"] == status.FORMAT
+    assert list(found["error"]) == ["kind", "words"]
+    assert found["error"]["kind"] in status.ERROR_KINDS
+    (words,) = found["error"]["words"].splitlines()
+    return found["error"]["kind"], words
 
 
 def _set_version(store: Path, version: int) -> None:
@@ -1057,6 +1074,8 @@ def test_a_file_that_is_not_a_sync_store_is_refused_in_one_line(
     assert result.exit_code == 1
     (line,) = result.stderr.splitlines()
     assert words in line
+    kind = "other" if made else "not_a_sync_store"
+    assert _error_of(workspace) == (kind, line.removeprefix("Error: "))
     assert _tree(tmp_path) == before
 
 
@@ -1159,6 +1178,11 @@ def test_a_log_left_by_a_command_cut_off_is_read_or_refused_in_one_line(
     owner = pwd.getpwuid(os.getuid()).pw_name
     assert line.startswith(f"Error: the sync's store {store} cannot be read")
     assert f"owned by {owner}" in line
+    with _read_only(folder):
+        assert _error_of(workspace) == (
+            "left_by_a_command_cut_off",
+            line.removeprefix("Error: "),
+        )
     assert _tree(folder) == before
 
 
@@ -1264,6 +1288,30 @@ def test_gex_sync_status_exits_0_on_a_read_and_1_on_a_failure(
     assert nothing.exit_code == 1
     (line,) = nothing.stderr.splitlines()
     assert line.startswith("Error: configuration file not found")
+    assert _error_of(tmp_path / "nowhere") == ("other", line.removeprefix("Error: "))
+
+
+def test_the_readme_lists_every_kind_of_error_of_the_json() -> None:
+    text = README.read_text(encoding="utf-8")
+    start = text.index("### How the sync stands: `gex sync status`")
+    end = re.compile(r"^##+ ", flags=re.MULTILINE).search(text, start + 1)
+    section = text[start : end.start() if end else len(text)]
+
+    assert status.ERROR_KINDS == (
+        "older_schema",
+        "newer_schema",
+        "not_a_sync_store",
+        "left_by_a_command_cut_off",
+        "other",
+    )
+    for kind in status.ERROR_KINDS:
+        assert f"`{kind}`" in section, kind
+    words = " ".join(section.split())
+    assert (
+        "may add a value of `state`, of `next_action` or of the `kind` of `error`"
+        in words
+    )
+    assert "treats a value it does not know as one that needs a person" in words
 
 
 def test_the_help_of_gex_sync_status_says_what_it_reads_and_its_exit_status() -> None:

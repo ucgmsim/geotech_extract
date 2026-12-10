@@ -1350,7 +1350,28 @@ one is added.
 | Exit status | When |
 |---|---|
 | 0 | The state was read, whatever it is: a run stopped, or one that waits for a person, among them. |
-| 1 | It cannot be read: the configuration, a store of another schema version or not a sync's, a store that cannot be read without writing, or an error of the disk. One line on standard error says why, and nothing is changed. |
+| 1 | It cannot be read: the configuration, a store of another schema version or not a sync's, a store that cannot be read without writing, or an error of the disk. One line on standard error says why; with `--json`, one JSON object on standard output, below. |
+
+With `--json`, a failure prints one JSON object on standard output, and
+nothing on standard error; its `format` is that of the keys above, and its
+`error` holds two keys: `kind`, why, for a program, and `words`, the line
+that `gex sync status` prints without `--json`, after `Error:`. `kind` is
+one of:
+
+- `older_schema`: the store is of an earlier schema version; the next
+  `gex sync run` brings it on.
+- `newer_schema`: the store is of a later schema version, which this
+  version of gex does not know: use the version that wrote it.
+- `not_a_sync_store`: the file is a database, but not a sync store.
+- `left_by_a_command_cut_off`: a command cut off left changes beside the
+  store, which this account cannot read without writing in `state/`; the
+  next `gex sync run`, run by the folder's owner, takes them in.
+- `other`: anything else: the configuration, a store that is not a
+  database, an error of the disk.
+
+A later version of gex may add a value of `state`, of `next_action` or of
+the `kind` of `error`, without a change of `format`. A program treats a
+value it does not know as one that needs a person.
 
 ### Checking held files against NZGD's file store
 
