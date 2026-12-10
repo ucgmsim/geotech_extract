@@ -5,6 +5,7 @@ import enum
 import functools
 import json
 import re
+import shlex
 import signal
 import sqlite3
 import sys
@@ -504,7 +505,10 @@ def extract(
         )
         # The note of the sync's lock says that this one takes minutes.
         chosen = " ".join(f"--record {each}" for each in record)
-        holder = f"gex extract {workspace} {chosen} --to {to}"
+        holder = (
+            f"gex extract {shlex.quote(str(workspace))} {chosen}"
+            f" --to {shlex.quote(str(to))}"
+        )
     else:
         raise typer.BadParameter(
             "--record and --to go together: --record names the records to extract,"

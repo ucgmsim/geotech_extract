@@ -657,6 +657,11 @@ def test_extract_holds_the_source_shared_while_it_runs(
             ["--record", "7", "--record", "3", "--to", "try"],
             "gex extract {workspace} --record 7 --record 3 --to try",
         ),
+        # A path with a space is quoted, so that the command can be copied.
+        (
+            ["--record", "7", "--to", "my try"],
+            "gex extract {workspace} --record 7 --to 'my try'",
+        ),
     ],
 )
 def test_the_note_of_the_holder_of_the_source_says_which_extraction(
