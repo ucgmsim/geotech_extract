@@ -199,8 +199,8 @@ Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
    line begins `Read:`, a person must look before the next run: read
    [Recover a stopped sync](recover-a-stopped-sync.md) first. If `State:`
    says that a command works now, wait until it ends. Otherwise go on: the
-   line `Do:` says what the next run will do with an earlier run that did
-   not end.
+   line `Next:` says what the next run will do with an earlier run that did
+   not end, and the line `Do:` says what you do now.
 
    For a program, such as a script that runs the sync with no one at the
    screen, `gex sync status "$SYNC" --json` prints one JSON object. Its
