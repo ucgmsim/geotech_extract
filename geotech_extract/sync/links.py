@@ -102,7 +102,8 @@ def parse_linked_files(request: str, record_id: int, entries: Any) -> list[Linke
             raise UnexpectedAnswer(
                 f"{place} has no sasUri that is a text beginning https://"
             )
-        linked.setdefault(file_id, LinkedFile(file_id, name, SignedLink(url)))
+        if file_id not in linked:
+            linked[file_id] = LinkedFile(file_id, name, SignedLink(url))
     return list(linked.values())
 
 
