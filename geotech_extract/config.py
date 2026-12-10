@@ -411,21 +411,25 @@ def _source_problem(table: Mapping[str, Any]) -> str | None:
                 f"source.{key} is not a known setting; "
                 f"the known ones are {', '.join(_SOURCE_KEYS)}"
             )
-    root = table.get("root", "x")
-    if not isinstance(root, str) or not root:
-        return "source.root must be a non-empty string"
-    types = table.get("types", ["x"])
-    if (
-        not isinstance(types, list)
-        or not types
-        or not all(isinstance(item, str) and item for item in types)
-        or len(set(types)) != len(types)
-    ):
-        return "source.types must be a list of distinct, non-empty names"
+    # Each of these settings may be left out; where it is given, it is checked.
+    if "root" in table:
+        root = table["root"]
+        if not isinstance(root, str) or not root:
+            return "source.root must be a non-empty string"
+    if "types" in table:
+        types = table["types"]
+        if (
+            not isinstance(types, list)
+            or not types
+            or not all(isinstance(item, str) and item for item in types)
+            or len(set(types)) != len(types)
+        ):
+            return "source.types must be a list of distinct, non-empty names"
     for key in _SOURCE_PATHS:
-        value = table.get(key, "x")
-        if not isinstance(value, str) or not value:
-            return f"source.{key} must be a non-empty string"
+        if key in table:
+            value = table[key]
+            if not isinstance(value, str) or not value:
+                return f"source.{key} must be a non-empty string"
     sync = table.get("sync", {})
     if not isinstance(sync, dict):
         return "source.sync must be a table"
