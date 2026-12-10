@@ -12,6 +12,24 @@ its own. A cell that holds a word of the values and is not understood is
 reported, never guessed at. One value for a record is then chosen from the
 findings of its files by a stated rule
 (:func:`geotech_extract.cpt.supplemental_choice.choose`).
+
+Where it sits in a run: ``supplemental_record.read_record`` calls
+:func:`read_sheet` for each sheet of a record's files, and writes the
+findings to ``results/supplemental_values/``. A "layout" here is where a
+value stands from its label: to its right, below it, or as the yes or no
+beside a reason.
+
+When you would change it: a new label does not go here. It goes into
+``LABELS`` of ``supplemental_labels.py``, as the recipe
+docs/tasks/add-a-column-name-or-layout.md shows. Change this file only for
+a new layout, or a new kind of value.
+
+Be careful: some names that begin with an underscore are shared between
+files since this file was split in commit 7c68993. This file uses twelve
+of ``supplemental_words.py``, and ``supplemental_choice.py`` uses
+``_DECIMALS`` of this file and ``_number`` of ``supplemental_words.py``. A
+change to one of them changes those files too. The notes of the findings
+are stored words.
 """
 
 import re
@@ -125,7 +143,9 @@ NO_UNIT = (
 TOO_DEEP = "deeper than any sounding"
 
 # What a field of a logging program holds, in metres, until something is
-# entered.
+# entered. The older extraction code took the same values, written
+# negative, as "no water" (commit 901eba4); commit 0afb999 kept them. No
+# study is recorded.
 _DEFAULTS_M = (30.0, 60.0, 100.0)
 # A level under the field of a logger, or a predrill, that is not less than
 # this part of the end of a trace is at that end, or beyond it. Of the levels
@@ -145,6 +165,8 @@ _NEAR_THE_END = 0.95
 # or more (177713 to 177718, 55519, 55592, 23703, 179810); none lies
 # between 3 and 6 m.
 _SHALLOW_PREDRILL_M = 5.0
+# The area ratio of a cone lies between these. Set by hand in commit
+# 0afb999; no study is recorded.
 _AREA_RATIO_FROM, _AREA_RATIO_TO = 0.3, 1.0
 # A label that the columns of a text file cut up lies in at most this many
 # cells, with its value.
@@ -157,7 +179,10 @@ _MOST_ENTRIES = 400
 _LONGEST_REPORTED = 300
 # Of a cell of text no more than this many characters are read.
 _LONGEST_READ = 2000
-# Values that differ by less than this are one value.
+# The five limits above were set by hand in commit 0afb999; no study is
+# recorded.
+# Values equal when rounded to this many decimals are one value.
+# supplemental_choice.py uses it too.
 _DECIMALS = 3
 
 _HAS_WORDS = re.compile(r"[A-Za-z]{2}")
@@ -290,7 +315,11 @@ class Unread:
 
 @dataclass(frozen=True)
 class Reading:
-    """What a sheet gave.
+    """What a sheet gave: its findings, and its cells that were not understood.
+
+    Here "reading" means the findings of one sheet. It is a third meaning,
+    beside the two of the glossary (one row of a trace, and what one sheet
+    gives of a test).
 
     Attributes
     ----------
@@ -356,9 +385,11 @@ def of_another_test(sheet_names: Iterable[str]) -> bool:
 def read_grid(
     grid: Sequence[Sequence[Any]], trace_ends: Collection[float] = ()
 ) -> Reading:
-    """Read the values beside the trace in a grid of cells, as a sheet of no analysis.
+    """Read the values beside the trace in a grid of cells.
 
-    The tests read grids by it; the stage reads sheets (:func:`read_sheet`).
+    The grid is read as a sheet that does not hold what an analysis was
+    given, so its groundwater level is read. The tests read grids by it;
+    the stage reads sheets (:func:`read_sheet`).
 
     Parameters
     ----------
@@ -432,17 +463,20 @@ def reason_of(text: str, under_its_label: bool) -> tuple[str, str] | None:
     -------
     tuple[str, str] or None
         The class of the cause named first, and a note of the other causes
-        named. Words that say the target was not reached give the cause
-        they name, or else the class of a target that was not reached.
-        None if the words name no cause, or name both the target depth and
-        a refusal (the choices of a form, not a reason), or give the depth
-        of the target and a shallower one at which the sounding stopped,
-        or tell of the pushes of a sounding one by one, of a pause or of
-        a sounding taken up again down the same hole. The cause is taken
-        from the sentence that says the sounding ended, where one does. The
-        words that follow the name of another kind of test (a dynamic
-        probe, a dummy cone) or of another attempt are not read: they are
-        said of that one.
+        named. The cause is taken from the sentence that says the sounding
+        ended, where one does. Words that say the target was not reached
+        give the cause they name, or else the class of a target that was
+        not reached. The words that follow the name of another kind of test
+        (a dynamic probe, a dummy cone) or of another attempt are not read:
+        they are said of that one. None in these cases:
+
+        - the words name no cause;
+        - they name both the target depth and a refusal (the choices of a
+          form, not a reason);
+        - they give the depth of the target and a shallower one at which
+          the sounding stopped;
+        - they tell of the pushes of a sounding one by one, of a pause, or
+          of a sounding taken up again down the same hole.
     """
     words = labels.DISCLAIMER.sub(" ", " ".join(text.lower().split()))
     if labels.SEVERAL_PUSHES.search(words) or labels.WENT_ON.search(words):
@@ -498,7 +532,32 @@ def reason_of(text: str, under_its_label: bool) -> tuple[str, str] | None:
 
 
 class _Reader:
-    """The reading of one grid.
+    """The reading of one grid: its labels, their values, and what is left.
+
+    :meth:`read` does these steps in order:
+
+    1. Find the labels (:meth:`_find_labels`), and the cells under no
+       label that hold a word of the values.
+    2. Read the labels of an origin first (:meth:`_read_origin`), so that
+       a level can be read with its origin.
+    3. Read the value of every other label (:meth:`_read_label`).
+    4. Read which of the target and the refusal has its depth filled in
+       (:meth:`_read_the_depths_of_the_end`).
+    5. Read each cell under no label as a sentence
+       (:meth:`_read_a_sentence`); a cell that is not one is unread.
+
+    The reader keeps what it has done in these sets:
+
+    - ``labelled``: each cell that is a label, holds one with its value,
+      or was read as the value of one, with its label.
+    - ``used``: the cells that were read, so that they are not read again
+      or reported.
+    - ``reported``: the cells already reported as not understood.
+    - ``origins``: where each label of an origin of the levels stands.
+    - ``disagreeing``: the labels under which the rows of several
+      soundings give different values.
+    - ``depths_of_the_end``: the labels of the depth of the target and of
+      the refusal, each with the depth that stands with it.
 
     Parameters
     ----------
@@ -1011,6 +1070,8 @@ class _Reader:
             What was done to the value, or why there is none.
         """
         if value is not None:
+            # Every value kept is rounded to six decimals, and is stored so.
+            # Set by hand in commit 0afb999; no study is recorded.
             value = round(value, 6)
         row, column = at.place
         self.findings.append(
@@ -1466,7 +1527,11 @@ class _Reader:
     # Words: in the place of a level, and in remarks.
 
     def _read_water_words(self, at: _At, kind: str, alone: bool) -> bool:
-        """Read what words say of the groundwater and of a collapse.
+        """Read the words of a cell of a level or a remark, a field measurement first.
+
+        A remark may hold the sentence that a logging program writes of
+        the field measurement. That sentence is taken out and read first.
+        The rest of the words are read by :meth:`_read_the_water_words`.
 
         Parameters
         ----------
@@ -1517,7 +1582,7 @@ class _Reader:
     def _read_the_water_words(
         self, at: _At, words: str, kind: str, alone: bool
     ) -> bool:
-        """Read what words say of the groundwater and of a collapse.
+        """Read a level, a dry hole or a collapse from words without a field measurement.
 
         Parameters
         ----------
@@ -1850,6 +1915,3 @@ class _Reader:
                 )
                 self.used.add((row, column))
                 return
-
-
-# One value for a record.

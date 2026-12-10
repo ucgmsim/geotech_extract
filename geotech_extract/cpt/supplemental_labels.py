@@ -168,6 +168,10 @@ class Label:
 def as_listed(text: str) -> str:
     """Write a label as it is compared.
 
+    It is not :func:`geotech_extract.cpt.names.as_listed`, which writes a
+    name of a column of a CPT table: that one makes each underscore a space,
+    and keeps a closing colon.
+
     Parameters
     ----------
     text : str

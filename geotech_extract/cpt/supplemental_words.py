@@ -4,6 +4,11 @@ Pure functions of text, which the reader of the values beside a CPT trace
 (:mod:`geotech_extract.cpt.supplemental`) applies to the cells of a sheet:
 a number with its unit, the depth that words state, a level, a collapse,
 the kind of level an origin names, and a label written with its value.
+
+Be careful: most names here begin with an underscore, but other files use
+them since ``supplemental.py`` was split in commit 7c68993.
+``supplemental.py`` imports twelve of them, and ``supplemental_choice.py``
+imports ``_number``. A change to one of them changes what those files read.
 """
 
 import math
