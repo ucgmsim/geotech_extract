@@ -57,6 +57,10 @@ def syncs_of_the_files(workspace: Workspace, config: RunConfig) -> list[SourceLa
         If the folder of the files cannot be found, or ``source.root``
         names no folder.
     """
+    # The same lines open sync.reading.holding_the_mirrors_read, which holds
+    # the locks of these syncs: a change here goes there too, or a statement
+    # names other syncs than those locked (tests/sync/test_reading.py checks
+    # that the two agree).
     by_root = (
         source_layout(workspace, config)
         if reads_the_mirror(workspace, config)

@@ -181,6 +181,10 @@ def holding_the_mirrors_read(
     SyncStop
         If a run of a sync read is half applied, or its store cannot be read.
     """
+    # The same lines are statements.syncs_of_the_files, which names these
+    # syncs in a step's statement: a change here goes there too, or a
+    # statement names other syncs than those locked (tests/sync/test_reading.py
+    # checks that the two agree).
     by_root = (
         source_layout(workspace, config)
         if reads_the_mirror(workspace, config)
