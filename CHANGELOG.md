@@ -665,14 +665,16 @@ Changes that alter what the package produces or how it is used.
 
 - Curation ended with an error, `KeyError: ('cpt', <id>)`, where the
   quality filter rejected a sounding whose sheet states two predrill
-  depths and the sounding's trace sets aside the one the reader kept: the
-  predrill depth of every sheet is chosen again by its trace after the
-  filter, a rejected sounding's too, and the row of that choice in
-  `reports/curation/value_conflicts.csv` looked for a sounding that stands
-  for the rejected one, of which there is none. Such a choice now has no
-  row: nothing of a rejected sounding is stored, and the report tells of
-  the soundings that stand. A run that ended without the error writes what
-  it wrote; the build of 10 December ended without it.
+  depths and whose trace sets aside the depth the reader kept. Curation
+  chooses the predrill depth of every sheet again by its trace, a rejected
+  sounding's too. The row of that choice in
+  `reports/curation/value_conflicts.csv` then looked for a sounding that
+  stands for the rejected one, and there is none. Such a choice now has no
+  row. A rejected sounding is not stored as a sounding (no row of `cpt`,
+  no readings, no values): `rejected_test` names it, and the findings of
+  its sheet stay as extracted where its record stands. A run that ended
+  without the error writes what it wrote; the build of 10 December ended
+  without it.
 
 - The pass of near-identical readings compares two borehole logs test
   against test: their SPT tests are paired by depth, one to one and the

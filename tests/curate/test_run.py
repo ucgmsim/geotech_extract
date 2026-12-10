@@ -465,7 +465,9 @@ def test_the_choice_of_a_rejected_sounding_has_no_row_in_the_report(
     """Each sheet states 9.0 m and a 0, and each trace ends at 4.0 m: the 0 is kept.
     Record 12 holds a sounding that stands and a flat one beside it; record 13 only
     a flat one. The quality filter rejects the flat soundings before the choice is
-    made again, and nothing of them is stored: the report tells only of the
+    made again. A rejected sounding is not stored as a sounding (no row of ``cpt``,
+    no readings, no values): ``rejected_test`` names it, and the findings of its
+    sheet stay as extracted where its record stands. The report tells only of the
     sounding that stands."""
     flat = [(depth, 0.0, 0.01 * depth, 0.1) for depth in DEPTHS]
     twelve = extracted.record(12, latitude=-36.0)

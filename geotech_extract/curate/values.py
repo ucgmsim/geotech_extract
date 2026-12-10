@@ -531,9 +531,10 @@ def standing_rows(state: State, conflicts: Sequence[Conflict]) -> list[dict]:
     -------
     list[dict]
         A row for each decision (:func:`_row`), but none for a decision
-        whose sounding the quality filter rejected: nothing of that
-        sounding is stored, and the report tells of the soundings that
-        stand. Where the sounding of a decision was folded since (a copy
+        whose sounding the quality filter rejected. A rejected sounding is
+        not stored as a sounding (no row of ``cpt``, no readings, no
+        values): ``rejected_test`` names it, and the findings of its sheet
+        stay as extracted where its record stands. Where the sounding of a decision was folded since (a copy
         within its record that a merge then folded into the sounding of
         another record), its row names the sounding that stands for it,
         under the record that holds that sounding, and gives the value that

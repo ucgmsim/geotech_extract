@@ -256,8 +256,11 @@ def test_a_sheet_of_values_tied_to_none_is_judged_by_the_first_sounding_of_its_f
 
 def test_the_choice_of_a_rejected_sounding_has_no_row_in_the_report() -> None:
     """Both soundings state 5.0 m and a 0, and both traces end at 4.0 m; the quality
-    filter rejected the second. Its choice is made again too, but nothing of it is
-    stored: the report tells only of the sounding that stands."""
+    filter rejected the second, and its choice is made again too. A rejected
+    sounding is not stored as a sounding (no row of ``cpt``, no readings, no
+    values): ``rejected_test`` names it, and the findings of its sheet stay as
+    extracted where its record stands. The report tells only of the sounding that
+    stands."""
     stands = a_sheet(A, "CPT_1.csv", None, 1, predrill_depth_m=5.0)
     rejected = a_sheet(A, "CPT_2.csv", None, 2, predrill_depth_m=5.0)
     state = State(a_picture([a_record(A)], [stands, rejected]))
