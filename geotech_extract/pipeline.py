@@ -2380,13 +2380,13 @@ def build_databases(
     from geotech_extract.db import site_context
     from geotech_extract.files.records import read_index
 
-    named = _the_rasters_named(workspace, config)
-    rasters = {
-        model.name: named[model.raster]
+    rasters_by_setting = _the_rasters_named(workspace, config)
+    rasters_by_model = {
+        model.name: rasters_by_setting[model.raster]
         for model in shape.MODELS
-        if model.raster in named
+        if model.raster in rasters_by_setting
     }
-    stated = _made_together(workspace, config, named)
+    commits_stated = _made_together(workspace, config, rasters_by_setting)
     # Before the index's hash and the build's record are made: a refused
     # build makes nothing.
     registry = checked_registry(workspace, config, BUILD_COMMAND)
@@ -2398,7 +2398,7 @@ def build_databases(
         for path in leftovers_of(database):
             path.unlink(missing_ok=True)
 
-    info = _build_info(layout, config, stated)
+    info = _build_info(layout, config, commits_stated)
     summary = _assemble_as_extracted(
         workspace,
         config,
@@ -2412,7 +2412,7 @@ def build_databases(
         layout.site_context_db,
         read_index(layout.record_index, empty_only=True),
         summary.refs,
-        rasters,
+        rasters_by_model,
         info,
     )
     say(f"{layout.site_context_db.name}: {rows}")
