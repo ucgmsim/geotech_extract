@@ -1979,6 +1979,23 @@ def test_a_build_with_settings_changed_since_the_extraction_names_them_not_their
     _built(workspace)
 
 
+def test_the_settings_changed_are_each_named_once_in_order_of_name() -> None:
+    """A setting is named where its value differs, or where only one side has it."""
+    from geotech_extract import statements
+
+    stated = {"b": 1, "a": {"x": 1, "y": [1, 2]}, "gone": 3, "t": {"x": 1}}
+    now = {"a": {"x": 2, "y": [1, 2], "new": 0}, "b": 1, "added": 4, "t": 5}
+
+    assert statements.changed_settings(stated, now, "parameters") == [
+        "parameters.a.new",
+        "parameters.a.x",
+        "parameters.added",
+        "parameters.gone",
+        "parameters.t",
+    ]
+    assert statements.changed_settings(stated, stated, "parameters") == []
+
+
 def test_a_build_with_a_raster_other_than_the_one_the_index_sampled_is_refused(
     tmp_path: Path,
 ) -> None:
