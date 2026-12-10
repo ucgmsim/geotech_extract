@@ -126,6 +126,25 @@ def _scaled(values: pd.Series, factor: float) -> pd.Series:
     return values * factor
 
 
+def _stated_factor(column: Column) -> float:
+    """Give the factor of the unit that a column's header states.
+
+    Parameters
+    ----------
+    column : Column
+        A column of the table.
+
+    Returns
+    -------
+    float
+        What brings a value in the unit the header states to metres or
+        megapascals; 1.0 where the header states no unit.
+    """
+    if column.unit is not None and column.factor is not None:
+        return column.factor
+    return 1.0
+
+
 def _too_large_for_megapascals(
     quantity: str, data: pd.DataFrame, rules: Mapping[str, Any]
 ) -> float | None:
@@ -223,10 +242,7 @@ def _in_megapascals(
         judged.append(f"{name} {names.conversion_note('kpa', 'MPa')}")
 
     def in_kilopascals(quantity: str) -> bool:
-        column = table.columns[quantity]
-        stated = 1.0
-        if column.unit is not None and column.factor is not None:
-            stated = column.factor
+        stated = _stated_factor(table.columns[quantity])
         return math.isclose(stated * factors.get(quantity, 1.0), 0.001)
 
     # Cone resistance: by its size.
@@ -499,8 +515,7 @@ def read_trace(
         if (
             quantity in _MEASURED
             and column is not None
-            and column.unit is not None
-            and column.factor not in (None, 1.0)
+            and _stated_factor(column) != 1.0
         ):
             return placeholders - of_megapascals
         return placeholders
@@ -535,12 +550,13 @@ def read_trace(
             return False
         if read in written_placeholders["qc"]:
             return True
-        if column.unit is None or column.factor in (None, 1.0):
+        factor = _stated_factor(column)
+        if factor == 1.0:
             return False
-        inverse = 1.0 / column.factor
+        inverse = 1.0 / factor
         if inverse > 1.0 and math.isclose(inverse, round(inverse), rel_tol=1e-12):
             return read / round(inverse) in placeholders
-        return read * column.factor in placeholders
+        return read * factor in placeholders
 
     rows = []
     for row in table.data_rows:
@@ -572,11 +588,14 @@ def read_trace(
     stated: list[str] = []
     for quantity in _MEASURED:
         column = table.columns.get(quantity)
-        if column is None or column.unit is None or column.factor in (None, 1.0):
+        if column is None or column.unit is None:
+            continue
+        factor = _stated_factor(column)
+        if factor == 1.0:
             continue
         name = COLUMN_OF[quantity]
-        data[name] = _scaled(data[name], column.factor)
-        factors[quantity] = column.factor
+        data[name] = _scaled(data[name], factor)
+        factors[quantity] = factor
         stated.append(f"{column.header} {names.conversion_note(column.unit, 'MPa')}")
 
     # A placeholder may be written in the unit of its column: -9999 MPa as
