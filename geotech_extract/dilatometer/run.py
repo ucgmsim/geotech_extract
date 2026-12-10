@@ -767,6 +767,7 @@ def extract_dilatometer_tests(
         tasks,
         processes=workers or os.cpu_count(),
         chunksize=_RECORDS_PER_TASK,
+        stage="dilatometer",
     ) as of_the_records:
         for of_a_record in of_the_records:
             result.extend(of_a_record)

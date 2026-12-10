@@ -765,12 +765,13 @@ record at a time. In `geotech_extract/cpt/run.py::extract_cpt_soundings`:
             read,
             record_dirs,
             processes=os.cpu_count() if workers is None else workers,
+            stage="cpt",
         ) as results,
 ```
 
 `geotech_extract/pools.py::imap_with_progress` hands the folder of each
 record to a worker, which runs `read` on it, and gives the results back in
-the order of the folders, under a progress bar. Each worker is a Python
+the order of the folders, under a progress bar that begins `cpt:`. Each worker is a Python
 of its own. It cannot change a variable of the main process: it can only
 give back a result. An error that a worker does not catch reaches the
 main process when its result is asked for, and the stage stops.

@@ -2717,7 +2717,9 @@ def mine_borehole_log(
 
     # Each worker process receives the parameters with its task.
     worker = partial(process_borehole_no_exceptions, parameters=parameters)
-    with imap_with_progress(worker, input_file_tuples, processes=workers) as mined:
+    with imap_with_progress(
+        worker, input_file_tuples, processes=workers, stage="spt (AGS files)"
+    ) as mined:
         outcomes = list(mined)
     processed = [result for result, _status in outcomes if result is not None]
 

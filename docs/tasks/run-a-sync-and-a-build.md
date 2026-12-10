@@ -288,7 +288,8 @@ You can now close the terminal. To see how far it is, give:
 tail -n 3 "$NEW/logs/extract.log"
 ```
 
-While it runs, the last line is a progress bar or a message. When it has
+While it runs, the last line is a progress bar, which begins with the
+name of its stage, or a message. When it has
 ended, the last line is `ended with status <n>`. Status 0 means that it
 went well. Any other number means that it failed: the lines before it say
 why.
@@ -530,7 +531,9 @@ gex index "$NEW"
 nohup bash -c 'gex extract "$1"; echo "ended with status $?"' _ "$NEW" > "$NEW/logs/extract.log" 2>&1 &
 ```
 
-   The log gets a progress bar for each part of each stage. In December
+   The log gets a progress bar for each part of each stage. Each bar
+   begins with the name of its stage, such as `cpt:` or
+   `spt (AGS files):`. In December
    2026 it also got about 124,000 lines with `WARNING` (most of them
    `Cannot set gray non-stroke color`, `No diameter data found in` or
    `Data Validation extension is not supported`), and 12 lines with

@@ -78,6 +78,7 @@ def _taken[T, R](
     function: Callable[[T], R],
     items: Sequence[T],
     chunksize: int,
+    stage: str | None,
 ) -> Generator[R]:
     """Hand the items to the workers, and give their results under a bar.
 
@@ -91,6 +92,8 @@ def _taken[T, R](
         The items, in order.
     chunksize : int
         How many items a worker is handed at a time.
+    stage : str or None
+        The name the bar begins with; None for a bar without a name.
 
     Yields
     ------
@@ -98,7 +101,7 @@ def _taken[T, R](
         The result of each item, in order. Nothing is handed out, and no bar
         is shown, before the first result is asked for.
     """
-    yield from tqdm(pool.imap(function, items, chunksize), total=len(items))
+    yield from tqdm(pool.imap(function, items, chunksize), total=len(items), desc=stage)
 
 
 @contextlib.contextmanager
@@ -108,6 +111,7 @@ def imap_with_progress[T, R](
     *,
     processes: int | None = None,
     chunksize: int = 1,
+    stage: str | None = None,
 ) -> Generator[Iterator[R]]:
     """Run a function over items in a pool of workers, in order, under a progress bar.
 
@@ -122,12 +126,16 @@ def imap_with_progress[T, R](
         processor if not given.
     chunksize : int, default 1
         How many items a worker is handed at a time.
+    stage : str, optional
+        The name the bar begins with, such as ``cpt``: the stage, and the
+        part of it where a stage has several bars. A bar shows on the
+        terminal or in the log only; nothing reads it. Without it the bar
+        has no name.
 
     Yields
     ------
     Iterator[R]
-        The results, in the order of the items, under an unlabelled
-        ``tqdm`` bar. The workers are started when the block begins, but no
+        The results, in the order of the items, under a ``tqdm`` bar. The workers are started when the block begins, but no
         item is handed to them, and no bar is shown, before the first result
         is asked for: what the block opens before then (the files a stage
         writes) is open before any worker runs. The pool is that of
@@ -137,7 +145,7 @@ def imap_with_progress[T, R](
         and the error goes on.
     """
     with worker_pool(processes) as pool:
-        taken = _taken(pool, function, items, chunksize)
+        taken = _taken(pool, function, items, chunksize, stage)
         try:
             yield taken
         finally:

@@ -221,3 +221,13 @@ def test_the_bar_is_closed_before_an_error_of_the_loop_reaches_the_caller(
 
     assert shown.endswith("\n")
     assert "| 1/10 [" in shown.rsplit("\r", 1)[-1]
+
+
+def test_the_bar_begins_with_the_name_of_its_stage(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The last lines of a log of gex extract say which stage is running.
+    with imap_with_progress(_same, range(3), processes=2, stage="cpt") as results:
+        assert list(results) == [0, 1, 2]
+
+    assert capsys.readouterr().err.lstrip("\r").startswith("cpt: ")

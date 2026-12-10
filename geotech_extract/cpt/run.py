@@ -237,6 +237,7 @@ def extract_cpt_soundings(
             read,
             record_dirs,
             processes=os.cpu_count() if workers is None else workers,
+            stage="cpt",
         ) as results,
         writing_text(sheets_path) as report,
         supplemental_record.writing_values(

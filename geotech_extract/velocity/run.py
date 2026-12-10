@@ -546,6 +546,7 @@ def extract_velocity_profiles(
         tasks,
         processes=workers or os.cpu_count(),
         chunksize=_RECORDS_PER_TASK,
+        stage="velocity",
     ) as results:
         for record_report, record_measurements in results:
             report.extend(record_report)

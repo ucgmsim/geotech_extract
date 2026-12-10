@@ -16,7 +16,10 @@ Changes that alter what the package produces or how it is used.
   build with no registry, now say that the option is for the first build
   that gives ids with the registry the configuration names (none is there
   yet), not for "the first build ever": a build of part of NZGD with a
-  registry of its own takes it too.
+  registry of its own takes it too. The progress bar of each stage of
+  `gex extract` begins with the name of its stage (`cpt`, `spt (AGS
+  files)`, `spt (PDF logs)`, `velocity`, `dilatometer`), so that the last
+  lines of a log say which stage is running.
 - `gex build-db` and `gex restore-registry` refuse at once, before any
   work, in one line, a registry of ids that this account cannot write: the
   registry, its folder, its lock or the folder of its lock's notes, of

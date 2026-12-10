@@ -1036,6 +1036,7 @@ def _mine_files(
         ),
         tasks,
         processes=os.cpu_count() if workers is None else workers,
+        stage="spt (PDF logs)",
     ) as mined:
         return list(mined)
 
