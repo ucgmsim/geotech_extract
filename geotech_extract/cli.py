@@ -951,3 +951,8 @@ def run() -> None:
     # Calling the underlying Click command, not `app()`, keeps Typer from
     # replacing the exception hook installed above.
     typer.main.get_command(app)()
+
+
+# python -m geotech_extract.cli runs gex, as python -m geotech_extract does.
+if __name__ == "__main__":
+    run()
