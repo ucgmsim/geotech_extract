@@ -1953,12 +1953,16 @@ class _Reader:
             ):
                 # Beside "other" stands the cause itself.
                 reason = reason_of(text, under_its_label=True)
+                if reason is None:
+                    cause, others = label.answer, ""
+                else:
+                    cause, others = reason
                 self._add(
                     TERMINATION_REASON,
                     None,
-                    label.answer if reason is None else reason[0],
+                    cause,
                     _At(place, written, f"{written}: {text}"),
-                    "" if reason is None else reason[1],
+                    others,
                 )
                 self.used.add((row, column))
                 return
