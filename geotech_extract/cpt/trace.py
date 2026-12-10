@@ -124,9 +124,11 @@ def with_single_precision(values: Iterable[float]) -> set[float]:
         Each value and the 32-bit number nearest it: a workbook that keeps
         its numbers in 32 bits writes -9.999 as -9.99899959564209.
     """
-    return {
-        form for value in values for form in (float(value), float(np.float32(value)))
-    }
+    forms = set()
+    for value in values:
+        forms.add(float(value))
+        forms.add(float(np.float32(value)))
+    return forms
 
 
 # Hinted Any: the union pd.Series | float and a type variable of the two fail ty.
