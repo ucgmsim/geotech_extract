@@ -7,6 +7,7 @@ read module fails here. Each function is
 compared with the SQL it stands for.
 """
 
+import itertools
 import shutil
 import sqlite3
 from collections.abc import Iterator
@@ -540,6 +541,117 @@ def test_the_findings_say_which_was_chosen(
     of_the_borehole = read.findings(con, source_record_id=AGS_BOREHOLE)
     assert set(of_the_borehole["test_kind"]) == {"borehole"}
     assert of_the_borehole["is_chosen"].sum() == 2
+
+
+_SELECTED = ", ".join(f"f.{name}" for name in _columns("finding"))
+_FINDINGS_OF_A_RECORD = (
+    f"SELECT {_SELECTED}, EXISTS (SELECT 1 FROM value_source v"
+    " WHERE v.finding_id = f.finding_id) AS is_chosen"
+    " FROM finding f JOIN record r USING (record_id)"
+    " WHERE (r.record_id = ? OR r.merged_into_record_id = ?)"
+    " ORDER BY f.finding_id"
+)
+_FINDINGS_OF_A_TEST = (
+    f"SELECT {_SELECTED}, EXISTS (SELECT 1 FROM value_source v"
+    " WHERE v.finding_id = f.finding_id AND v.test_kind = ? AND v.test_id = ?)"
+    " AS is_chosen"
+    " FROM finding f JOIN record r USING (record_id)"
+    " WHERE (r.record_id = ? OR r.merged_into_record_id = ?) AND f.test_kind = ?"
+    " ORDER BY f.finding_id"
+)
+_WHAT_BECAME_OF: dict[str, dict[str, object]] = {
+    "row": {"status": "row", "id": 7, "record_id": 3, "into_id": None},
+    "merged": {"status": "merged", "id": 7, "record_id": 3, "into_id": 9},
+    "rejected": {"status": "rejected", "id": 7, "record_id": 3, "into_id": None},
+    "retired": {"status": "retired", "id": 7, "record_id": 3, "into_id": None},
+    "unknown": {"status": "unknown", "id": 7, "record_id": None, "into_id": None},
+}
+"""What :func:`read.resolve` may say of the test 7, by its status."""
+
+
+@pytest.mark.parametrize(
+    ("asked", "kind"),
+    [("cpt_id", "cpt"), ("borehole_id", "borehole"), ("dilatometer_id", "dilatometer")],
+)
+@pytest.mark.parametrize("status", list(_WHAT_BECAME_OF))
+def test_the_query_of_the_findings_of_a_test_is_this(
+    monkeypatch: pytest.MonkeyPatch, asked: str, kind: str, status: str
+) -> None:
+    """The SQL of read.findings and its arguments, for each kind and what became of the id."""
+    asked_of_resolve = []
+    queried = []
+
+    def resolve(con: object, kind: str, test_id: int) -> dict[str, object]:
+        asked_of_resolve.append((con, kind, test_id))
+        return _WHAT_BECAME_OF[status]
+
+    def frame(con: object, sql: str, arguments: tuple = ()) -> str:
+        queried.append((con, sql, arguments))
+        return "the table"
+
+    monkeypatch.setattr(read, "resolve", resolve)
+    monkeypatch.setattr(read, "_frame", frame)
+    con = object()
+
+    assert read.findings(con, **{asked: 7}) == "the table"  # ty: ignore[invalid-argument-type]
+
+    stands = {"merged": 9}.get(status, 7)
+    record_id = 3 if status in ("row", "merged") else None
+    assert asked_of_resolve == [(con, kind, 7)]
+    assert queried == [
+        (con, _FINDINGS_OF_A_TEST, (kind, stands, record_id, record_id, kind))
+    ]
+
+
+@pytest.mark.parametrize("holding", [3, None])
+@pytest.mark.parametrize("number", ["12", 12, 12.0])
+def test_the_query_of_the_findings_of_a_record_is_this(
+    monkeypatch: pytest.MonkeyPatch, holding: int | None, number: object
+) -> None:
+    """The SQL of read.findings and its arguments, for a record that has data or none."""
+    asked_of_holding = []
+    queried = []
+
+    def record_holding(con: object, source_record_id: object) -> int | None:
+        asked_of_holding.append((con, source_record_id))
+        return holding
+
+    def frame(con: object, sql: str, arguments: tuple = ()) -> str:
+        queried.append((con, sql, arguments))
+        return "the table"
+
+    monkeypatch.setattr(read, "_record_holding", record_holding)
+    monkeypatch.setattr(read, "_frame", frame)
+    con = object()
+
+    assert read.findings(con, source_record_id=number) == "the table"  # ty: ignore[invalid-argument-type]
+
+    assert asked_of_holding == [(con, number)]
+    assert queried == [(con, _FINDINGS_OF_A_RECORD, (holding, holding))]
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        given
+        for size in (0, 2, 3, 4)
+        for given in itertools.combinations(
+            ("cpt_id", "borehole_id", "dilatometer_id", "source_record_id"), size
+        )
+    ],
+)
+def test_the_findings_are_asked_by_one_of_the_four_or_refused(
+    monkeypatch: pytest.MonkeyPatch, given: tuple[str, ...]
+) -> None:
+    """Every other number of the four arguments is refused, in these words, before any query."""
+    monkeypatch.setattr(read, "_frame", lambda *arguments: pytest.fail("a query ran"))
+
+    with pytest.raises(ValueError) as refused:
+        read.findings(object(), **dict.fromkeys(given, 7))  # ty: ignore[invalid-argument-type]
+
+    assert str(refused.value) == (
+        "give cpt_id, borehole_id, dilatometer_id or source_record_id, one of the four"
+    )
 
 
 def test_place_names_and_model_values_of_the_records(
