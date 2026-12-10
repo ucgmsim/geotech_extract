@@ -326,12 +326,16 @@ def _leaf_problem(value: object, default: object) -> str | None:
     if isinstance(default, list):
         if not isinstance(value, list):
             return "a list"
-        for wanted, is_wanted in (
-            ("a list of numbers", _is_number),
-            ("a list of text", lambda item: isinstance(item, str)),
-        ):
-            if default and all(is_wanted(item) for item in default):
-                return None if all(is_wanted(item) for item in value) else wanted
+        # A list is checked item by item only where the default is a list of
+        # numbers, or of text; any other list takes any items.
+        if default and all(_is_number(item) for item in default):
+            if all(_is_number(item) for item in value):
+                return None
+            return "a list of numbers"
+        if default and all(isinstance(item, str) for item in default):
+            if all(isinstance(item, str) for item in value):
+                return None
+            return "a list of text"
     return None
 
 
