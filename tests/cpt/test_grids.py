@@ -598,3 +598,27 @@ def test_a_file_that_cannot_be_opened_is_unreadable(
 
     assert raised.value.category == "unreadable_file"
     assert raised.value.details == f"{details}: '{path}'"
+
+
+def test_in_a_text_file_of_decimal_commas_only_the_numbers_get_points() -> None:
+    # Columns set apart by spaces, numbers with decimal commas: a word with a
+    # comma that is not a number keeps its comma.
+    lines = [
+        "Depth  qc,raw  fs  u2",
+        *(f"0,{row:02d}  1,{row}  0,0{row}  0,00{row}" for row in range(1, 10)),
+    ]
+
+    grid = grids.text_grid("\n".join(lines).encode())
+
+    assert grid[0] == ["Depth", "qc,raw", "fs", "u2"]
+    assert grid[1] == ["0.01", "1.1", "0.01", "0.001"]
+
+
+def test_of_two_delimiters_that_split_a_file_as_well_the_first_listed_is_taken() -> (
+    None
+):
+    # A semicolon and a bar are as common, and neither gives a row of numbers:
+    # the semicolon comes first in the list of delimiters.
+    grid = grids.text_grid(b"a;b|c\nd;e|f\n")
+
+    assert grid == [["a", "b|c"], ["d", "e|f"]]
