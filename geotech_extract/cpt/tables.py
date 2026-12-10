@@ -547,8 +547,10 @@ def _table_under(
     ]
     if not listed:
         notes.append(UNLISTED)
-    if breaks:
-        notes.append(f"the table goes on after {breaks} break{'s' * (breaks > 1)}")
+    if breaks == 1:
+        notes.append("the table goes on after 1 break")
+    elif breaks > 1:
+        notes.append(f"the table goes on after {breaks} breaks")
     if left_below:
         notes.append(
             f"{left_below} rows of numbers below the end of the table were not taken"
