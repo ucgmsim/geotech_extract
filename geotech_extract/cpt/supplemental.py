@@ -1267,9 +1267,14 @@ class _Reader:
         """
         if row != place[0] or column <= place[1] or (row, column + 1) in self.labelled:
             return None
-        number, beside = _number(cell), self._cell(row, column + 1)
+        number = _number(cell)
+        beside = self._cell(row, column + 1)
         other = _number(beside)
-        if number is None or other is None or number[0] == other[0]:
+        if number is None or other is None:
+            return None
+        value, _ = number
+        other_value, _ = other
+        if value == other_value:
             return None
         return beside
 
