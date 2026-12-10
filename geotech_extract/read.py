@@ -1129,43 +1129,59 @@ def findings(
         If not exactly one of the four is given, or the id is of the range
         of another kind.
     """
-    of_a_test = {
-        "cpt_id": (shape.CPT, cpt_id),
-        "borehole_id": (shape.BOREHOLE, borehole_id),
-        "dilatometer_id": (shape.DILATOMETER, dilatometer_id),
-    }
-    given = [
-        name
-        for name, value in (
-            *((name, test_id) for name, (_, test_id) in of_a_test.items()),
-            ("source_record_id", source_record_id),
-        )
-        if value is not None
-    ]
+    given = []
+    for name, value in (
+        ("cpt_id", cpt_id),
+        ("borehole_id", borehole_id),
+        ("dilatometer_id", dilatometer_id),
+        ("source_record_id", source_record_id),
+    ):
+        if value is not None:
+            given.append(name)
     if len(given) != 1:
         raise ValueError(
             "give cpt_id, borehole_id, dilatometer_id or source_record_id, one "
             "of the four"
         )
-    kind, test_id = of_a_test.get(given[0], (None, None))
-    if kind is None:
+    if given == ["source_record_id"]:
         record_id = _record_holding(con, source_record_id)  # ty: ignore[invalid-argument-type]
-        of_the_test, arguments = "", (record_id, record_id)
+        sql = (
+            f"SELECT {_columns('finding', 'f')}, EXISTS (SELECT 1 FROM value_source v"
+            " WHERE v.finding_id = f.finding_id) AS is_chosen"
+            " FROM finding f JOIN record r USING (record_id)"
+            " WHERE (r.record_id = ? OR r.merged_into_record_id = ?)"
+            " ORDER BY f.finding_id"
+        )
+        arguments = (
+            record_id,  # r.record_id: the record that holds the data now
+            record_id,  # r.merged_into_record_id: a record merged into it
+        )
+        return _frame(con, sql, arguments)
+    if given == ["cpt_id"]:
+        kind, test_id = shape.CPT, cpt_id
+    elif given == ["borehole_id"]:
+        kind, test_id = shape.BOREHOLE, borehole_id
     else:
-        found = resolve(con, kind, test_id)  # ty: ignore[invalid-argument-type]
-        stands = found["into_id"] if found["status"] == "merged" else found["id"]
-        record_id = found["record_id"] if found["status"] in ("row", "merged") else None
-        of_the_test = " AND v.test_kind = ? AND v.test_id = ?"
-        arguments = (kind, stands, record_id, record_id, kind)
-    return _frame(
-        con,
+        kind, test_id = shape.DILATOMETER, dilatometer_id
+    found = resolve(con, kind, test_id)  # ty: ignore[invalid-argument-type]
+    stands = found["into_id"] if found["status"] == "merged" else found["id"]
+    record_id = found["record_id"] if found["status"] in ("row", "merged") else None
+    sql = (
         f"SELECT {_columns('finding', 'f')}, EXISTS (SELECT 1 FROM value_source v"
-        f" WHERE v.finding_id = f.finding_id{of_the_test}) AS is_chosen"
+        " WHERE v.finding_id = f.finding_id"
+        " AND v.test_kind = ? AND v.test_id = ?) AS is_chosen"
         " FROM finding f JOIN record r USING (record_id)"
         " WHERE (r.record_id = ? OR r.merged_into_record_id = ?)"
-        f"{'' if kind is None else ' AND f.test_kind = ?'} ORDER BY f.finding_id",
-        arguments,
+        " AND f.test_kind = ? ORDER BY f.finding_id"
     )
+    arguments = (
+        kind,  # v.test_kind: is_chosen is 1 for a finding that gave a value
+        stands,  # v.test_id: ... of the test that stands for the id asked
+        record_id,  # r.record_id: the record that holds that test (None: no rows)
+        record_id,  # r.merged_into_record_id: a record merged into it
+        kind,  # f.test_kind: only the findings of this kind of test
+    )
+    return _frame(con, sql, arguments)
 
 
 def _context(con: sqlite3.Connection) -> str:
