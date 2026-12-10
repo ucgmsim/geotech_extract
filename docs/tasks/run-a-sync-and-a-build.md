@@ -8,47 +8,35 @@
 - **Before you start:** you need the package installed, as the page
   [Getting started](../getting-started.md) shows. You also need NZGD's API
   key (for the sync only), the workspace of the sync, and the workspace of
-  the last build, with its `databases/as_extracted.db`. A build of all of
-  NZGD needs about 15 GB of free disk.
+  the last build, with its `databases/as_extracted.db`. A build uses about
+  11 GB of disk, and about 19 GB with the files of steps 13 and 14. Have
+  25 GB free.
 
 Each command begins with `gex`. If your terminal does not find it, put
-`uv run` before it, in the folder of the repository. The words of the
-package are explained in the [glossary](../glossary.md).
+`uv run` before it, in the folder of the repository. A build is the steps
+from `gex index` to `gex curate`: the databases of one build share one
+build id. The words of the package are explained in the
+[glossary](../glossary.md).
 
-> **Read this before you give any option.**
+> **Read this before step 1.**
 >
-> - A build can begin a new registry of ids. Then every record and test
->   gets a new id, and the ids of every earlier database mean something
->   else. This is right only where no registry exists for the data yet, as
->   in the practice workspace. The real data of NZGD has a registry, at
->   `<root>/nzgd/state/id_registry.db`. If a build says that it is missing,
->   it is lost. Do not begin a new one: make it again from the last build,
->   as the section
->   [The registry of ids is missing](#the-registry-of-ids-is-missing-never-a-first-build-on-the-real-data)
->   shows. A command may answer that you must run `gex build-db` first, and
->   `gex build-db` then names the first build. Do not follow that path: read
->   the section. The option that begins a new registry is `--first-build`.
->   Never give it to a build that uses the registry of NZGD.
-> - Every build in a workspace whose `config.toml` sets `root` adds its ids
->   to the one registry of all builds of NZGD. A build of only part of NZGD
->   (some types, some records, a test) must have a registry of its own. Set
->   it under `[source]` in that workspace's `config.toml`, before its first
->   build, for example `id_registry = "state/id_registry.db"` (a path from
->   the workspace). Its first build then begins that registry, with
->   `--first-build`. Without a registry of its own, the build is refused
->   because it would retire too many ids, and letting it through would
->   retire every other id of NZGD.
-> - A build can retire many ids at once. A retired id is never given
->   again. The build is refused when it would retire more than one in
->   twenty of the ids of a kind, because the usual cause is a fault: a
->   stage of `gex extract` that stopped, a wrong folder of files, or a build
->   of only part of NZGD. Letting it through is right only when you know
->   that the tests are truly gone from NZGD. The option for it is
->   `--allow-mass-retirement`.
-> - A sync run that stops at its plan names three options in its `Error:`
->   line. One of them carries out the plan as it is. Do not give any of
->   them before you read
->   [Recover a stopped sync](recover-a-stopped-sync.md).
+> - Each build gives every record and test an id, and keeps the ids in the
+>   registry of ids. For the real data this is the shared registry of ids,
+>   `<root>/nzgd/state/id_registry.db`. Every build reads it and adds to
+>   it, so that each record and test keeps its id from one build to the
+>   next. Never begin a new registry for the real data: every record and
+>   test would get a new id, and the ids of every earlier database would
+>   mean something else. If a step says that the registry is missing, it
+>   is lost: read [The registry of ids is missing](#the-registry-of-ids-is-missing).
+>   The option that begins a new registry is `--first-build`. It is only
+>   for a registry that does not exist yet, as in the practice workspace.
+> - A build of only part of NZGD (some types, some records, a test) must
+>   have a registry of its own. Set it under `[source]` in that
+>   workspace's `config.toml` before its first build, for example
+>   `id_registry = "state/id_registry.db"` (a path from the workspace). Its
+>   first build then begins that registry. Without a registry of its own,
+>   `gex build-db` refuses, because the build would retire the ids of the
+>   rest of NZGD.
 
 ## Practise first
 
@@ -61,144 +49,18 @@ shows. Then set `NEW` to its workspace, the folder that holds its
 NEW=/path/to/the/practice/workspace
 ```
 
-Then do steps 8 to 13 below. The practice workspace has no earlier build,
-so in steps 8 and 10 it needs an option that the real data must never get:
-those steps say which.
+The practice workspace has no earlier build. So it has no location
+assignments to copy and no registry of ids to read: its first build makes
+both. The two options below do that. They are never for the real data.
 
-## Part 1: bring the mirror up to date
-
-Part 1 needs the network and the API key.
-
-1. Set two names in your terminal. `SYNC` is the folder of the sync's
-   workspace. `RUNS` is the folder `nzgd/state/runs` under the folder that
-   `root` names in `$SYNC/config.toml`.
-
-```bash
-SYNC=/path/to/the/sync/workspace
-RUNS=/path/to/the/root/nzgd/state/runs
-```
-
-   Use the same workspace of the sync for every run. Its `config.toml`
-   has `name = "nzgd"`, `root` and `types` under `[source]`. If a type
-   leaves `types`, the plan sends every file of its records to the archive,
-   and the run stops at its plan. If you
-   have no workspace of the sync, make one with
-   `gex init /path/to/the/sync/workspace --source nzgd`, and add the lines
-   `root = "/path/to/the/root"` and `types = [...]` under `[source]` in its
-   `config.toml`. Take the types from step 2.
-
-2. Check `types` against the last run that ended as done. First see how
-   each run ended. The first two lines of each report say it:
-
-```bash
-head -2 "$RUNS"/*/report.txt
-```
-
-   A run that went well says `ended as done` (the words may be split over
-   two lines). Then see the types of each run:
-
-```bash
-grep -A1 "Listed records of each configured type" "$RUNS"/*/report.txt
-```
-
-   You see a line for each run, such as
-   `Listed records of each configured type: DMT 1, RC 2, SCP 4.` The types
-   in `$SYNC/config.toml` must be the types on the line of the last run
-   that ended as done, and none may have 0 records.
-
-3. Set the API key. It does not show on the screen, and it does not go
-   into the history of your terminal. Never write it in a file.
-
-```bash
-read -rsp "NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo
-```
-
-4. If you want to read the plan before anything moves (the first time you
-   run the sync, or after a change to `config.toml`), make the plan only:
-
-```bash
-gex sync run "$SYNC" --plan-only
-```
-
-   It lists all of NZGD (about 90 minutes) and stops at the plan. Nothing
-   in the mirror changes. It prints one line:
-   `run <name>: a plan of <n> actions in <path>/plan.tsv; the report is <path>/report.txt`.
-   Read the report and the plan. The report lists the safeguards that the
-   plan trips, if any. This run is then ended: the next run lists NZGD
-   again.
-
-5. Run the sync:
-
-```bash
-gex sync run "$SYNC"
-```
-
-   It lists all of NZGD (about 90 minutes), makes the plan, fetches the new
-   files, moves them into the mirror, and writes the catalog. While it
-   works, it prints lines that begin with a time and `INFO`, and sometimes
-   `WARNING` (for example `429; asking again in <n> s`, or
-   `record <n> is held back`). If the run ends without a line that begins
-   `Error:`, these lines are not faults. Keep the terminal open. If it
-   closes, the run stops, and the next `gex sync run` takes it up where it
-   stopped.
-
-   When the run went well, its last line is
-   `run <name>: <n> files fetched, <n> archived, <n> renamed; the report is <path>`.
-   The line may also say `not done, for the next run:` and name files not
-   fetched or records held back. These are not faults: the next run tries
-   them again.
-
-   If the last line begins `Error:`, the run stopped. Go to
-   [Recover a stopped sync](recover-a-stopped-sync.md).
-
-6. Read the start of the run's report. Put the name of the run in place of
-   `<name>`:
-
-```bash
-head -3 "$RUNS/<name>/report.txt"
-```
-
-   It says `ended as done` (the words may be split over two lines).
-
-## Part 2: build the databases
-
-7. Make a new workspace for the build. Copy into it the configuration and
-   the location assignments of the last build. A record keeps its place
-   names from one build to the next because you copy
-   `location_assignments.csv.gz`: the build only adds the new records to
-   it. Keep the workspace of the last build as it is. Above all, keep its
-   `databases/as_extracted.db`: it holds a copy of the registry of ids,
-   from which a lost registry is made again.
-
-```bash
-LAST=/path/to/the/workspace/of/the/last/build
-NEW=/path/to/the/new/workspace
-mkdir "$NEW"
-cp "$LAST/config.toml" "$LAST/location_assignments.csv.gz" "$NEW/"
-gex init "$NEW"
-```
-
-   You see `Kept the existing configuration at <NEW>/config.toml`. Check
-   that `root` in `$NEW/config.toml` is the same folder as `root` in
-   `$SYNC/config.toml`. Each path in the file must be a full path, which
-   begins with `/`: a relative path is read from the workspace, and the new
-   workspace is in another place.
-
-8. Make the record index:
-
-```bash
-gex index "$NEW"
-```
-
-   On the practice workspace only, which has no earlier build, the
-   location assignments must be started afresh, from the boundary files.
-   There, give this command instead:
+1. Make the record index. The option `--new-location-assignments` places
+   every record anew from the boundary files:
 
 ```bash
 gex index "$NEW" --new-location-assignments
 ```
 
-   You see (practice workspace):
+   You see:
 
 ```text
 Records with no place at all (1): [5]
@@ -215,41 +77,265 @@ model_vs30_foster_2019_m_per_s      1
 model_vs30_stddev_foster_2019_ln    1
 ```
 
-   None of these lines is a fault:
-   - `Records with no place at all`: the catalog gives these records
-     (named by NZGD's id) neither a latitude and longitude nor Northings
-     and Eastings. They stay in the index, with the place names
-     `unclassified`.
-   - `Records placed by their Northings/Eastings` (on the real data): the
-     catalog gives 0 for the latitude and longitude of the records made
-     since November 2024, so their place comes from their Northings and
-     Eastings.
-   - `Newly classified IDs appended to sidecar`: the "sidecar" is
-     `location_assignments.csv.gz`. Records new since the last build got
-     their place names. `fully unclassified` records are outside the
-     boundary files, or have no place.
-   - `NaN model-value counts`: for each model, how many records have no
-     value (no place, or a place outside the model's map).
+   Step 9 explains these lines.
 
-   On all of NZGD the index has about 220,000 rows, and the step takes
-   about 2 minutes (December 2026).
-
-9. Extract the results from the files of each record:
+2. Extract the results from the files of each record. You see a progress
+   bar for each part of each stage.
 
 ```bash
 gex extract "$NEW"
 ```
 
-   You see a progress bar for each part of each stage. On the real data
-   the step takes about 2 hours. It also prints many lines that begin with
-   a time and `WARNING` (such as `Cannot set gray non-stroke color`,
-   `No diameter data found in` or
-   `Data Validation extension is not supported`), and a few with
-   `ERROR python_ags4`. They come from reading single files. They are not
+3. Make the as-extracted database. The option `--first-build` begins a
+   new registry of ids, the practice workspace's own, in its `state/`
+   folder:
+
+```bash
+gex build-db "$NEW" --first-build
+```
+
+   You see:
+
+```text
+as_extracted.db: Summary(records=4, soundings=2, boreholes=2, profiles=0, dilatometers=0, findings=10, retired=0, tests_without_a_depth=0, layers_without_a_top=0)
+site_context.db: {'record_place_name': 3, 'model': 5, 'record_model_value': 20}
+```
+
+   Step 11 explains these lines.
+
+4. Then do steps 12 to 14, and [How to check the result](#how-to-check-the-result).
+   The practice workspace has no last build: in the checks, give its
+   folder as both the last build and the new one.
+
+## Long steps and a closed terminal
+
+The sync takes about 90 minutes or more, and `gex extract` about 2 hours
+on the real data. If you close the terminal, the command running in it
+ends. To keep it running, start it with `nohup`, and send what it prints
+to a file in the `logs/` folder of the workspace. For example, for
+`gex extract`:
+
+```bash
+nohup bash -c 'gex extract "$1"; echo "ended with status $?"' _ "$NEW" > "$NEW/logs/extract.log" 2>&1 &
+```
+
+The command is the part `gex extract "$1"`, inside the quotes: `"$1"`
+stands for the workspace, which comes after the `_`. For another step,
+change only the command and the name of the log. Copy the rest as it is.
+You can now close the terminal. To see how far it is, give:
+
+```bash
+tail -n 3 "$NEW/logs/extract.log"
+```
+
+While it runs, the last line is a progress bar or a message. When it has
+ended, the last line is `ended with status <n>`. Status 0 means that it
+went well. Any other number means that it failed: the lines before it say
+why.
+
+## Part 1: bring the mirror up to date
+
+Part 1 needs the network and the API key. It cannot be practised on the
+practice workspace.
+
+1. Set three names in your terminal. `SYNC` is the folder of the sync's
+   workspace. `ROOT` is the folder that `root` names in
+   `$SYNC/config.toml` (a relative `root` is read from the workspace's
+   folder).
+
+```bash
+SYNC=/path/to/the/sync/workspace
+ROOT=/path/to/the/root
+RUNS=$ROOT/nzgd/state/runs
+```
+
+   Use the same workspace of the sync for every run. Its `config.toml`
+   has `name = "nzgd"`, `root` and `types` under `[source]`. If a type
+   leaves `types`, the plan sends every file of its records to the
+   archive, and the run stops at its plan.
+
+2. See how each earlier run ended. The first two lines of each report say
+   it:
+
+```bash
+head -2 "$RUNS"/*/report.txt
+```
+
+   For example:
+
+```text
+==> .../20261208T004704Z-1/report.txt <==
+gex sync run: run 20261208T004704Z-1 of nzgd, begun 2026-12-08T00:47:04Z, ended
+as done.
+```
+
+   Each report begins with the name of the command that made it:
+   - `gex sync run` with `ended as done`: a run that went well. The words
+     can be split over two lines.
+   - In the first folder only, the words `baseline, applied`: once, before
+     the first run, the mirror that existed already was taken into the
+     sync. It is not a fault.
+   - `gex sync verify`: a check of the files of the mirror, not a run that
+     changes it.
+
+   Find the newest run of `gex sync run`:
+
+```bash
+grep -l "^gex sync run" "$RUNS"/*/report.txt | tail -n 1
+```
+
+   If its report does not say `ended as done`, read
+   [Recover a stopped sync](recover-a-stopped-sync.md) first.
+
+3. Check `types` against the newest run that ended as done:
+
+```bash
+for r in "$RUNS"/*/report.txt; do echo "$r: $(tr '\n' ' ' < "$r" | grep -o 'Listed records of each configured type: [^.]*')"; done
+```
+
+   You see one line for each report, which ends such as
+   `Listed records of each configured type: DMT 1, RC 2, SCP 4`. The types
+   in `$SYNC/config.toml` must be the types of the newest run that ended
+   as done, and none may have 0 records.
+
+4. Set the API key. It does not show on the screen, and it does not go
+   into the history of your terminal. Never write it in a file. In bash:
+
+```bash
+read -rsp "NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo
+```
+
+   If that line answers `-p: no coprocess`, your terminal runs zsh. Then
+   give this line:
+
+```zsh
+read -rs "?NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo
+```
+
+5. If you want to see what a run would do (the first time you run the
+   sync, or after a change to `config.toml`), make a plan only:
+
+```bash
+gex sync run "$SYNC" --plan-only
+```
+
+   It lists all of NZGD (about 90 minutes) and stops at the plan. Nothing
+   in the mirror changes. It prints one line:
+   `run <name>: a plan of <n> actions in <path>/plan.tsv; the report is <path>/report.txt`.
+   Read the report and the plan. The report lists the safeguards that the
+   plan trips, if any.
+
+   The plan you read is not the plan that is carried out. This run ends at
+   its plan. The next `gex sync run` lists NZGD again and makes a new plan.
+   It carries that plan out without stopping, unless the plan trips a
+   safeguard.
+
+6. Run the sync. It lists all of NZGD (about 90 minutes), makes the plan,
+   fetches the new files, moves them into the mirror, and writes the
+   catalog. Run it so that a closed terminal does not end it (see
+   [Long steps](#long-steps-and-a-closed-terminal)):
+
+```bash
+mkdir -p "$SYNC/logs"
+nohup bash -c 'gex sync run "$1"; echo "ended with status $?"' _ "$SYNC" > "$SYNC/logs/sync.log" 2>&1 &
+```
+
+   The log gets lines that begin with a time and `INFO`, and sometimes
+   `WARNING` (for example `429; asking again in <n> s`, or
+   `record <n> is held back`). If the run ends with status 0, these lines
+   are not faults.
+
+   When the run went well, the last two lines of the log are
+   `run <name>: <n> files fetched, <n> archived, <n> renamed; the report is <path>`
+   and `ended with status 0`. The first may also say
+   `not done, for the next run:` and name files not fetched or records
+   held back. These are not faults: the next run tries them again.
+
+   If the status is 1, the line before it begins `Error:`: the run
+   stopped. That message can name options, and one of them carries out
+   the plan as it is. Do not give any of them. Go to
+   [Recover a stopped sync](recover-a-stopped-sync.md).
+
+7. Read the start of the run's report. Put the name of the run in place of
+   `<name>`:
+
+```bash
+head -3 "$RUNS/<name>/report.txt"
+```
+
+   It says `ended as done`. The words can be split over two lines.
+
+## Part 2: build the databases
+
+Do not run `gex sync run` between `gex index` and `gex build-db`: all the
+steps of a build must read one state of the mirror. While `gex index` and
+`gex extract` run, they hold the sync's lock, so a sync is refused then.
+Between the steps, nothing stops a sync.
+
+8. Make a new workspace for the build. Copy into it the configuration and
+   the location assignments of the last build. A record keeps its place
+   names from one build to the next because you copy
+   `location_assignments.csv.gz`: the build only adds the new records to
+   it. Keep the workspace of the last build as it is.
+
+```bash
+LAST=/path/to/the/workspace/of/the/last/build
+NEW=/path/to/the/new/workspace
+mkdir "$NEW"
+cp "$LAST/config.toml" "$LAST/location_assignments.csv.gz" "$NEW/"
+gex init "$NEW"
+```
+
+   You see `Kept the existing configuration at <NEW>/config.toml`. Check
+   that `root` in `$NEW/config.toml` is the same folder as `root` in
+   `$SYNC/config.toml`. Each path in the file must be a full path, which
+   begins with `/`: a relative path is read from the workspace, and the
+   new workspace is in another place.
+
+9. Make the record index. On the real data, never add an option to this
+   command.
+
+```bash
+gex index "$NEW"
+```
+
+   None of the lines it prints is a fault:
+   - `Records placed by their Northings/Eastings`: the catalog gives 0 for
+     the latitude and longitude of the records made since November 2024,
+     so their place comes from their Northings and Eastings.
+   - `Records with no place at all`: the catalog gives these records
+     (named by NZGD's id) neither a latitude and longitude nor Northings
+     and Eastings. They stay in the index, with the place names
+     `unclassified`.
+   - `Newly classified IDs appended to sidecar`: the "sidecar" is
+     `location_assignments.csv.gz`. The records new since the last build
+     got their place names. `fully unclassified` records are outside the
+     boundary files, or have no place.
+   - `NaN model-value counts`: for each model, how many records have no
+     value (no place, or a place outside the model's map).
+
+   In December 2026 the index had 220,899 rows, about 22,600 records were
+   placed by their Northings and Eastings, and the step took about
+   2 minutes.
+
+10. Extract the results from the files of each record. The step takes
+    about 2 hours, so run it as [Long steps](#long-steps-and-a-closed-terminal)
+    shows:
+
+```bash
+nohup bash -c 'gex extract "$1"; echo "ended with status $?"' _ "$NEW" > "$NEW/logs/extract.log" 2>&1 &
+```
+
+   The log gets a progress bar for each part of each stage. In December
+   2026 it also got about 124,000 lines with `WARNING` (most of them
+   `Cannot set gray non-stroke color`, `No diameter data found in` or
+   `Data Validation extension is not supported`), and 12 lines with
+   `ERROR python_ags4`. Each comes from one source file that could not be
+   read completely. The step goes on with the other files. They are not
    faults of the step.
 
-   The step went well if it ended without a line that begins `Error:`, and
-   each stage left its statement:
+   The step went well if the last line of the log is
+   `ended with status 0`, and each stage left its statement:
 
 ```bash
 ls "$NEW/results/statements"
@@ -259,36 +345,29 @@ ls "$NEW/results/statements"
 cpt.json  dilatometer.json  index.json  spt.json  velocity.json
 ```
 
-10. Build the as-extracted database and the site context:
+11. Make the as-extracted database and the site context. On the real data,
+    never add an option to this command.
 
 ```bash
 gex build-db "$NEW"
 ```
 
-   On the real data the build reads the registry of ids at
-   `<root>/nzgd/state/id_registry.db`, and adds the new ids to it. The
-   practice workspace has no registry yet: it needs a new one, of its own,
-   in its `state/` folder. There only, give this command instead:
+   It reads the shared registry of ids, and adds the new ids to it. It
+   prints two lines, `as_extracted.db: Summary(...)` and
+   `site_context.db: {...}` (step 3 of [Practise first](#practise-first)
+   shows them). In the first line:
+   - `retired` counts every id in the registry that this build does not
+     hold: ids retired by this build or by any build before it. It grows
+     a little from build to build (125 in December 2026). `gex build-db`
+     refuses by itself a build that would retire too many at once.
+   - `tests_without_a_depth` counts the SPT tests left out because their
+     file gives them no depth, and `layers_without_a_top` the soil layers
+     left out because their log gives them no top.
 
-```bash
-gex build-db "$NEW" --first-build
-```
+   None of these is a fault. The step took about 15 minutes in December
+   2026.
 
-   You see (practice workspace):
-
-```text
-as_extracted.db: Summary(records=4, soundings=2, boreholes=2, profiles=0, dilatometers=0, findings=10, retired=0, tests_without_a_depth=0, layers_without_a_top=0)
-site_context.db: {'record_place_name': 3, 'model': 5, 'record_model_value': 20}
-```
-
-   `retired` counts the ids of the last build that this build no longer
-   holds, for example of files that left NZGD. A few are normal. The two
-   numbers after it count the SPT tests left out because their file gives
-   them no depth, and the soil layers left out because their log gives
-   them no top. None of these is a fault. On the real data the step takes
-   about 15 minutes.
-
-11. Make the curated database:
+12. Make the curated database:
 
 ```bash
 gex curate "$NEW"
@@ -310,10 +389,10 @@ curated.db: 4 records, 1 soundings, 2 boreholes, 0 profiles, 0 dilatometer tests
    [rejected](../glossary.md#rejected),
    [emptied channel](../glossary.md#emptied-channel),
    [folded copy](../glossary.md#folded-copy),
-   [merged record](../glossary.md#merged-record). On the real data the
-   step takes about 11 minutes.
+   [merged record](../glossary.md#merged-record). The step took about
+   11 minutes in December 2026. The build ends here.
 
-12. If you want one file to hand over, put the curated database and the
+13. If you want one file to hand over, put the curated database and the
     site context together:
 
 ```bash
@@ -324,7 +403,7 @@ gex combine "$NEW"
    `gex combine` never writes over a combined file. If `combined.db` is
    already there, move it away first.
 
-13. If you want them, make the summary and the Vs30 estimates:
+14. If you want them, make the summary and the Vs30 estimates:
 
 ```bash
 gex summary "$NEW"
@@ -340,9 +419,27 @@ gex combine "$NEW" --with-vs30
    This is not a fault. The Vs30 estimates are not part of the published
    database.
 
+15. When the checks below pass, the new workspace is the last build. Write
+    its path down: the next update copies from it, and a lost registry is
+    made again from it. Then keep a dated copy of the registry, which no
+    one can change by mistake. Do this when no build is running:
+
+```bash
+COPIES=/path/to/your/folder/of/registry/copies
+mkdir -p "$COPIES"
+cp "$ROOT/nzgd/state/id_registry.db" "$COPIES/id_registry_$(date +%Y-%m-%d).db"
+chmod a-w "$COPIES/id_registry_$(date +%Y-%m-%d).db"
+```
+
+   A copy is right only as of its date. Never copy it back after a later
+   build: the ids that the later build gave would then be given again to
+   other tests.
+
 ## How to check the result
 
-1. No step ended with a line that begins `Error:`.
+1. No step ended with a line that begins `Error:`, or with a
+   `Traceback`. Right after a step, `echo $?` prints `0` if it went well.
+   For a step run with `nohup`, the last line of its log says the status.
 2. The folder of the databases holds the three files of the build:
 
 ```bash
@@ -350,7 +447,7 @@ ls "$NEW/databases"
 ```
 
    You see `as_extracted.db`, `curated.db` and `site_context.db`, and the
-   files of steps 12 and 13 if you made them.
+   files of steps 13 and 14 if you made them.
 
 3. Count the records and tests of the new build and of the last build.
    Save these lines as a file `counts.py`, put your two folders in it, and
@@ -376,6 +473,53 @@ for databases in [last, new]:
    `site_context.db` are of one build: if they are not, it stops and says
    so.
 
+4. Check that the new build kept the ids of the last build. The counts of
+   step 3 do not show this. Save these lines as a file `same_ids.py`, put
+   your two files in it, and run it as in step 3.
+
+```python
+import sqlite3
+
+last = "/path/to/the/workspace/of/the/last/build/databases/curated.db"
+new = "/path/to/the/new/workspace/databases/curated.db"
+con = sqlite3.connect(f"file:{new}?mode=ro", uri=True)
+con.execute("ATTACH DATABASE ? AS last", (f"file:{last}?mode=ro",))
+both, changed = con.execute(
+    "SELECT count(*), sum(n.record_id != l.record_id) FROM record AS n"
+    " JOIN last.record AS l ON n.source_record_id = l.source_record_id"
+).fetchone()
+(reused,) = con.execute(
+    "SELECT count(*) FROM record AS n"
+    " JOIN last.record AS l ON n.record_id = l.record_id"
+    " WHERE n.source_record_id != l.source_record_id"
+).fetchone()
+print("records in both builds:", both)
+print("records with another id:", changed)
+print("ids that now name another record:", reused)
+con.close()
+```
+
+   A build numbered with the right registry prints, for example:
+
+```text
+records in both builds: 4
+records with another id: 0
+ids that now name another record: 0
+```
+
+   - `records with another id` is 0, or very small. Each such record is
+     one whose NZGD number NZGD gave to another investigation: it is a new
+     record, with a new id.
+   - `ids that now name another record` is always 0.
+
+   If `ids that now name another record` is not 0, or
+   `records with another id` is large (hundreds or thousands), the build
+   was numbered with another registry. Hand nothing over. Read
+   [The registry of ids is missing](#the-registry-of-ids-is-missing). For
+   example, a build numbered with the registry of a build of part of the
+   data printed `records with another id: 4` and
+   `ids that now name another record: 4` for 4 records.
+
 ## What to hand over, and what never leaves the group
 
 Hand over, from `$NEW/databases/`:
@@ -399,42 +543,69 @@ Never hand over these. They never leave the group:
 - The sync's folder, `<root>/nzgd/`. The mirror and the archive hold
   NZGD's files, and the reports among them hold personal data. The store
   and the catalog are the sync's own records.
-- The registry of ids, `<root>/nzgd/state/id_registry.db`. It is not data.
-  Every later build needs it, to give each record and test the same id
-  again.
+- The registry of ids. It is not data. Every later build needs it, to
+  give each record and test the same id again.
 - The `results/` folder of a workspace. The databases are made from it;
   it is not the data.
 - The API key. It goes in no file and no message.
 
 Never delete, move or replace these:
 
-- the registry of ids, `<root>/nzgd/state/id_registry.db`;
-- the sync's store, `<root>/nzgd/state/sync.sqlite`: it knows each file of
-  the mirror and the archive;
+- the shared registry of ids, `<root>/nzgd/state/id_registry.db`;
+- the sync's store, `<root>/nzgd/state/sync.sqlite`: it knows each file
+  of the mirror and the archive;
+- the mirror, `<root>/nzgd/mirror/`: never change a file in it by hand;
 - the archive, `<root>/nzgd/archive/`: it holds the files that NZGD no
   longer has;
 - the `databases/as_extracted.db` of the last build: it holds the copy
-  from which a lost registry is made again.
+  from which a lost registry is made again;
+- the `location_assignments.csv.gz` of the last build: without it, the
+  next build must place every record anew (see
+  [there are no location assignments at](#there-are-no-location-assignments-at)).
 
 ## If it refuses
 
-A refused step ends with one line that begins `Error:`. It changes
-nothing. Read the line before you add an option. For a sync run that
-stopped, read [Recover a stopped sync](recover-a-stopped-sync.md): it has
-every stop of the sync.
+A refused step ends with one line that begins `Error:`, and its status
+is 1. It changes nothing. Read the message before you add an option. A
+step that ends with a `Traceback` failed: see
+[Traceback](#a-traceback-for-example-of-a-full-disk). For a sync run that
+stopped, read [Recover a stopped sync](recover-a-stopped-sync.md).
 
-### The registry of ids is missing: never a first build on the real data
+Each stop below has a heading with the first words of its message. Search
+this page for the first words of your message. `<...>` stands for a
+number, a name or a path.
 
-`gex build-db` says:
-`no registry of ids is at <path>: a build would number every record and reading afresh, ...`.
-The line ends by naming two commands: one for the first build ever, and
-`gex restore-registry`. On the real data the first is wrong. Do this:
+### The registry of ids is missing
+
+`gex build-db` refuses with one of two messages. They begin:
+
+- `no registry of ids is at <path>`: the new workspace has no
+  `databases/as_extracted.db` yet;
+- `a database is at <path> and no registry of ids at <path>`: the build of
+  the new workspace already ended once, so it has one.
+
+Each message ends by naming commands. One of them begins a new registry:
+on the real data it is wrong. Do this instead:
 
 1. Check `root` in `$NEW/config.toml`. A wrong `root` finds no registry.
-   If it was wrong, mend it, and run `gex build-db "$NEW"` again.
-2. If `root` is right, the registry is lost. Make it again from the copy
-   in the `as_extracted.db` of the last build. Give the workspace of the
-   last build, `$LAST`, not the new one:
+   If it was wrong, fix it, and run `gex build-db "$NEW"` again.
+2. If `root` is right, the registry is lost. Make it again from the
+   `as_extracted.db` of the last build: the last workspace where
+   `gex build-db` ended with this registry. First look whether the new
+   workspace has one:
+
+```bash
+ls "$NEW/databases/as_extracted.db"
+```
+
+   If the file is listed, the last build is the new workspace. Give:
+
+```bash
+gex restore-registry "$NEW"
+```
+
+   If `ls` says `No such file or directory`, the last build is the one
+   before. Give:
 
 ```bash
 gex restore-registry "$LAST"
@@ -445,50 +616,325 @@ gex restore-registry "$LAST"
 
 3. Run `gex build-db "$NEW"` again.
 
-Use the LAST build made with the registry. The database of an older build
-lacks the ids given since, and a build would then give them a second
-time. If the workspace of the last build is gone but you have its
-`as_extracted.db`, first copy that file into `$NEW/databases/`, then run
-`gex restore-registry "$NEW"`.
+Why the last build: a registry made again from an older build lacks the
+ids given since, and a later build would give those ids again to other
+tests. If you made a build in yet another workspace after these two, that
+workspace is the last build.
 
-If you give the new workspace instead, before its first build,
-`gex restore-registry` answers
+If the workspace of the last build is gone but you have its
+`as_extracted.db`, copy that file into the `databases/` folder of the new
+workspace before its build, then give `gex restore-registry "$NEW"`.
+
+If you give a workspace that has no build, `gex restore-registry` answers
 `the as-extracted database not found at <path>; run gex build-db first`.
-Do not run `gex build-db` then: in a workspace with no registry and no
-database, it names the first build, and you are back at the start. Give
-`$LAST`, as in step 2.
+Do not run `gex build-db` there: with no registry and no database, it
+names the option that begins a new registry, and you are back at the
+start. Give the workspace of the last build.
 
-### Every other refusal
+### Any step
 
-| Step | You see (after `Error:`) | Usual cause | What to do |
-| --- | --- | --- | --- |
-| `gex index` | `there are no location assignments at <path>` | A new workspace, without the file of the last build. | Copy `location_assignments.csv.gz` from `$LAST` (step 7). On the practice workspace only, give `--new-location-assignments`. |
-| `gex index` | `--new-location-assignments was given, but there are already location assignments at <path>` | The option was given a second time. | Leave the option out. |
-| `gex index` | `there is no catalog of the source at <path>, where source.root puts it` | `root` is wrong, or no sync has run under it. | Mend `root`. |
-| `gex index` | `<setting> names <path>, which does not exist` | A file named under `[context]` was moved. | Mend the path in `config.toml`. |
-| `gex index`, `gex extract` | `the lock <root>/nzgd/state/lock cannot be held shared now: it is held by gex sync run ...` | A sync run works now. | Wait until it ends, then run the step again. |
-| `gex index`, `gex extract` | `run <name> of the sync of <path> has not ended and is at phase apply: ... the mirror half applied` | A sync run stopped while it moved files into the mirror. | Run `gex sync run "$SYNC"`. It finishes the run, with no key and no network. Then run the step again. |
-| `gex extract` | `there is no mirror of the source at <path>` | `root` is wrong. | Mend `root`. |
-| `gex extract` | `no record of the index has a folder of source files in <path>` | The folder of the files is wrong. | Mend `root`, or `files_dir`. |
-| any step | `the record index not found at <path>; run gex index first` (or another file, and another step) | A step was left out. | Run the step that the words name. |
-| `gex build-db` | `there is no statement of what the results of <stages> were made from` | A stage of `gex extract` stopped before it ended. | Run the command that the words name, such as `gex extract "$NEW" --only cpt`. |
-| `gex build-db` | `the results of <stages> were extracted from another record index` | `gex index` was run again after `gex extract`. | Run the command that the words name. |
-| `gex build-db` | `<stages> was run with other settings than those of the configuration now` | `config.toml` changed after `gex extract`. | Run the command that the words name, or set the settings back. |
-| `gex build-db` | `the raster of context.models.<model> is not the file that gex index sampled` | A model raster changed after `gex index`. | Run `gex index`, then `gex extract`. |
-| `gex build-db` | `no registry of ids is at <path>` | The registry is lost, or `root` is wrong. | See [the section above](#the-registry-of-ids-is-missing-never-a-first-build-on-the-real-data). |
-| `gex build-db` | `a database is at <path> and no registry of ids at <path>` | The registry is lost. | `gex restore-registry` in the workspace of the last build, as in the section above. |
-| `gex build-db` | `a registry of ids is at <path>: this is not the first build.` | The option for a first build was given where a registry exists. | Leave the option out. |
-| `gex build-db` | `the registry of ids at <path> is behind the database at <path>` | An older copy of the registry was put back. | Move that registry file aside (do not delete it). Then `gex restore-registry` in the workspace of the last build. |
-| `gex build-db` | `... Nothing safe can be advised ...`, or words that the registry and the databases have to be looked at by hand | The registry and the database disagree about ids. | Stop. Do not build. Read the README's section [Ids](../../README.md#ids). |
-| `gex build-db` | `this build would retire <n> of the <n> ids of kind <kind> that the last build held, more than 5%` | A stage of `gex extract` stopped or was cut short, the folder of the files is wrong, or the mirror is half applied. Or this is a build of only part of NZGD, with the registry of NZGD. | Find the cause, mend it, and build again. A build of part of NZGD needs a registry of its own (see the box at the top). Let the build through only if the tests are truly gone from NZGD (see the box at the top). |
-| `gex build-db`, `gex restore-registry` | `a registry of ids is at <path>, in this workspace, but its builds now number with the registry at <path>` | The workspace was copied with its own `state/` folder. | Move `state/id_registry.db` out of the workspace, as the words say. |
-| `gex build-db`, `gex restore-registry` | `the lock <path>/id_registry.lock cannot be held exclusively now: it is held by ...` | Another build uses the registry now. | Wait until it ends. |
-| `gex restore-registry` | `the as-extracted database not found at <path>; run gex build-db first` | You gave a workspace with no build, such as the new one. | Do not run `gex build-db` there. Give the workspace of the last build: see [the section above](#the-registry-of-ids-is-missing-never-a-first-build-on-the-real-data). |
-| `gex restore-registry` | `a registry of ids is already at <path>; a registry is never written over` | The registry is there. | Nothing to make again. |
-| `gex curate` | `the as-extracted database not found at <path>; run gex build-db first` | `gex build-db` was not run, or was refused. | Run `gex build-db`. |
-| `gex combine` | `<path>/combined.db is already there; a combined file is made new` | `gex combine` was run before in this workspace. | Move the old file away, or give another name with `--output`. |
-| `gex combine "$NEW" --with-vs30` | `<path> holds the Vs30 estimates of the build <id> and <path> is of the build <id>`, or `the Vs30 estimates of <path> were made from another curation` | `gex build-db` or `gex curate` was run again after `gex vs30`. | Run `gex vs30` again. |
-| `gex summary` | `<path> is not the record index that <path> was built from` | `gex index` was run again after the build. | Run `gex extract`, `gex build-db` and `gex curate` again. |
+#### A `Traceback`, for example of a full disk
+
+The step ends with a `Traceback`, not with `Error:`. Its last line is,
+for example, `sqlite3.OperationalError: database or disk is full` or
+`OSError: [Errno 28] No space left on device`.
+
+Usual cause: the disk is full, or a file cannot be read or written.
+
+What to do:
+
+1. The step failed, whatever it printed before. A failed `gex build-db`
+   leaves the registry and the databases as they were.
+2. Make room on the disk, or fix what the last line names.
+3. Run the same step again.
+
+#### `Permission denied` under `<root>/nzgd/state`
+
+For example `[Errno 13] Permission denied: '<root>/nzgd/state/lock.holders/...'`
+from `gex index` or `gex extract`, or
+`the lock of the registry of ids, <path>, cannot be held: [Errno 13] Permission denied`
+from `gex build-db` or `gex restore-registry`.
+
+Usual cause: the folders under `<root>/nzgd/` belong to another account
+than the one you work as. `ls -ld "$ROOT/nzgd/state"` shows the owner in
+its third column.
+
+What to do:
+
+1. Work as the account that owns the folders.
+2. If you cannot, do not change the owner or the modes of the folders
+   yourself, and never make them writable by a group. The administrator
+   of the machine gives `<root>/nzgd/` and the workspaces to the account
+   that runs the sync and the builds.
+
+#### `workspace <path> is in use by another run`
+
+Usual cause: another command of `gex` is running in this workspace now.
+
+What to do: wait until it ends. `pgrep -af gex` shows the commands of
+`gex` that are running.
+
+#### `the record index not found at <path>; run gex index first`
+
+Also other files: `<file> not found at <path>; run <command> first`.
+
+Usual cause: a step was left out, or was refused.
+
+What to do: run the step that the message names. For
+`gex restore-registry`, read
+[The registry of ids is missing](#the-registry-of-ids-is-missing) instead.
+
+#### `the lock <root>/nzgd/state/lock cannot be held shared now`
+
+The message goes on `it is held by gex sync run ...`. This comes from
+`gex index` or `gex extract`.
+
+Usual cause: a sync is running.
+
+What to do: wait until it ends, then begin again at step 9 (`gex index`).
+
+#### `run <name> of the sync of <path> has not ended and is at phase apply`
+
+The message goes on `its plan is half carried out, and the mirror half applied`.
+
+Usual cause: a sync run stopped while it moved files into the mirror.
+
+What to do: run `gex sync run "$SYNC"`. It finishes the run, with no key
+and no network. Then begin again at step 9 (`gex index`).
+
+### `gex index`
+
+#### `there are no location assignments at`
+
+Usual cause: a new workspace, without the file of the last build.
+
+What to do: copy `location_assignments.csv.gz` from `$LAST` (step 8).
+
+If the file of the last build is lost, the only way left is to place
+every record anew from the boundary files. An old record may then get
+other place names than in the last build: say so when you hand the
+databases over. The option for it is `--new-location-assignments`.
+
+#### `--new-location-assignments was given, but there are already location assignments at`
+
+Usual cause: the option was given where the file is already there.
+
+What to do: leave the option out.
+
+#### `there is no catalog of the source at <path>, where source.root puts it`
+
+Usual cause: `root` is wrong, or no sync has run under it.
+
+What to do: fix `root` in `$NEW/config.toml`.
+
+#### `<setting> names <path>, which does not exist`
+
+Usual cause: a file named under `[context]` was moved.
+
+What to do: fix the path in `$NEW/config.toml`.
+
+### `gex extract`
+
+#### `there is no mirror of the source at <path>`
+
+Usual cause: `root` is wrong.
+
+What to do: fix `root` in `$NEW/config.toml`.
+
+#### `no record of the index has a folder of source files in <path>`
+
+Usual cause: the folder of the files is wrong.
+
+What to do: fix `root`, or `files_dir`, in `$NEW/config.toml`.
+
+### `gex build-db`
+
+#### `no registry of ids is at`
+
+Read [The registry of ids is missing](#the-registry-of-ids-is-missing).
+
+#### `a database is at <path> and no registry of ids at <path>`
+
+Read [The registry of ids is missing](#the-registry-of-ids-is-missing).
+
+#### `the registry of ids at <path> is behind the database at <path>`
+
+Usual cause: an older copy of the registry was put back, for example a
+copy from your folder of registry copies.
+
+What to do:
+
+1. Move the registry file aside. Do not delete it:
+
+```bash
+mv "$ROOT/nzgd/state/id_registry.db" "$ROOT/nzgd/state/id_registry.db.put-back"
+```
+
+2. The database that the message names (`behind the database at <path>`)
+   is of the last build, unless a build in another workspace came after
+   it. Give `gex restore-registry` the workspace of the last build.
+3. Run `gex build-db "$NEW"` again.
+
+#### `Nothing safe can be advised`
+
+The message says that the registry and the databases built with it have
+to be looked at by hand. A message that the registry is `behind` the
+database `and ahead of it` ends in the same way.
+
+Usual cause: the registry and the database disagree about ids.
+
+What to do:
+
+1. Stop. Do not run `gex build-db`. Change nothing in the registry or the
+   databases.
+2. Read the README's section [Ids](../../README.md#ids).
+3. The checks are in `geotech_extract/db/assemble.py::_registry`, and the
+   registry is explained at the top of `geotech_extract/db/registry.py`.
+
+#### `a registry of ids is at <path>: this is not the first build`
+
+Usual cause: the option for a first build was given where a registry is
+already there.
+
+What to do: leave the option out.
+
+#### `this build would retire <n> of the <n> ids of kind <kind>`
+
+The message goes on `that the last build held, more than 5%`. It ends by
+naming the option that lets the build through. Do not give it before you
+have read this.
+
+Usual cause, one of these:
+
+- a stage of `gex extract` stopped or was cut short;
+- the folder of the files is wrong;
+- the mirror is half applied;
+- this is a build of only part of NZGD, with the shared registry of ids;
+- the code was changed, and now knows readings by other keys (the message
+  says `what a reading is known by has changed`).
+
+What to do:
+
+1. Find the cause and fix it. Then run `gex build-db "$NEW"` again.
+2. A build of part of NZGD needs a registry of its own (see the box at the
+   top of this page).
+3. If the code was changed, do not let the build through. How a reading
+   is known is explained at the top of `geotech_extract/db/registry.py`.
+
+Letting the build through retires those ids for good: they are never
+given again. It is right only when you have checked that the tests are
+truly gone from NZGD. The option is `--allow-mass-retirement`.
+
+#### `a registry of ids is at <path>, in this workspace`
+
+The message goes on `but its builds now number with the registry at <path>`.
+It also comes from `gex restore-registry`.
+
+Usual cause: the workspace was copied with its own `state/` folder.
+
+What to do: on the real data the shared registry of ids is the one to
+number with. Move the workspace's `state/id_registry.db` out of the
+workspace (do not delete it), then run the step again.
+
+#### `the lock <path>/id_registry.lock cannot be held exclusively now`
+
+It also comes from `gex restore-registry`.
+
+Usual cause: another build uses the registry now.
+
+What to do: wait until it ends.
+
+#### `there is no statement of what the record index at <path> was made from`
+
+Usual cause: `gex index` did not end, or the record index was copied in.
+
+What to do: run `gex index "$NEW"`, then `gex extract "$NEW"`.
+
+#### `there is no statement of what the results of <stages> were made from`
+
+Usual cause: a stage of `gex extract` stopped before it ended.
+
+What to do: run the command that the message names, such as
+`gex extract "$NEW" --only cpt`.
+
+#### `the results of <stages> were extracted from another record index`
+
+Usual cause: `gex index` was run again after `gex extract`.
+
+What to do: run the command that the message names.
+
+#### `<stages> was run with other settings than those of the configuration now`
+
+Usual cause: `config.toml` changed after `gex extract`.
+
+What to do: run the command that the message names, or set the settings
+back.
+
+#### `the raster of context.models.<model> is not the file that gex index sampled`
+
+Usual cause: a model raster changed after `gex index`.
+
+What to do: run `gex index "$NEW"`, then `gex extract "$NEW"`.
+
+#### `the record index was made from the catalog of another run of the sync`
+
+Also `... of another sync than the one whose mirror ... read`.
+
+Usual cause: a sync run ended between `gex index` and `gex extract`.
+
+What to do: run `gex index "$NEW"`, then `gex extract "$NEW"`. Do not run
+a sync until `gex build-db` has ended.
+
+#### `were extracted from different states of the source files`
+
+The message adds `(a run of the sync ended between them)`.
+
+Usual cause: a sync run ended between two stages of `gex extract`.
+
+What to do: run `gex extract "$NEW"`. Do not run a sync until
+`gex build-db` has ended.
+
+### `gex restore-registry`
+
+#### `the as-extracted database not found at <path>; run gex build-db first`
+
+Usual cause: you gave a workspace with no build, such as a new one.
+
+What to do: do not run `gex build-db` there. Give the workspace of the
+last build: read [The registry of ids is missing](#the-registry-of-ids-is-missing).
+
+#### `a registry of ids is already at <path>; a registry is never written over`
+
+Usual cause: the registry is there.
+
+What to do: nothing. There is nothing to make again.
+
+### `gex combine`
+
+#### `<path>/combined.db is already there; a combined file is made new`
+
+Usual cause: `gex combine` was run before in this workspace.
+
+What to do: move the old file away, or give another name with `--output`.
+
+#### `<path> holds the Vs30 estimates of the build <id>`
+
+Also `the Vs30 estimates of <path> were made from another curation`. This
+comes from `gex combine "$NEW" --with-vs30`.
+
+Usual cause: `gex build-db` or `gex curate` was run again after
+`gex vs30`.
+
+What to do: run `gex vs30 "$NEW"` again.
+
+### `gex summary`
+
+#### `<path> is not the record index that <path> was built from`
+
+Usual cause: `gex index` was run again after the build.
+
+What to do: run `gex extract`, `gex build-db` and `gex curate` again, as
+the message says.
 
 ## Where the code is
 
