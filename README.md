@@ -2495,12 +2495,35 @@ longer parameters and are refused: delete them.
 ## Development
 
 ```bash
-uv sync --all-extras --dev   # create the project environment
-uvx lefthook install         # git hooks that mirror the CI checks
+uv sync --all-extras --dev   # make the environment: the package, pytest and the checks
+uvx lefthook install         # once for each clone: the checks of a commit and a push
 ```
 
-To try a change on made-up records, make and build the practice workspace
-as [Getting started](docs/getting-started.md) shows.
+Always make the environment with `uv sync --all-extras --dev`. A plain
+`uv sync` takes pytest and the libraries of the maps out of `.venv`, and
+`uv run pytest` then runs another pytest of your computer, with other
+libraries, or fails.
+
+What the hooks do:
+
+- **At `git commit`:** ruff fixes and formats the Python files you staged,
+  and ty checks the types. They print what they could not fix, and never
+  stop a commit.
+- **At `git push`:** ruff check, ruff format --check, ty check, npdlint,
+  deptry and every test, and yamllint for a YAML file. One that fails
+  stops the push. Each runs only when the push changes a file of its kind:
+  a push that changes only guides runs no test, so run
+  `uv run pytest tests/test_docs.py` yourself.
+- No hook reads a commit message. A link to an assistant's session in a
+  message is found by
+  `tests/test_repo_hygiene.py::test_commit_messages_have_no_session_links`,
+  with the other tests, and again on GitHub.
+
+Run the checks yourself before each commit. [Changing the
+code](docs/changing-the-code.md) lists them, says what each complaint
+means, and shows how to make a change safely. To try a change on made-up
+records, make and build the practice workspace as [Getting
+started](docs/getting-started.md) shows.
 
 ## Licence
 
