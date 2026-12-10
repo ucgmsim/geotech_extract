@@ -15,6 +15,13 @@ its reader. The tests here check, in every document:
   or ``docs/`` exists;
 - each link leads to a file that is there, and its ``#anchor`` to a heading
   of a document; a link with a title, and a reference link, are refused;
+- each ``gex`` command, as a line of a fenced shell block (``bash``,
+  ``shell``, ``sh`` or ``console``, indented or not) or as a piece of code
+  in a sentence, parses as ``gex`` parses it: its command and its options
+  exist, and its values are accepted. A command in a sentence may leave
+  out an argument, such as the workspace, and a placeholder (``<stage>``,
+  ``...``) may stand for a value. An option written alone is an option of
+  some command;
 - the map, ``docs/README.md``, links every other document.
 """
 
@@ -81,6 +88,11 @@ _POINTER = re.compile(r"([\w./-]+\.py)::([\w.]+)")
 # A path of the repository: geotech_extract/cpt/run.py, tests/, docs/README.md.
 # It may stand anywhere in a piece of code, but not inside another path.
 _REPOSITORY_PATH = re.compile(r"(?<![\w./<>-])(?:geotech_extract|tests|docs)/[\w./-]*")
+# An option of gex written alone: --first-build, or --only with its value.
+_OPTION = re.compile(r"--[a-z][\w-]*(=\S*)?")
+# A placeholder, which stands for one name or value: <workspace>, <NZGD id>.
+_PLACEHOLDER = re.compile(r"<[^<>/]+>")
+_SHELL_LANGUAGES = {"bash", "shell", "sh", "console"}
 _SHELL_JOINS = {"|", "||", "&&", ";", "&"}
 
 
@@ -254,63 +266,123 @@ def _defines(file: Path, name: str) -> bool:
     return True
 
 
-def _gex_lines() -> list[tuple[Path, int, str]]:
-    """Give each line of a fenced bash block that runs ``gex``, with its document and line.
+def _shell_lines(document: Path) -> list[tuple[int, str]]:
+    """Give each line of the fenced shell blocks of a document, with its line.
 
-    A line that ends with a backslash goes on in the next line: the two are
-    given as one line.
+    A shell block is marked ``bash``, ``shell``, ``sh`` or ``console``. A line
+    that ends with a backslash goes on in the next line: the two are given as
+    one line, at the number of the first.
     """
     found = []
-    for document in DOCUMENTS:
-        for block in _fenced_blocks(document):
-            if block.language != "bash":
-                continue
-            joined = ""
-            for number, line in enumerate(block.text.splitlines(), start=block.line):
-                if not joined:
-                    start = number
-                joined += line.removesuffix("\\")
-                if line.endswith("\\"):
-                    continue
-                if joined.strip().startswith("gex "):
-                    found.append((document, start, joined.strip()))
+    for block in _fenced_blocks(document):
+        if block.language not in _SHELL_LANGUAGES:
+            continue
+        joined = ""
+        for number, line in enumerate(block.text.splitlines(), start=block.line):
+            if not joined:
+                start = number
+            joined += line.removesuffix("\\")
+            if not line.endswith("\\"):
+                found.append((start, joined.strip()))
                 joined = ""
     return found
 
 
-def _problem_with(line: str) -> str | None:
-    """Parse one line of ``gex`` as the command itself would, and say what is wrong.
+def _gex_words(command: str) -> list[str] | None:
+    """Give the words that follow ``gex`` in a command, or None if it runs no ``gex``.
 
-    The words are those of the shell, without a comment, up to the first
-    word that joins another command (``|``, ``&&``, ``;``) or sends the
-    output elsewhere (``>``).
+    Before ``gex`` may stand a prompt (``$``), settings of the environment
+    (``NZGD_API_KEY=...``) and ``uv run`` with its options; they are passed
+    over. The words are those of the shell, without a comment, up to the
+    first word that joins another command (``|``, ``&&``, ``;``) or sends
+    the output elsewhere (``>``).
+    """
+    try:
+        words = shlex.split(command, comments=True)
+    except ValueError:  # a quote that is not closed: not a command
+        return None
+    if words[:1] == ["$"]:
+        words = words[1:]
+    while words and re.fullmatch(r"[A-Za-z_]\w*=\S*", words[0]):
+        words = words[1:]
+    if words[:2] == ["uv", "run"]:
+        words = words[2:]
+        while words and words[0].startswith("-"):
+            words = words[1:]
+    if words[:1] != ["gex"]:
+        return None
+    following = []
+    for word in words[1:]:
+        if word in _SHELL_JOINS or re.match(r"\d*>", word):
+            break
+        following.append(word)
+    return following
+
+
+def _problem_with(words: list[str], whole: bool) -> str | None:
+    """Parse the words of a ``gex`` command as ``gex`` itself would, and say what is wrong.
+
+    Parameters
+    ----------
+    words : list of str
+        The words after ``gex``.
+    whole : bool
+        True for a line of a shell block, which a reader copies as it
+        stands. False for a command in a sentence, which may leave out an
+        argument, such as the workspace: that is not an error there.
 
     Returns
     -------
     str or None
-        What is wrong with the line; None if ``gex`` accepts it.
+        What is wrong with the command; None if ``gex`` accepts it.
     """
-    words = []
-    for word in shlex.split(line, comments=True)[1:]:
-        if word in _SHELL_JOINS or re.match(r"\d*>", word):
-            break
-        words.append(word)
+    words = list(words)
     command = get_command(app)
     path = ["gex"]
-    while isinstance(command, TyperGroup) and words:
-        if words[0] not in command.commands:
-            break
+    while isinstance(command, TyperGroup) and words and words[0] in command.commands:
         path.append(words[0])
         command = command.commands[words.pop(0)]
-    if isinstance(command, TyperGroup) and words and words[0][0] != "-":
-        return f"{' '.join(path)} has no command {words[0]!r}"
+    if isinstance(command, TyperGroup):
+        if not words:
+            return None  # a group named alone, such as gex sync
+        if not words[0].startswith("-"):
+            return f"{' '.join(path)} has no command {words[0]!r}"
     try:
-        command.make_context(" ".join(path), words)
+        command.make_context(" ".join(path), list(words))  # it takes the words up
     except typer.Exit:
         return None  # --help or --version: the command prints and stops
     except TyperException as error:
+        # typer raises MissingParameter, from its own copy of click, when an
+        # argument is left out; the class is not public, so it is named here.
+        if not whole and type(error).__name__ == "MissingParameter":
+            return None
+        # A placeholder stands for a value: gex cannot judge it.
+        if isinstance(error, typer.BadParameter) and any(map(_is_placeholder, words)):
+            return None
         return f"{' '.join(path)}: {error}"
     return None
+
+
+def _is_placeholder(word: str) -> bool:
+    """Say whether a word of a command stands for a value: ``<stage>`` or ``...``."""
+    return word == "..." or _PLACEHOLDER.fullmatch(word) is not None
+
+
+def _options() -> set[str]:
+    """Give every long option of every ``gex`` command, with ``--help``."""
+    options = {"--help"}
+    commands = [get_command(app)]
+    while commands:
+        command = commands.pop()
+        for parameter in command.params:
+            options.update(
+                option
+                for option in (*parameter.opts, *parameter.secondary_opts)
+                if option.startswith("--")
+            )
+        if isinstance(command, TyperGroup):
+            commands.extend(command.commands.values())
+    return options
 
 
 def test_the_documents_show_queries() -> None:
@@ -433,12 +505,31 @@ def test_a_link_between_guides_leads_somewhere() -> None:
 
 
 def test_a_gex_command_of_a_guide_is_known() -> None:
-    """A line of a bash block that runs gex names a command and only its options."""
+    """A gex command names a command of gex and only its options.
+
+    A command is a line of a fenced shell block, or a piece of code in a
+    sentence that begins ``gex``. An option written alone in a piece of
+    code, such as ``--first-build``, is an option of some command of gex.
+    """
+    options = _options()
     problems = []
-    for document, line, command in _gex_lines():
-        problem = _problem_with(command)
-        if problem is not None:
-            problems.append(f"{_name(document)}, line {line}: {command}\n    {problem}")
+    for document in DOCUMENTS:
+        commands = [(line, text, True) for line, text in _shell_lines(document)]
+        commands += [(line, code, False) for line, code in _code_spans(document)]
+        for line, text, whole in commands:
+            words = _gex_words(text)
+            first = text.split()[0] if text.split() else ""
+            if words is not None:
+                problem = _problem_with(words, whole)
+            elif not whole and _OPTION.fullmatch(first):
+                option = first.partition("=")[0]
+                problem = None if option in options else "no command of gex has it"
+            else:
+                problem = None
+            if problem is not None:
+                problems.append(
+                    f"{_name(document)}, line {line}: {text}\n    {problem}"
+                )
     assert not problems, "\n".join(problems)
 
 
