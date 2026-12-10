@@ -168,8 +168,11 @@ calls that led to the error. Find the lowest line that names a file of
 
 Some files in `tests/` hold no tests. They make what the tests need:
 
-- `tests/synthetic_workspace.py` makes the practice workspace: eight
-  made-up records (see [Getting started](getting-started.md)).
+- `tests/synthetic_workspace.py::make_practice` makes the practice
+  workspace: nine made-up records (see
+  [Getting started](getting-started.md)).
+  `tests/synthetic_workspace.py::make` makes its records 1 to 8, which
+  most tests use.
 - A file synthetic.py in a folder, such as `tests/cpt/synthetic.py`,
   writes made-up source files of that kind.
 - `tests/sync/fake_api.py` and `tests/sync/fake_blobs.py` answer as NZGD's
@@ -184,12 +187,19 @@ The name of a test says the rule it checks, as a sentence:
 
 A fixture is a function that makes something that tests need (see
 [pytest fixtures and parametrize](#pytest-fixtures-and-parametrize)). The
-one you meet first is `tests/conftest.py::built`. It makes the practice
-workspace, runs `gex index` and `gex extract` on it, makes the databases
-as a first build, curates them, and makes `combined.db`. It does this once
-for the whole run of pytest, and gives each test that asks for it the
-same result: the workspace, and the paths of the record index and of the
-four databases.
+one you meet first is `tests/conftest.py::built`. It makes records 1 to 8
+of the practice workspace, with the workbooks of velocities of records 1,
+2 and 6, but without the files of records 7 and 8 and without record 9.
+It runs `gex index` and `gex extract` on them, makes the databases as a
+first build, curates them, and makes `combined.db`. It does this once for
+the whole run of pytest, and gives each test that asks for it the same
+result: the workspace, and the paths of the record index and of the four
+databases.
+
+The workspace of the guides, all nine records built as
+[Getting started](getting-started.md) builds them, is
+`tests/conftest.py::practice_built`. The tests of the guides use it, and
+it keeps what each command of the build printed.
 
 So the first test that asks for `built` takes some seconds, and the others
 take none. A test must never write to these files: the other tests read
