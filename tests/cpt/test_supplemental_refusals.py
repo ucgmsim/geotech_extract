@@ -1,7 +1,9 @@
 """What the reader of the values beside a CPT trace refuses or leaves alone.
 
 A number is stored only where the sheet leaves no doubt what it is. The
-grids are cut from sheets of the NZGD records named in the comments.
+layouts and labels of the grids are those of sheets of the NZGD records
+named in the comments, and so are most of their remarks and numbers. They
+hold no name of a site, a company, a rig or a person.
 """
 
 import time

@@ -1,6 +1,8 @@
 """Reading the values beside a CPT trace by label and layout.
 
-The grids are cut from sheets of the NZGD records named in the comments.
+The layouts and labels of the grids are those of sheets of the NZGD records
+named in the comments, and so are most of their remarks and numbers. Any
+name in them, of a site, a company, a rig or a person, is made up.
 """
 
 from typing import Any
