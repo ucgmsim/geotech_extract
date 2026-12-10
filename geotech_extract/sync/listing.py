@@ -274,6 +274,38 @@ def _text_or_null(place: str, entry: Mapping[str, Any], name: str) -> str | None
     return None if value is None else _storable(place, name, value)
 
 
+def _check_order(after_id: int, records: list[ListedRecord]) -> int:
+    """Check that the ids of a page ascend, each above the one before it.
+
+    Parameters
+    ----------
+    after_id : int
+        The id the page was asked after.
+    records : list[ListedRecord]
+        The records of the page, in the order of the answer.
+
+    Returns
+    -------
+    int
+        The last id of the page; ``after_id`` if the page has no record.
+
+    Raises
+    ------
+    UnexpectedAnswer
+        If an id is not above the one before it (the first id: not above
+        ``after_id``): the page is not in order.
+    """
+    last = after_id
+    for listed in records:
+        if listed.record_id <= last:
+            raise UnexpectedAnswer(
+                f"the page after record {after_id} is not in order: record"
+                f" {listed.record_id} stands where an id above {last} must"
+            )
+        last = listed.record_id
+    return last
+
+
 def list_all(
     api: NzgdApi,
     store: Store,
@@ -336,14 +368,7 @@ def list_all(
     pages = 0
     while rows := api.page(after_id):
         records = [parse_record(row, types) for row in rows]
-        last = after_id
-        for listed in records:
-            if listed.record_id <= last:
-                raise UnexpectedAnswer(
-                    f"the page after record {after_id} is not in order: record"
-                    f" {listed.record_id} stands where an id above {last} must"
-                )
-            last = listed.record_id
+        last = _check_order(after_id, records)
         store.add_listed_page(run_id, records)
         after_id = last
         _log.debug("listed the records to %d", after_id)
