@@ -22,6 +22,7 @@
 | know what a word means | [Glossary](glossary.md) |
 | know which step makes a file, where a thing is kept, or which file of the code to open | [How the package works](how-it-works.md) |
 | know how the sync works and why: its phases, its store, its safeguards, and how to test it | [How the sync works](how-the-sync-works.md) |
+| know why a rule is the way it is, before you change it or write about it: the evidence, what was tried and given up, and who decided | the pages of the methods, listed under [All the pages](#all-the-pages) |
 | read the databases with Python or SQL | [Reading the databases](../README.md#reading-the-databases), in the README |
 | use the databases after the old single database | [Moving from the old database](migrating-from-the-old-shape.md) |
 | know the exact rule for something | [The README](../README.md): the reference for every rule |
@@ -45,6 +46,15 @@
   - [A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md)
   - [Recover a stopped sync](tasks/recover-a-stopped-sync.md)
   - [Adapt to an API change](tasks/adapt-to-an-api-change.md)
+- The methods, one page each: why each rule is the way it is, with the
+  evidence, what was tried and given up, what the method cannot do, and
+  who decided:
+  - [Boreholes from AGS files](methods/boreholes-from-ags-files.md)
+  - [Boreholes from PDF logs](methods/boreholes-from-pdf-logs.md)
+  - [Velocity profiles](methods/velocity-profiles.md)
+  - [Dilatometer tests](methods/dilatometer-tests.md)
+  - [Vs30 estimates](methods/vs30.md)
+  - [The sync's safeguards](methods/the-syncs-safeguards.md)
 - [Changing the code](changing-the-code.md): set up, run the tests, and
   make a change safely.
 - [AGENTS.md](../AGENTS.md), at the top of the repository: the rules that
