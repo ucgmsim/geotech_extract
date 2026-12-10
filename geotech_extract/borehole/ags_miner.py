@@ -1120,23 +1120,29 @@ def process_borehole(
     # A test that the file writes as several rows is stored once.
     spt_table, repeated_spt_rows = _each_test_once(spt_table)
 
-    # Check if any meaningful data was extracted
+    # What the record's result holds of the file.
+    result = _result_of(
+        borehole_id,
+        report,
+        efficiency=efficiency,
+        groundwater_m=groundwater_level.adopted_m,
+        diameter=diameter,
+        casing_diameter=casing_diameter,
+        tests=spt_table,
+        layers=geology_table,
+        density_layers=density_layers,
+    )
+
+    # Check if any meaningful data was extracted, by what the result holds.
     # Rows that gave no SPT result were left out above: what is left holds
     # the tests of the borehole, with or without a number. A test without a
     # depth cannot be stored, so it alone is no SPT data; beside tests with
     # a depth it stays, for the database to leave out and count.
-    has_spt_data = bool(
-        pd.to_numeric(spt_table["Depth"], errors="coerce").notna().any()
-    )
-
-    # Check if geology_table has any rows with non-empty soil_types
-    has_soil_data = (
-        not geology_table.empty
-        and geology_table["soil_types"]
-        .apply(lambda x: len(x) > 0 if isinstance(x, set) else False)
-        .any()
-    )
-    has_density_data = bool(density_layers)
+    has_spt_data = any(test.depth_m is not None for test in result.tests)
+    # The result holds the layers in which a soil type was read, and the
+    # terms of density whose top is a finite number.
+    has_soil_data = bool(result.soil_layers)
+    has_density_data = bool(result.density_layers)
     has_efficiency = efficiency is not None
 
     if not (has_spt_data or has_soil_data or has_density_data or has_efficiency):
@@ -1145,17 +1151,7 @@ def process_borehole(
         )
 
     return BoreholeProcessingResult(
-        report=_result_of(
-            borehole_id,
-            report,
-            efficiency=efficiency,
-            groundwater_m=groundwater_level.adopted_m,
-            diameter=diameter,
-            casing_diameter=casing_diameter,
-            tests=spt_table,
-            layers=geology_table,
-            density_layers=density_layers,
-        ),
+        report=result,
         log_row=diagnostics.to_log_row(),
         groundwater_rows=[
             {"nzgd_id": borehole_id, "AGS_file_name": report.name, **row}
