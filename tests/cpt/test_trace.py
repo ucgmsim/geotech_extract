@@ -82,6 +82,19 @@ def test_units_that_are_not_stated_are_judged() -> None:
     assert made.factors == {"depth": 0.01, "qc": 0.001, "fs": 0.001, "u": 0.001}
 
 
+def test_a_column_judged_to_be_in_kilopascals_is_divided_by_1000_to_the_last_bit() -> (
+    None
+):
+    # The stored value is the quotient of the division by 1000, to the last
+    # bit: 1234.5 * 0.001 is not quite 1.2345, and approx would not see it.
+    rows = _rows(qc=1234.5)
+
+    made = _trace([["Depth (m)", "qc", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    assert made.judged == "qc was converted from kPa to MPa"
+    assert made.data["qc"].tolist() == [row[1] / 1000 for row in rows]
+
+
 def test_a_table_without_a_pore_pressure_has_it_empty() -> None:
     grid = [["Depth (m)", "qc (MPa)", "fs (MPa)"], *[row[:3] for row in _rows()]]
 
@@ -348,6 +361,23 @@ def test_rows_of_zeros_under_a_table_are_left_out() -> None:
 
     assert made.data.to_numpy().tolist() == _rows()
     assert made.notes == ("50 rows of zeros under the table were left out",)
+
+
+def test_the_notes_of_a_trace_are_in_the_order_of_its_steps() -> None:
+    # Rows at negative depths are left out before the rows of zeros under the
+    # table, and their notes come in that order.
+    above = [[round(-0.1 + 0.02 * row, 2), 0.0, 0.0, 0.0] for row in range(5)]
+    padding = [[0.0, 0.0, 0.0, 0.0] for _ in range(50)]
+
+    made = _trace(
+        [["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *above, *_rows(), *padding]
+    )
+
+    assert made.data.to_numpy().tolist() == _rows()
+    assert made.notes == (
+        "5 rows at negative depths were left out",
+        "50 rows of zeros under the table were left out",
+    )
 
 
 def test_a_row_written_twice_is_stored_once() -> None:
@@ -771,6 +801,32 @@ def test_on_a_cone_placeholder_s_row_other_values_are_kept(
 
     assert made.data["fs"].tolist()[:_TOP] == fs
     assert made.data["qc"][:_TOP].isna().all()
+
+
+# -9.876 is not listed, but it is the thousandth of the listed -9876: on a
+# cone placeholder's row, its size, of either sign, is a placeholder too.
+@pytest.mark.parametrize(
+    ("fs", "u"),
+    [
+        # Both: the rows then hold nothing and are not stored.
+        ([-9.876] * _TOP, [-9.876] * _TOP),
+        # A friction that varies like the sleeve's readings, and a pore
+        # pressure of that size.
+        ([0.011, 0.012, 0.0125, 0.013, 0.0128], [-9.876] * _TOP),
+    ],
+)
+def test_on_a_cone_placeholder_s_row_a_negative_placeholder_s_size_is_a_placeholder(
+    fs: list[float], u: list[float]
+) -> None:
+    rows = _with_a_cone_placeholder_at_the_top(fs, u)
+
+    made = _trace([["Depth (m)", "qc (MPa)", "fs (MPa)", "u2 (MPa)"], *rows])
+
+    if fs[0] < 0:
+        assert made.data.to_numpy().tolist() == _rows()[_TOP:]
+    else:
+        assert made.data["fs"].tolist()[:_TOP] == fs
+        assert made.data["u"][:_TOP].isna().all()
 
 
 def test_a_placeholder_s_size_beside_a_cone_resistance_is_a_reading() -> None:
