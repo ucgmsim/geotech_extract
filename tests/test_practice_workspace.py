@@ -624,3 +624,32 @@ def test_the_run_recipe_checks_the_ids_as_the_page_shows(
     assert result.exit_code == 0, result.output
     missing = _not_printed(shown.text, result.output)
     assert not missing, f"{RUN_RECIPE.name}, line {shown.line}: not printed: {missing}"
+
+
+def test_the_run_recipe_checks_that_each_database_is_sound_as_the_page_shows(
+    practice_built: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check 5 of the run recipe, on the practice build: PRAGMA quick_check.
+
+    Its script names the new databases by a path to put in, which the folder
+    of the practice build's databases takes. The ``text`` block after it is
+    what it prints, line for line.
+    """
+    blocks = _fenced_blocks(RUN_RECIPE)
+    (number,) = [
+        number
+        for number, block in enumerate(blocks)
+        if block.language == "python" and "quick_check" in block.text
+    ]
+    shown = next(block for block in blocks[number + 1 :] if block.language == "text")
+    placeholder = "/path/to/the/new/workspace/databases"
+    assert f'"{placeholder}"' in blocks[number].text
+    folder = str(practice_built.workspace.root / "databases")
+    script = blocks[number].text.replace(placeholder, folder)
+
+    exec(compile(script, str(RUN_RECIPE), "exec"), {})  # noqa: S102
+
+    printed = capsys.readouterr().out
+    assert _printed_together(shown.text, printed), (
+        f"{RUN_RECIPE.name}, line {shown.line}: the script printed\n{printed}"
+    )

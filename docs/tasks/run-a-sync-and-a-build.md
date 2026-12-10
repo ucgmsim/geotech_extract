@@ -694,8 +694,8 @@ gex compare "$LAST/databases/as_extracted.db" "$NEW/databases/as_extracted.db" -
    lists as retired counts as kept: its number still means the same test,
    and is given to no other, but the test itself has left the databases.
    The retired ids are in the table `retired_id`, and the whole comparison,
-   without `--ids-only`, shows its line. The command only reads the two
-   databases. You see (practice workspace):
+   without `--ids-only`, shows a line for it when it differs. The command
+   only reads the two databases. You see (practice workspace):
 
 ```text
 ids of A that B does not keep: 0 of 18
@@ -727,6 +727,36 @@ gex restore-registry "$LAST"
    3. Do steps 11 to 14 again, then these checks. On this path too, give
       `gex build-db` no option. If it refuses, read its heading under
       [If it refuses](#if-it-refuses).
+
+5. Check that each database you hand over is sound. `gex compare` reads
+   the rows of each table, never an index, so its `Equal.` does not show
+   a damaged file. SQLite's own check, `PRAGMA quick_check`, reads the
+   whole file. Save these lines as a file `sound.py` in the folder of
+   `counts.py`, put the path of the new databases in it, and run it there
+   with python sound.py. Add to the list any other file of
+   `$NEW/databases/` that you hand over, such as `combined.db`.
+
+```python
+import sqlite3
+
+new = "/path/to/the/new/workspace/databases"
+for name in ["curated.db", "site_context.db"]:
+    con = sqlite3.connect(f"file:{new}/{name}?mode=ro", uri=True)
+    print(name, con.execute("PRAGMA quick_check").fetchall())
+    con.close()
+```
+
+   You see (practice workspace):
+
+```text
+curated.db [('ok',)]
+site_context.db [('ok',)]
+```
+
+   `[('ok',)]` is the answer of a sound file. On the real `curated.db` the
+   check took about 4 minutes in December 2026. If a file gives any other
+   answer, it is damaged: do not hand it over. Do steps 11 to 14 again,
+   which make the databases anew, then these checks.
 
 ## What to hand over, and what never leaves the group
 

@@ -1048,10 +1048,11 @@ no `-wal`, `-shm` or `-journal` file. What it prints, line by line:
   out (`build_info`); then the line names the first row that differs,
   counted from 1. `the same rows, in another order` means that each key
   has the same row on both sides, but SQLite keeps them in another order.
-  Two values are equal as SQLite compares them: in a column that declares
-  no type, the whole number 1 and the decimal 1.0 are equal, as are -0.0
-  and 0.0. Every column of the package's databases holds one type only,
-  which its CHECK rule holds, so there this never hides a change.
+  Two numbers are equal as SQLite compares them: in a column that
+  declares no type, the whole number 1 and the decimal 1.0 are equal, as
+  are -0.0 and 0.0. Every column of the package's databases holds one type
+  only, which its CHECK rule holds, so there this never hides a change.
+  Text is compared letter for letter, whatever the column's collation.
 - `columns not compared (they change in every build):` and the columns
   that were not compared. Each says when a row was made, by which code or
   in which build, so it differs between any two builds of the same data:
@@ -1077,12 +1078,20 @@ no `-wal`, `-shm` or `-journal` file. What it prints, line by line:
   `fingerprint` are not compared. An id that B lists as retired counts as
   kept: its number still means the same test, and is given to no other,
   but the test itself has left the databases. The retired ids are in the
-  table `retired_id`, whose line the whole comparison shows. Any number
-  but 0 makes the two different.
+  table `retired_id`: the whole comparison shows a line for it when it
+  differs. Any number but 0 makes the two different.
 - Last, `Equal.`, or `Different:` with the number of tables that differ,
   then whether the schema differs and how many ids of A are not kept; or,
   where no table differs, `Different: the tables are equal, but` and what
   differs.
+
+`Equal.` speaks of the schema and of every row of every table, as the two
+databases hold them. It does not say that a file is sound: the comparison
+reads the rows of each table and never an index, so a damaged index is not
+seen. SQLite's own check of a file is `PRAGMA quick_check`, which takes
+about as long for one database as a whole comparison of two. Check 5 of
+[How to check the result](docs/tasks/run-a-sync-and-a-build.md#how-to-check-the-result)
+runs it on the databases that you hand over.
 
 First each table is read on both sides at once, in the order SQLite
 stores its rows, 10,000 rows at a time. Only a table that differs is read

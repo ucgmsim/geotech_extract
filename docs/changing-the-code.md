@@ -950,7 +950,8 @@ gex compare "$LAST/databases/curated.db" my-workspace/databases/curated.db --no-
 The comparison with the last shared build also shows what the mirror
 gained or lost since that build. Give `--no-values` when an assistant
 runs the command, or when what it prints leaves your computer: a key that
-holds text, such as those of `id_registry`, is then not printed.
+holds anything but whole numbers, such as those of `id_registry`, is then
+not printed.
 
 ### What never to do to find out
 

@@ -507,8 +507,8 @@ see the values of a row, query the two databases by its key. A value that
 stays the same but now comes from another finding shows in
 `value_source`: its key names the finding. To see the findings of one test, use [Trace a
 value](trace-a-value.md). Before you paste these lines anywhere, run the
-command again with `--no-values`: it then prints no key that holds text,
-such as those of `id_registry`.
+command again with `--no-values`: it then prints no key that holds
+anything but whole numbers, such as those of `id_registry`.
 
 ## Before you hand the databases over
 
