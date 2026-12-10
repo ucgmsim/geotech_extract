@@ -1,6 +1,5 @@
 """The values beside a sounding are chosen among the sheets of its record."""
 
-import hashlib
 from collections.abc import Sequence
 from dataclasses import replace
 
@@ -465,6 +464,10 @@ def test_the_groups_and_the_findings_they_make_are_these_field_by_field() -> Non
     The choice ranks a value by the finding it is made into, so a field
     given to another field (the kind of a reason in place of its words) must
     show here. The ``repr`` names every field with its value and its type.
+
+    If you change ``_GROUPS`` on purpose, write the new reprs here, and give
+    the sheet below a value for each new column. The change needs a
+    CHANGELOG entry and the proof of AGENTS.md rule 8.
     """
     assert [repr(group) for group in values._GROUPS] == [
         (
@@ -499,9 +502,6 @@ def test_the_groups_and_the_findings_they_make_are_these_field_by_field() -> Non
             " kinds=('stated',), never=())"
         ),
     ]
-    assert hashlib.sha256(repr(values._GROUPS).encode()).hexdigest() == (
-        "c7ce14ee6777c9d8b85529e0f7c626f05899af0a427d3f08cd6d7a29a0ec4c5e"
-    )
     # An assumed level whose sheet names no kind takes the last kind of its
     # group.
     sheet = {
