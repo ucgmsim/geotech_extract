@@ -27,6 +27,16 @@ Changes that alter what the package produces or how it is used.
   store that they cannot take in, they refuse in one line that says so and
   that the next `gex sync run` takes them in; before, they said only that
   the store `cannot be read (attempt to write a readonly database)`.
+- A column name listed for two quantities in `column_name_combinations` is
+  refused when the settings are read, before any record is read: `gex
+  extract` stops with `Error: parameters.cpt.column_name_combinations:
+  'depth' is listed for depth and for u; list the name for one quantity
+  only`, and the results stay as they were. This holds for every stage
+  that `gex extract` runs, also with `--only`. Before, the extraction ran to
+  its end, every sheet of every CPT record failed with that `ValueError` as
+  its reason, and nothing was printed. The rule is the same as before
+  (`geotech_extract/cpt/names.py::lexicon`); the package's own list passes
+  it.
 - A few cells of a depth in an AGS borehole file are read otherwise, each
   now as the result of the record reads a depth (a figure, with nothing but
   spaces around it), and the status of each file

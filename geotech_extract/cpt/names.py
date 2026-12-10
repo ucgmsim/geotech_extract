@@ -209,7 +209,9 @@ def lexicon(combinations: Sequence[Sequence[str]]) -> Lexicon:
     Raises
     ------
     ValueError
-        If a name is listed for two quantities.
+        If a name is listed for two quantities. ``parameters.cpt_parameters``
+        calls this function when the settings are read, so that ``gex
+        extract`` refuses such settings before it reads any record.
     """
     table: dict[str, str] = {}
     for combination in combinations:

@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from geotech_extract.config import ConfigError
+from geotech_extract.cpt import names
 from geotech_extract.db import shape
 
 _CPT_KEYS = (
@@ -416,7 +417,10 @@ def _combinations(listed: object) -> tuple[tuple[str, str, str, str], ...]:
     ConfigError
         If the value is not a list of lists of four texts, or a combination
         has no name for the depth, the cone resistance or the sleeve
-        friction.
+        friction. Also if a name is listed for two quantities: the rule is
+        that of :func:`geotech_extract.cpt.names.lexicon`, which the
+        extraction uses, so that the settings are refused before any record
+        is read.
     """
     key = "parameters.cpt.column_name_combinations"
     if not isinstance(listed, list):
@@ -436,6 +440,11 @@ def _combinations(listed: object) -> tuple[tuple[str, str, str, str], ...]:
             raise ConfigError(message)
         depth, qc, fs, u = combination
         combinations.append((depth, qc, fs, u))
+    try:
+        names.lexicon(combinations)
+    except ValueError as error:
+        message = f"{key}: {error}; list the name for one quantity only"
+        raise ConfigError(message) from error
     return tuple(combinations)
 
 
@@ -462,8 +471,9 @@ def cpt_parameters(parameters: Mapping[str, Any]) -> CptParameters:
         largest depth or the usual step is not above 0, or a share at which
         a unit is in doubt is above the share that decides it. Also if
         ``column_name_combinations`` is not a list of combinations of four
-        texts, or a combination has no name for the depth, the cone
-        resistance or the sleeve friction (:func:`_combinations`).
+        texts, a combination has no name for the depth, the cone
+        resistance or the sleeve friction, or a name is listed for two
+        quantities (:func:`_combinations`).
     """
     path = "parameters.cpt"
     table = _checked_table(parameters, "cpt", path, _CPT_KEYS)

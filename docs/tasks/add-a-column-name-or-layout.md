@@ -167,7 +167,9 @@ A name can stand for one quantity only. Search
 repository, and the `config.toml` of your workspace for each of your
 names, with its quotes (`"practice depth"`). If a name is listed there in
 another place of a combination, it stands for another quantity: do not
-use it (see [If it refuses](#if-it-refuses)). In the example, only
+use it. If you do, step 5 stops with a line that begins with `Error:` and
+names the two quantities (see
+[A name listed for two quantities](#a-name-listed-for-two-quantities)). In the example, only
 `"pore pressure u2"` is listed already. It is listed in the fourth place,
 as in yours. That is right.
 
@@ -249,15 +251,14 @@ gex extract my-workspace --only cpt
 
 You see a bar of progress, and no line that begins with `Error:`. Only
 the stage `cpt` reads the combinations, so you do not run
-`gex index my-workspace` again, nor the other stages.
+`gex index my-workspace` again, nor the other stages. If a line begins
+with `Error:`, find it under [If it refuses](#if-it-refuses).
 
 The command ends without an error even when every sheet failed. So run
 the script of step 1 again now, and compare with the list of step 1:
 
 - Your sheet is no longer in the list.
 - No other sheet is new in the list.
-- No reason begins with `ValueError:`. If one does, read
-  [A name listed for two quantities](#a-name-listed-for-two-quantities).
 
 ### 6. Make the as-extracted database again
 
@@ -690,15 +691,15 @@ What to do: write `column_name_combinations`, with the `s`.
 
 ### A name listed for two quantities
 
-You see: step 5 ends with no error, but in the script of step 1 every
-sheet has a reason such as:
+You see, at step 5:
 
 ```text
-ValueError: 'depth' is listed for depth and for u
+Error: parameters.cpt.column_name_combinations: 'depth' is listed for depth and for u; list the name for one quantity only
 ```
 
 The cause: a name of your combination is listed already in another place,
-for another quantity. Then no sheet gives a trace.
+for another quantity. `gex extract` then reads no record, and the results
+stay as they were.
 
 What to do: use another name for that column. Run step 5 again before
 anything else.
@@ -723,9 +724,7 @@ You see:
 Error: this build would retire 2 of the 2 ids of kind cpt that the last build held, more than 5%: the results of a stage are not whole, or what a reading is known by has changed. If the readings are truly gone, build again and allow it: `gex build-db --allow-mass-retirement`.
 ```
 
-The cause: the extraction lost tests. After a change on this page, this
-is most often the `ValueError` of
-[A name listed for two quantities](#a-name-listed-for-two-quantities).
+The cause: the extraction lost tests.
 
 What to do: do NOT give the option that the message names. That option
 lets `gex build-db my-workspace` go on: the tests that it does not find

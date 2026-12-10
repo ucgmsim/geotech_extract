@@ -46,8 +46,8 @@ take_unlisted_column_name_combinations = false
 #   then reads the wrong column for that quantity, and stores it.
 # - A name stands for one quantity only. Before you add a name, search this
 #   file and the workspace's config.toml for it, with its quotes. If a name
-#   is listed for two quantities, every record fails with a ValueError, and
-#   gex extract prints nothing about it.
+#   is listed for two quantities, gex extract refuses before it reads any
+#   record, with a line that begins with "Error:" and names the two.
 # Add a new combination at the end of the list, under the last heading, with
 # a comment that gives the record where it was seen. The settings are checked
 # by geotech_extract/parameters.py, and the names are read by

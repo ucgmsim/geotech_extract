@@ -239,6 +239,42 @@ def test_the_label_of_the_recipe_is_read_and_gex_compare_shows_what_the_page_sho
     assert not missing, f"{RECIPE.name}, line {shown.line}: not printed: {missing}"
 
 
+def test_a_name_listed_for_two_quantities_stops_the_extraction_as_the_recipe_shows(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """A combination whose name is listed already for another quantity.
+
+    ``gex extract --only cpt`` prints the line that the recipe shows under
+    "A name listed for two quantities", ends with an error, and leaves the
+    results of the stage as they were.
+    """
+    workspace = Workspace(tmp_path / "workspace")
+    shutil.copytree(practice_built.workspace.root, workspace.root)
+    # "depth" is listed for the depth in the package's list: here it is
+    # listed again, in the place of the pore pressure.
+    with workspace.config_path.open("a") as config:
+        config.write(
+            "\n[parameters.cpt]\ncolumn_name_combinations = [\n"
+            '  ["practice depth", "practice cone resistance", '
+            '"practice sleeve friction", "depth"],\n]\n'
+        )
+    layout = Layout(workspace)
+    before = sorted(path.name for path in layout.cpt_trace_dir.iterdir())
+
+    result = CliRunner().invoke(app, ["extract", str(workspace.root), "--only", "cpt"])
+
+    assert result.exit_code != 0
+    (shown,) = [
+        block
+        for block in _fenced_blocks(RECIPE)
+        if _heading_above(block) == "A name listed for two quantities"
+    ]
+    missing = _not_printed(shown.text, result.output)
+    assert not missing, f"{RECIPE.name}, line {shown.line}: not printed: {missing}"
+    assert sorted(path.name for path in layout.cpt_trace_dir.iterdir()) == before
+    assert before
+
+
 def test_the_practice_command_makes_it_and_points_to_the_guide(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

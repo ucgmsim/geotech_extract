@@ -225,6 +225,51 @@ def test_combinations_of_column_names_that_are_not_four_names_are_refused(
         parameters.cpt_parameters(table)
 
 
+@pytest.mark.parametrize(
+    ("added", "name", "quantities"),
+    [
+        # The name of a depth, listed again as a pore pressure.
+        (["test length", "qc", "fs", "depth"], "depth", "depth and for u"),
+        # The same name as the settings compare it: case, underscores and
+        # spaces do not make it another name.
+        (["test length", "qc", "fs", "DEPTH"], "depth", "depth and for u"),
+        (
+            ["test length", "qc", "Cone_Resistance", ""],
+            "cone resistance",
+            "qc and for fs",
+        ),
+    ],
+)
+def test_a_name_listed_for_two_quantities_is_refused_before_extraction(
+    added: list[str], name: str, quantities: str
+) -> None:
+    table = dict(load_defaults()["parameters"])
+    listed = [*table["cpt"]["column_name_combinations"], added]
+    table["cpt"] = {**table["cpt"], "column_name_combinations": listed}
+
+    with pytest.raises(ConfigError) as raised:
+        parameters.cpt_parameters(table)
+
+    assert str(raised.value) == (
+        f"parameters.cpt.column_name_combinations: {name!r} is listed for "
+        f"{quantities}; list the name for one quantity only"
+    )
+
+
+def test_a_name_listed_twice_for_one_quantity_is_kept() -> None:
+    table = dict(load_defaults()["parameters"])
+    added = [["Depth", "qc", "fs", ""], ["depth", "QC", "f_s", ""]]
+    listed = [*table["cpt"]["column_name_combinations"], *added]
+    table["cpt"] = {**table["cpt"], "column_name_combinations": listed}
+
+    cpt = parameters.cpt_parameters(table)
+
+    assert cpt.column_name_combinations[-2:] == (
+        ("Depth", "qc", "fs", ""),
+        ("depth", "QC", "f_s", ""),
+    )
+
+
 _CPT = parameters.cpt_parameters
 _BOREHOLE = parameters.borehole_parameters
 _VELOCITY = parameters.velocity_parameters
