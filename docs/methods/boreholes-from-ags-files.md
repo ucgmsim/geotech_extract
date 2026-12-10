@@ -9,12 +9,8 @@
   value](../glossary.md#n-value), [refusal](../glossary.md#refusal) and [seating drive, main
   drive and increment](../glossary.md#seating-drive-main-drive-and-increment).
 
-The stage `spt` of `gex extract` mines one AGS file for each borehole record. It keeps the rows of
-the record's own hole, settles the blows and totals of each SPT test, reads the soil layers with
-their soil types and terms of density, the diameters, the hammer efficiency and every reading of
-the depth to water, and writes one result for the record. Curation then takes each part of the
-borehole from the AGS file before the PDF log. The README tells how, in its section
-[Usage](../../README.md#usage); the headings read are listed at the head of
+The stage `spt` of `gex extract` mines one AGS file for each borehole record. The README tells
+how, in its section [Usage](../../README.md#usage); the headings read are listed at the head of
 `geotech_extract/borehole/ags_miner.py`.
 
 ## The rules, and why
@@ -25,16 +21,16 @@ borehole from the AGS file before the PDF log. The README tells how, in its sect
      rows went under one report, and the order of the folder decided the values.
    - **Evidence:** on the mirror of November 2026 it changed the rows of records 192161 to 192166.
    - **Where:** `geotech_extract/borehole/run.py::ags_file_to_mine`.
-2. **Only the rows of the record's own hole are read:** the hole whose name the investigation
-   name gives in full, touching no other letter or figure; then one whose name ends where a word
-   ends; then a few patterns of names; last, a name found anywhere inside. Where the SPT and soil
-   groups name several holes, a group that names one hole counts only if it is the record's.
+2. **Where the SPT and soil groups of a file name several holes, only the rows of the record's
+   own hole are read:** first the hole that the investigation name gives in full; a name found
+   anywhere inside comes last. A file whose groups name one hole is read whole.
    - **Why:** a file may log several holes. When a name found anywhere came first, a hole whose
      name is the start of another's was taken for it.
    - **Evidence:** on the 222 files of the mirror that logged several holes (November 2026), the
      change gave eight records their own hole (99139 to 99145, 127874). In December 2026, of 223
      such files 222 stored only the record's hole and one (record 54381) nothing.
-   - **Where:** `geotech_extract/borehole/ags_miner.py::_find_matching_loca_from_investigation`.
+   - **Where:** `geotech_extract/borehole/ags_miner.py::_find_matching_loca_from_investigation`
+     and `geotech_extract/borehole/ags_miner.py::_filter_by_investigation`.
 3. **An SPT row is a test where it gives a total** (`ISPT_MAIN` or `ISPT_NVAL`), the blows of its
    increments or a reported result (`ISPT_REP`). Rows of one hole at one depth are one test where
    one states every value the others state and none states one otherwise.
@@ -42,32 +38,33 @@ borehole from the AGS file before the PDF log. The README tells how, in its sect
      write a test twice, as a whole row and a remnant.
    - **Evidence:** on the mirror (4 December 2026), the 42 files whose tables were left out gave
      307 tests in 35 boreholes. On 7,027 AGS files (9 December 2026), 46 tests were remnants.
-   - **Where:** `geotech_extract/borehole/ags_miner.py::_each_test_once`.
-4. **An `ISPT_MAIN` that is not blows is replaced by the blows of the increments:** where it is
-   the number of increments driven (4 in every test), lengths (150 and 300), or the blows of half
-   a main drive given by 150 mm. Any other difference from the increments is stored as written.
+   - **Where:** `geotech_extract/borehole/ags_miner.py::_spt_table` and
+     `geotech_extract/borehole/ags_miner.py::_each_test_once`.
+4. **An `ISPT_MAIN` that is not blows is replaced by the blows of the increments:** where a
+   borehole's totals are the number of increments driven, lengths (150 and 300), or the blows of
+   half a main drive given by 150 mm. Any other difference is stored as written.
    - **Why:** these files show it in their increments; elsewhere a total may be right and its
      increments wrong (see "Tried and not kept").
    - **Evidence:** 89 of the 6,639 borehole AGS files, 1,082 tests (25 November 2026). Of 630 of
      these tests with a PDF test at their depth, 611 have the blows of the increments there.
    - **Where:** `geotech_extract/borehole/increments.py::counts_increments` (commit b069235).
-5. **An `ISPT_MAIN` of 0 is not stored for a test that the ground stopped in its seating drive:**
-   an `ISPT_NVAL` of 50 or more tells it; without one, a reported result of 50 or more, or
+5. **An `ISPT_MAIN` of 0 is not stored for a refused test:** an `ISPT_NVAL` of 50 or more tells
+   it; without one, a reported result written as 50 or more with a plus (`N* = 50+`), or
    increments of at least ten blows and no main drive. Every other 0 is stored.
-   - **Why:** that 0 is a main drive never driven, and was read as N = 0 in very hard ground.
+   - **Why:** nearly always that 0 is the blows of a main drive never driven, and it was read as
+     N = 0 in very hard ground. The other zeros are a sampler that sank.
    - **Evidence:** of 1,754 tests with an `ISPT_MAIN` of 0 (25 November 2026), 270 in 72 files
      are such refusals, 190 of them with no `ISPT_NVAL`. The PDF logs give 50 or more at all 238
-     that they hold. Any figure from 4 to 50 in place of ten gives the same 270 tests.
+     that they hold. Ten is from the coding assistant's memory that ASTM D1586 stops a test at
+     ten blows without advance, not checked against the standard; 4 to 50 give the same tests.
    - **Where:** `geotech_extract/borehole/increments.py::is_zero_for_a_refusal` (commit c160338).
 6. **The N value and the refusal** (`n_value`, `refusal`) are settled from all the cells of a
    test: the blows of a complete main drive where a total agrees or there is none, else the
-   total, `ISPT_MAIN` first. A short drive is refused `in the main drive` only with a sign (50
-   blows, or words); a seating drive alone is refused `in the seating drive`, unless beside a
-   total below 50 and no words. Words alone give `reported`.
+   total, `ISPT_MAIN` first. [Usage](../../README.md#usage) gives the cases of a refusal.
    - **Why:** totals and increments do not always agree, and files write a refusal in many ways.
    - **Evidence:** all 58,734 tests of the 6,639 files (26 November 2026): 31,838 complete main
-     drives by increments, 15,589 totals alone below 50, 5,369 short drives, 2,784 seating drives
-     alone, 886 totals of 50 or more alone, 974 with nothing usable.
+     drives by increments, 15,589 totals alone below 50, 5,369 main drives stopped short, 2,784
+     seating drives alone, 886 totals of 50 or more alone, 974 with nothing usable.
    - **Where:** `geotech_extract/borehole/counts.py::reconcile`.
 7. **A soil layer is a `GEOL` row of the hole that names a soil type; a row with the top, bottom
    and words of another is left out.** The types are names in capitals of `GEOL_DESC` and
@@ -78,7 +75,8 @@ borehole from the AGS file before the PDF log. The README tells how, in its sect
    - **Evidence:** on the mirror, twin rows: 73 layers of 13 boreholes (5 December 2026); terms
      named twice: 338 rows of 170 boreholes; continuation lines: 16 layers of 15 boreholes gained
      a type or a term (both 4 December 2026).
-   - **Where:** `geotech_extract/borehole/text.py::extract_soil_report`.
+   - **Where:** `geotech_extract/borehole/ags_miner.py::_geology` and
+     `geotech_extract/borehole/text.py::extract_soil_report`.
 8. **The diameters of the hole and of its casing are the first number, not 0, of `HDIA_DIAM` and
    `CDIA_DIAM`.** The hammer efficiency is the first `ISPT_ERAT` that is not 0; else the
    percentage nearest the label of the hammer's efficiency in the text, within 200 characters.
@@ -87,19 +85,20 @@ borehole from the AGS file before the PDF log. The README tells how, in its sect
    - **Why:** "ratio" alone is also an area ratio; a figure of a few per cent is another one.
    - **Evidence:** before the bounds, 42 PDF logs gave 2 to 8 per cent; the real values ran from
      33.5 to 110.4 (24 November 2026). In the AGS files the figure stood within 40 characters of
-     its label, in one file 141. No count is recorded for the first diameter.
+     its label, in one file 141.
    - **Where:** `geotech_extract/borehole/ags_miner.py::_hammer_efficiency`.
-9. **The groundwater level is one of the hole's water readings** (strikes, drilling progress, at
-   each SPT, standpipe). A reading that is not a number, negative, zero, outside `min_allowed_gwl`
-   and `max_allowed_gwl`, or deeper than the hole is not used. Of the rest made during drilling,
-   the earliest dated is taken, else the shallowest; a standpipe reading only where drilling gave
-   none. A date in 1900 or before counts as none. No groundwater model takes part.
-   - **Why:** the first reading drilled is the least disturbed by casing, drilling fluid and
-     deeper drilling. Zero is a placeholder. Without a model, levels can be held against one.
-   - **Evidence:** before (23 November 2026), 9 of 6,639 boreholes had a level; then 4,306, and
-     4,326 (19 from a standpipe) with more sources. The date 1900-01-01 stood 114 times; all 661
-     dates with slashes were day first. Where a borehole had one usable reading, it lay within
-     1 m of the NLM 2025 model in 73% of them: a check, not a rule.
+9. **The groundwater level is the earliest dated usable water reading made during drilling,
+   else the shallowest; a standpipe reading only where drilling gave none.** A zero is not used
+   ([Usage](../../README.md#usage) lists the rest), and a date in 1900 or before is no date. No
+   groundwater model takes part.
+   - **Why:** the code says the first reading drilled is the least disturbed by casing, drilling
+     fluid and deeper drilling: the coding assistant's reason, from general knowledge; nothing
+     measured it. The code takes a zero for a placeholder of the files; no count is recorded.
+     Without a model, the levels can be held against one afterwards.
+   - **Evidence:** 9 of 6,639 boreholes had a level before 23 November 2026, then 4,326 (19 from
+     a standpipe). The date 1900-01-01 stood 114 times; all 661 dates with slashes were day
+     first. Of boreholes with one usable reading, 73% lay within 1 m of the NLM 2025 model: a
+     check, not a rule.
    - **Where:** `geotech_extract/borehole/groundwater.py::choose_level`; each reading and its
      fate is in `results/spt/ags_groundwater_readings.csv`.
 10. **Curation takes each part of a borehole whole from the first reading that has it: the AGS
@@ -112,8 +111,9 @@ borehole from the AGS file before the PDF log. The README tells how, in its sect
 
 ## Tried and not kept
 
-- **The increments always win over `ISPT_MAIN`:** some files have wrong increments and right
-  totals (8 files, counted on 25 November 2026).
+- **The increments always win over `ISPT_MAIN`:** 21 records have wrong increments and right
+  totals (counted by the review of that work on 25 November 2026; the CHANGELOG's entry gives an
+  earlier count, 8 files).
 - **Only the first `ISPT_WAT`** (the earlier code; see rule 9), and **the water strike nearest a
   groundwater model** (older scripts): a level so chosen cannot be held against that model.
 - **The earliest dated reading of any kind:** in three records (67006 to 67008) standpipe readings
@@ -121,12 +121,14 @@ borehole from the AGS file before the PDF log. The README tells how, in its sect
 
 ## What it cannot do
 
+- A file whose SPT and soil groups name one hole is read whole, whatever that hole is: record
+  142162's file holds two holes under one name, and 19 tests and 18 layers are stored as one
+  borehole (5 December 2026).
 - A hole drilled with two hammers has one efficiency (record 142461); the text of a file is
   searched as a whole, not for one hole (3 files hold more than one figure). A hole drilled with
   several diameters keeps its first.
-- Faults of single files stay as written (listed in November 2026): 21 records with wrong
-  increments and right totals; about 20 tests with a mistyped increment. About 2,000 tests give
-  increments in layouts not read; it matters for the 34 of them without totals.
+- About 20 tests with a mistyped increment stay as written (November 2026). About 2,000 tests
+  give increments in layouts not read; it matters for the 34 of them without totals.
 - A `GEOL` group without `GEOL_TOP`, `GEOL_BASE` or `GEOL_DESC` drops the whole file. A soil
   name in small letters is not read. Only AGS files give a level: about 30,600 borehole records
   with PDF logs alone had none (November 2026).
@@ -134,24 +136,44 @@ borehole from the AGS file before the PDF log. The README tells how, in its sect
 ## Decisions
 
 - **Decided by the author:**
-  - 23 November 2026: a reading made during drilling before a standpipe reading (23 boreholes
-    have both); the author did not weigh the trade-off.
   - 25 November 2026: no number for an `ISPT_MAIN` of 0 on a refused test (rule 5).
   - 26 November 2026: a total of 50 or more alone is the N value, with no refusal; where
     `ISPT_MAIN` and `ISPT_NVAL` differ with no sign of refusal (339 tests), `ISPT_MAIN` holds.
   - 9 December 2026: an `ISPT_NVAL` of 50 or 60 beside a larger main-drive total keeps the
     total as the N value (103 tests in 85 boreholes, counted on the last build before).
-  - In the author's earlier code (commit 901eba4), with no reason recorded: the patterns of hole
-    names after the whole name, the modifiers of density terms, the first diameter.
-- **Decided during the work by the coding assistant, and accepted by the author:** the water
-  readings, the whole name of a hole and one AGS file a record (23 November 2026); the bounds
-  and the label of the hammer efficiency (24 November); totals that are not blows, and ten
-  blows to tell a refusal (25 November); the AGS file before the PDF log (26 November); a row
-  a test, remnants, twin layers, terms once, continuation lines (4 to 9 December 2026).
-- **Decided by the coding assistant and weighed by nobody** (counted in late November 2026):
-  - In rule 6: a short drive refused only with a sign (254 tests); no refusal for a seating
-    drive beside a total below 50 (34 tests of 28 records); the total where the increments
-    agree with neither (132 tests of 62 records); blows of 0 beside a positive N value give
-    way to the N value (2 tests).
-  - The tests are taken whole from the AGS file also where the PDF log has more (80 boreholes;
-    in 57 the PDF reaches more than 0.5 m deeper).
+- **Decided during the work by the coding assistant, and accepted by the author:**
+  - 23 November 2026: the water readings (rule 9). A reading made during drilling comes before a
+    standpipe reading (23 boreholes have both): the author called it "probably fine" without
+    weighing it. This rule and the earliest dated reading still wait to be put to researchers.
+  - 23 November 2026: the whole name of a hole; one AGS file a record. A name found anywhere
+    inside, from the earlier code, was kept on purpose as the last resort: three records
+    (124623 to 124625) need it or the pattern of brackets.
+  - 24 to 26 November 2026: the bounds and label of the hammer efficiency (rule 8); totals that
+    are not blows (rule 4); ten blows to tell a refusal (rule 5); the AGS file first (rule 10).
+  - 4 to 9 December 2026: a row a test, remnants (rule 3); twin layers, terms once, continuation
+    lines (rule 7).
+- **Decided by the coding assistant and weighed by nobody:**
+  - In rule 6 (counted in late November 2026): a main drive stopped short is refused only with
+    a sign (254 tests); no refusal for a seating drive beside a total below 50 (34 tests of 28
+    records); the total where the increments agree with neither (132 tests of 62 records);
+    blows of 0 beside a positive N value give way to the N value (2 tests).
+  - The tests are taken whole from the AGS file also where the PDF log has more: on the trial
+    build of 26 November 2026, 80 PDF readings had more tests than the AGS reading, and 57
+    reached more than 0.5 m deeper.
+  - Counts above 100 are kept as written; nobody has ruled on them, and they wait for the
+    author: on the trial build of 26 November 2026, 21 tests of 21 records in `ISPT_MAIN`, up to
+    320, and 7 tests of 5 records in `ISPT_NVAL`, up to 1,510.
+  - 5 tests whose increment of three figures makes the main-drive total 100 too large stay as
+    stored (9 December 2026): the author was asked and did not speak to them.
+  - Of the 46 remnants, 3 are left out although their reported text gives other blows than the
+    test kept; the N value and the main drive agree (9 December 2026).
+- **Carried over from the earlier code** (the author wrote that code before this package; nobody
+  weighed these rules again when it was made, and the author has said the earlier code's rules are
+  not decisions to preserve, so a maintainer may change them with less fear):
+  - The patterns of hole names after the whole name: written, the code says, for seven named
+    records, in an order to keep. The first diameter: "a known simplification", the code says.
+    Soil types as names in capitals of a fixed list: the code says a log writes them so.
+  - With no reason recorded: the first `ISPT_ERAT` that is not 0; the nearest percentage of the
+    text (`RATIO_RE`); the words of `density_related_keywords` and `DENSITY_MODIFIERS`; the
+    bounds 0 and 1000 of `min_allowed_gwl` and `max_allowed_gwl`; a `GEOL` group without its
+    headings dropping the file.
