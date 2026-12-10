@@ -542,6 +542,29 @@ class Registry:
                 gone[entry.kind] = gone.get(entry.kind, 0) + 1
         return {kind: (gone.get(kind, 0), count) for kind, count in held.items()}
 
+    def _builds_after(self, build: str) -> set[str]:
+        """Give the builds known to have come after a build.
+
+        Parameters
+        ----------
+        build : str
+            A build id.
+
+        Returns
+        -------
+        set[str]
+            Every build reached by going from it to the builds known to
+            have come after, each once; the build itself where the order
+            goes round through it.
+        """
+        seen, waiting = set(), [build]
+        while waiting:
+            for later in self._known_after.get(waiting.pop(), ()):
+                if later not in seen:
+                    seen.add(later)
+                    waiting.append(later)
+        return seen
+
     def _last_build(self) -> str:
         """Give the last of the builds that the ids were last held by when read.
 
@@ -562,31 +585,7 @@ class Registry:
             The id of the last build. The registry holds at least one id.
         """
         candidates = set(self._held_before.values())
-
-        def after(build: str) -> set[str]:
-            """Give the builds known to have come after a build.
-
-            Parameters
-            ----------
-            build : str
-                A build id.
-
-            Returns
-            -------
-            set[str]
-                Every build reached by going from it to the builds known to
-                have come after, each once; the build itself where the order
-                goes round through it.
-            """
-            seen, waiting = set(), [build]
-            while waiting:
-                for later in self._known_after.get(waiting.pop(), ()):
-                    if later not in seen:
-                        seen.add(later)
-                        waiting.append(later)
-            return seen
-
-        reached = {build: after(build) for build in self._known_after}
+        reached = {build: self._builds_after(build) for build in self._known_after}
         if any(build in later for build, later in reached.items()):
             return max(candidates)
         latest = [
