@@ -527,9 +527,9 @@ def read_trace(
 
     def value(row: int, quantity: str) -> float:
         column = table.columns.get(quantity)
-        if column is None or column.index >= len(grid[row]):
+        if column is None:
             return math.nan
-        read = number(grid[row][column.index])
+        read = number(cell_at(grid[row], column.index))
         if read is None or read in written_placeholders[quantity]:
             return math.nan
         return read
