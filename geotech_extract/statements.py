@@ -594,16 +594,19 @@ def changed_settings(stated: object, now: object, dotted: str) -> list[str]:
         and any other value is compared whole. No value is given.
     """
     if isinstance(stated, Mapping) and isinstance(now, Mapping):
-        return [
-            changed
-            for key in sorted(set(stated) | set(now))
-            for changed in (
-                changed_settings(stated[key], now[key], f"{dotted}.{key}")
-                if key in stated and key in now
-                else [f"{dotted}.{key}"]
-            )
-        ]
-    return [] if canonical_json(stated) == canonical_json(now) else [dotted]
+        changed = []
+        for key in sorted(set(stated) | set(now)):
+            if key in stated and key in now:
+                # A table on both sides is looked into, key by key.
+                changed.extend(
+                    changed_settings(stated[key], now[key], f"{dotted}.{key}")
+                )
+            else:
+                changed.append(f"{dotted}.{key}")
+        return changed
+    if canonical_json(stated) == canonical_json(now):
+        return []
+    return [dotted]
 
 
 def write(place: Path, statement: Mapping[str, Any]) -> None:
