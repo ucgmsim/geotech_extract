@@ -6,9 +6,29 @@ searched for the listed tables (:mod:`geotech_extract.dilatometer.layouts`)
 and for the values that stand beside a test
 (:mod:`geotech_extract.dilatometer.setup`). A test is taken if the name of
 its sheet, or the name the sheet gives it, does not say that it is another
-sounding's.
+sounding's. An AGS file of the record is read only where no workbook gives a
+test (:mod:`geotech_extract.dilatometer.ags`).
 
-Five files are written:
+Where it sits in a run: ``gex extract`` (``pipeline.extract``) calls
+:func:`extract_dilatometer_tests` for the ``dilatometer`` stage, which reads
+each record with :func:`record_tests` in worker processes. A workbook is read
+into grids by ``files.sheets.read_grids``; ``layouts.read_sheet`` finds the
+table of each sheet, and ``setup.read_information`` and ``setup.read_setup``
+the details of the tests. ``sounding_names.sounding_match`` compares the
+names with the investigation name, and ``cpt.supplemental.finding_row``
+writes the findings. ``gex build-db`` reads the files of the tests, of their
+readings and of the findings.
+
+When you would change it: to change which files or sheets of a record are
+read, or how a test is told to be the record's own. A new layout of a table
+goes into ``layouts.py``. Why each rule is as it is:
+docs/methods/dilatometer-tests.md.
+
+Be careful: the decisions, the reasons and the notes of the report of
+sheets are stored words, and so are the notes of a test, which become its
+``reader_marks`` in the database.
+
+The details follow. Five files are written, under ``results/dilatometer/``:
 
 - the tests, one row each;
 - their readings: the depth, the readings A, B and C and the corrected

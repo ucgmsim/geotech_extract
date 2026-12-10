@@ -14,12 +14,30 @@ Nothing else of these workbooks is read. Their other fields name the people
 who did the work (the operator, the engineer, the client), and the sheet
 ``Test Information`` of the newer template holds nothing but such fields.
 
-A level is sorted as the reader of the values beside a CPT trace sorts one
-(:mod:`geotech_extract.cpt.supplemental`), with its kinds and its notes: a
-level is measured, assumed or estimated where the sheet says so; a 0 is a
-level only where the sheet says it was measured; beside a hole that
-collapsed the depth is that of the collapse, and a 0 there means that no
-depth was got.
+Where it sits in a run: in the ``dilatometer`` stage, ``run._read_workbook``
+calls :func:`read_information` and :func:`read_setup` on each sheet that has
+no table and is not refused, and ``run._add_test`` calls
+:func:`calibrations_borne_out` and :func:`remarks` for each test taken.
+``ags.py`` makes the findings of a test of an AGS file with
+:func:`depth_finding` and :func:`level_finding`, and checks its units with
+:func:`units_that_hold`.
+
+When you would change it: when a sheet of details writes its labels, or the
+origin of a level, in words that are not read (``_SETUP``,
+``_KIND_OF_AN_ORIGIN`` and the labels of :func:`read_information`). Why only
+named cells are read: rule 8 of docs/methods/dilatometer-tests.md.
+
+Be careful: do not read the other fields: they name people. The notes
+(``HOLD_AS_BAR`` and the words after it) are stored words. Some notes are
+taken from ``cpt/supplemental.py``, so a change to one of them changes the
+findings of the ``cpt`` stage too.
+
+The details follow. A level is sorted as the reader of the values beside a
+CPT trace sorts one (:mod:`geotech_extract.cpt.supplemental`), with its
+kinds and its notes: a level is measured, assumed or estimated where the
+sheet says so; a 0 is a level only where the sheet says it was measured;
+beside a hole that collapsed the depth is that of the collapse, and a 0
+there means that no depth was got.
 """
 
 import dataclasses

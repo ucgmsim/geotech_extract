@@ -21,6 +21,28 @@ pressures p0, p1 and p2 are taken as numbers. Everything else the table
 reports beside a reading (the stresses, the indices, the interpreted soil
 properties) is kept as the file writes it, for the file of what is reported.
 
+Where it sits in a run: in the ``dilatometer`` stage, ``run._read_workbook``
+calls :func:`read_sheet` for each sheet of a workbook. ``ags.py`` judges a
+test of an AGS file with the same :class:`Table` and
+:func:`under_what_they_are`, so that the tests of both kinds of file are
+judged alike. ``setup.py`` and the ``velocity`` stage use the helpers of this
+file, such as :func:`number_of`.
+
+When you would change it: when a workbook tabulates a test under a row of
+names, or of units, that is not listed: its sheet is refused as
+``header not known`` or ``units not known`` in
+``results/dilatometer/dilatometer_sheets.csv``. Add the row to
+``_COMBINATIONS`` (see :func:`_listed`), with what each of its columns is.
+Why the rows are listed exactly: rule 2 of docs/methods/dilatometer-tests.md.
+
+Be careful: the reasons of a refusal (``HEADER_NOT_KNOWN`` and the words
+after it) and the notes of a test are stored words; the ``velocity`` stage
+writes ``HEADER_NOT_KNOWN`` too. ``TOLERANCE_KPA`` decides which readings
+under each other's headings are stored, and ``setup.py`` checks the
+calibrations with it.
+
+The details follow.
+
 Some workbooks have the readings under the headings of the corrected
 pressures and the other way round. The values show it: a corrected pressure
 p1 is its B reading less the stiffness of the membrane, so that a p1 above

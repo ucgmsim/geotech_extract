@@ -15,6 +15,22 @@ remarks, and are not read.
 
 The units decide what is stored, so each is kept with its heading, as the
 file states it (:mod:`geotech_extract.files.ags`).
+
+Where it sits in a run: in the ``dilatometer`` stage, ``run._read_ags`` calls
+:func:`read_tests`, then :func:`judged` for each test, for the AGS file of a
+record whose workbooks give no test. The ``velocity`` stage reads the shear
+wave velocities of the tests (``DMTT_SWV``) with :func:`read_tests` too
+(``velocity/run.py``). This file reads the groups with
+``files.ags_parser.load_ags_tables``, and judges a test with the helpers of
+``layouts.py`` and ``setup.py``.
+
+When you would change it: when an AGS file writes a dilatometer test under
+headings, or in units, that are not listed. Why: rule 5 (the units) and
+rule 7 (when an AGS file is read) of docs/methods/dilatometer-tests.md.
+
+Be careful: a change to :func:`read_tests` changes the ``velocity`` stage
+too. The notes of a test, such as ``HOLD_AS_KPA`` and ``P1_ABOVE_B``, are
+stored words.
 """
 
 import dataclasses
