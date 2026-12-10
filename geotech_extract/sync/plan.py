@@ -64,11 +64,12 @@ class Limits:
     A limit of 0 allows none. Each limit can be set under ``[source.sync]``
     in the configuration.
 
-    Where the defaults come from: they were chosen by hand when the sync
-    was designed (100 and 20 on 30 November 2026, 1000 on 1 December 2026),
-    far above what a week of NZGD's changes brings and far below a change
-    of the whole source. No study is recorded. The first ``gex sync run`` on
-    the real data (3 December 2026) planned less than each of them.
+    Where the defaults come from: they were chosen by hand (100 and 20 in
+    the design of the sync, 30 November 2026; 1000 in its first plan,
+    1 December 2026) as numbers meant to be far above what a week of
+    NZGD's changes brings, and far below a change of the whole source. No
+    study is recorded. The first ``gex sync run`` on the real data
+    (3 December 2026, New Zealand time) planned less than each of them.
 
     Attributes
     ----------
