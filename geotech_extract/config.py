@@ -8,7 +8,8 @@ in ``resources/defaults.toml``, with the workspace's values over them.
 context. :func:`load_config` reads the file, refuses what is unknown, of
 the wrong kind or like a secret, and gives a :class:`RunConfig`.
 
-Where it sits in a run: every command reads its configuration through
+Where it sits in a run: every command that reads a workspace's
+configuration (all but ``gex init`` and ``gex compare``) reads it through
 :func:`load_config` (:mod:`geotech_extract.cli`). The settings of each
 stage are then checked by :mod:`geotech_extract.parameters`.
 

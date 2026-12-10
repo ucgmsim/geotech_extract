@@ -5,7 +5,9 @@ the code that does the work: a step of a build in
 :mod:`geotech_extract.pipeline` (``gex index`` to ``gex summary``, and
 ``gex restore-registry``), the sync in :mod:`geotech_extract.sync`
 (``gex sync run``, ``verify`` and ``status``), or
-:mod:`geotech_extract.compare_outputs` (``gex compare``). A command that is
+:mod:`geotech_extract.compare_outputs` (``gex compare``). ``gex init``
+makes the workspace itself, with
+:meth:`~geotech_extract.workspace.Workspace.create`. A command that is
 refused ends with one line that begins ``Error:``, and the exit status 1
 (2 for ``gex compare``).
 

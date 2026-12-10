@@ -12,9 +12,11 @@ does the work is imported inside each step: it pulls in large libraries,
 and the record index needs the optional geospatial ones, so nothing here is
 paid for until a step runs.
 
-Where it sits in a run: each command of :mod:`geotech_extract.cli` calls
-one step here, through ``cli._run_step``, which holds the locks. A step
-reads what the step before it wrote; the statements
+Where it sits in a run: each command of a build in
+:mod:`geotech_extract.cli` (``gex index`` to ``gex summary``, and
+``gex restore-registry``) calls one step here, through ``cli._run_step``,
+which holds the locks. ``gex init``, ``gex sync`` and ``gex compare`` call
+no step here. A step reads what the step before it wrote; the statements
 (:mod:`geotech_extract.statements`) say what the results were made from,
 and ``gex build-db`` refuses results that were not made together.
 

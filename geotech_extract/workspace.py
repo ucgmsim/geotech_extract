@@ -5,10 +5,10 @@ A workspace holds ``config.toml`` and the folders that ``gex init`` makes:
 property of :class:`Workspace` names one of them; ``pipeline.Layout`` names
 the files inside them. Nothing is read or written until a method is called.
 
-Where it sits in a run: every command of ``gex`` makes a :class:`Workspace`
-of the folder it is given (:mod:`geotech_extract.cli`). ``gex init`` calls
-:meth:`Workspace.create`, and every step of a build holds
-:meth:`Workspace.lock` while it runs (``cli._run_step``).
+Where it sits in a run: every command of ``gex`` but ``gex compare`` makes
+a :class:`Workspace` of the folder it is given (:mod:`geotech_extract.cli`).
+``gex init`` calls :meth:`Workspace.create`, and every step of a build
+holds :meth:`Workspace.lock` while it runs (``cli._run_step``).
 
 Be careful: three locks keep commands apart, and this module holds only the
 first. The workspace's ``.lock`` lets one step of a build run in a workspace
