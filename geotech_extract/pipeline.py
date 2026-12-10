@@ -51,16 +51,14 @@ class _Stage:
         The folders it then makes anew, which are there also where it puts
         nothing into them.
     removed : tuple[str, ...]
-        The files it then removes.
+        The files it then removes, each with what a run killed while it
+        wrote the file left of it: the file under its temporary name
+        (``<name>.<16 hex>.part``, :func:`~geotech_extract.fileio.atomic_path`).
     needed : tuple[tuple[str, str], ...]
         What a build needs of it, each with the words that a build refused
         without it names it by, in the order a build looks for them.
     owed : str
         The command that a build refused without them is told to run.
-    left_part_written : tuple[str, ...]
-        The files written through a temporary name (``<name>.<16 hex>.part``,
-        :func:`~geotech_extract.fileio.atomic_path`) whose temporary file a
-        run killed while it wrote them leaves: removed with the files.
     settings : tuple[str, ...]
         The sections of ``config.parameters`` it is run with, which its
         statement states.
@@ -72,7 +70,6 @@ class _Stage:
     removed: tuple[str, ...] = ()
     needed: tuple[tuple[str, str], ...] = ()
     owed: str = "gex extract"
-    left_part_written: tuple[str, ...] = ()
     settings: tuple[str, ...] = ()
 
 
@@ -84,11 +81,10 @@ _STAGES = (
     _Stage(
         "cpt",
         emptied=("cpt_trace_dir", "failed_cpt_trace_dir", "supplemental_dir"),
-        removed=("cpt_sheets",),
         # The report is open under a temporary name from the stage's start: a
-        # run killed then leaves that file. The files of the values left so
-        # are in their folder.
-        left_part_written=("cpt_sheets",),
+        # run killed then leaves that file, which goes with the report. The
+        # files of the values left so are in their folder.
+        removed=("cpt_sheets",),
         needed=(
             ("cpt_trace_dir", "the CPT traces"),
             ("cpt_sheets", "the report of the CPT sheets"),
@@ -687,12 +683,13 @@ def _clear(layout: Layout, kind: str) -> None:
     for name in stage.made:
         getattr(layout, name).mkdir(parents=True)
     for name in stage.removed:
-        getattr(layout, name).unlink(missing_ok=True)
-    for name in stage.left_part_written:
-        written = getattr(layout, name)
-        left = re.compile(rf"{re.escape(written.name)}\.[0-9a-f]{{16}}\.part")
-        if written.parent.is_dir():
-            for each in written.parent.iterdir():
+        removed = getattr(layout, name)
+        removed.unlink(missing_ok=True)
+        # What a run killed while it wrote the file left: the file under its
+        # temporary name.
+        left = re.compile(rf"{re.escape(removed.name)}\.[0-9a-f]{{16}}\.part")
+        if removed.parent.is_dir():
+            for each in removed.parent.iterdir():
                 if left.fullmatch(each.name):
                     each.unlink()
 

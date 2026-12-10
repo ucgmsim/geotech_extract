@@ -587,6 +587,48 @@ def test_a_cpt_trace_run_removes_the_report_a_killed_run_left_half_written(
     assert other.exists()
 
 
+@pytest.mark.parametrize("kind", pipeline.EXTRACT_KINDS)
+def test_a_run_removes_what_a_killed_write_of_its_files_left_and_nothing_else(
+    workspace: Workspace, kind: str
+) -> None:
+    """A run killed while it wrote a file leaves it under a temporary name.
+
+    The next run of the kind removes it with the file it removes; it keeps
+    a file whose name only looks like one, a file beside the report, and
+    what a killed write of another kind's file left.
+    """
+    layout = Layout(workspace)
+    left, kept = [], []
+    for stage in pipeline._STAGES:
+        for name in stage.removed:
+            path = getattr(layout, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            leftover = path.with_name(f"{path.name}.0123456789abcdef.part")
+            if stage.kind == kind:
+                left.append(leftover)
+            else:
+                kept.append(leftover)
+            looks_like_one = [
+                f"{path.name}.0123456789ABCDEF.part",
+                f"{path.name}.0123456789abcde.part",
+                f"{path.name}.0123456789abcdef0.part",
+                f"{path.name}.notes.part",
+                f"{path.name}.0123456789abcdef.part.csv",
+                f"other_{path.name}.0123456789abcdef.part",
+                f"{path.stem}.0123456789abcdef.part",
+                f"notes beside {path.name}",
+            ]
+            kept.extend(path.with_name(each) for each in looks_like_one)
+    for path in left + kept:
+        path.write_text("x\n")
+
+    pipeline._clear(layout, kind)
+
+    assert len(left) == len(pipeline._STAGE[kind].removed)
+    assert [path.name for path in left if path.exists()] == []
+    assert [path.name for path in kept if not path.exists()] == []
+
+
 def test_a_cpt_trace_run_that_stops_leaves_no_report_of_an_earlier_run(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
