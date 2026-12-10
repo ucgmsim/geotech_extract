@@ -30,8 +30,9 @@ form, that the miner does not read. Where each group and heading is named:
 
 - ``ISPT``, the SPTs: ``ISPT_COLUMNS`` and ``TEST_AS_WRITTEN_COLUMNS`` below;
   the increments (``ISPT_INC1`` to ``ISPT_INC6``, ``ISPT_PEN1`` to
-  ``ISPT_PEN6``), ``ISPT_SEAT`` and ``ISPT_NPEN`` in
-  :func:`_with_counts_from_increments` and :func:`_drive_of_the_test`.
+  ``ISPT_PEN6``) in :func:`_increments_in_their_places`; ``ISPT_SEAT`` there,
+  in :func:`_rule_of_the_borehole` and in :func:`_drive_of_the_test`;
+  ``ISPT_NPEN`` in :func:`_drive_of_the_test`.
 - ``GEOL``, the soil layers: :func:`_columns` (``GEOL_TOP``, ``GEOL_BASE``,
   ``GEOL_DESC`` and ``GEOL_NAME``).
 - ``HDIA`` and ``CDIA``, the diameters: :func:`_first_diameter`.
@@ -51,13 +52,17 @@ form, that the miner does not read. Where each group and heading is named:
 Be careful:
 
 - A ``GEOL`` group without ``GEOL_TOP``, ``GEOL_BASE`` or ``GEOL_DESC`` drops
-  the whole file: nothing of it is kept, its row in the extraction status is
-  all zeros, and the only sign is a warning on the terminal that the file was
-  not mined.
+  the whole file: nothing of it is kept, the flags of its row in the
+  extraction status are all 0, and a warning on the terminal says that the
+  file could not be mined.
 - An ``ISPT`` group that writes its counts under other headings (``ISPT_N``
-  in place of ``ISPT_NVAL``, say) stores its tests with no count where it
-  gives a reported result (``ISPT_REP``). The extraction status says 1 for
-  its SPTs, and nothing is printed.
+  in place of ``ISPT_NVAL``, say) keeps its tests where they give a reported
+  result (``ISPT_REP``), but the miner stores no count for them. The database
+  then gives such a test an N value only where its ``ISPT_REP`` is wholly the
+  blows of its increments in a form that
+  :func:`geotech_extract.borehole.counts.reconcile` reads (``4,5//6,7,8,9``
+  gives 30; ``4,5/6,7,8,9`` gives none). The extraction status says 1 for its
+  SPTs, and nothing is printed.
 - The order of the ways in which the record's hole is found was set for named
   records (see :func:`_find_matching_loca_from_investigation`): keep it.
 """
@@ -2267,19 +2272,23 @@ def _with_counts_from_increments(
        increments show, is replaced by them, and emptied where they cannot
        be read (see :func:`_rule_of_the_borehole`,
        :func:`_why_read_from_the_increments` and :func:`_write_the_totals`
-       for this step and the next two): in a borehole whose totals count increments or are lengths
-       (see :func:`geotech_extract.borehole.increments.counts_increments`
-       and :func:`geotech_extract.borehole.increments.are_lengths`), and
-       in a test whose total is the first half of its main drive (see
+       for this step and the next two): in a borehole whose totals count
+       increments or are lengths (see
+       :func:`geotech_extract.borehole.increments.counts_increments` and
+       :func:`geotech_extract.borehole.increments.are_lengths`), and in a
+       test whose total is the first half of its main drive (see
        :func:`geotech_extract.borehole.increments.is_half_of_the_main_drive`).
-    4. An ``ISPT_MAIN`` of 0 is emptied where the test was refused (see
-       :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`),
-       and the test's ``ISPT_REP`` is then
+    4. An ``ISPT_MAIN`` of 0 is replaced in the same way where the test was
+       refused (see
+       :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`):
+       by the blows of its main drive, or emptied where the increments do
+       not give them. The test's ``ISPT_REP`` is then
        :data:`geotech_extract.borehole.results.REFUSED`.
     5. A test that has neither ``ISPT_MAIN`` nor ``ISPT_NVAL`` but has
-       increments gains the blows of its main drive as ``ISPT_MAIN`` and, if
-       the main drive went its whole 300 mm, as ``ISPT_NVAL``. An
-       ``ISPT_NVAL`` that the file gives is kept.
+       increments gains the blows of its main drive as ``ISPT_MAIN``.
+       In steps 3, 4 and 5, a test whose file gives no ``ISPT_NVAL`` gains
+       one from its increments too, where its main drive went its whole
+       300 mm. An ``ISPT_NVAL`` that the file gives is kept.
     6. Every row gains the columns of ``TEST_AS_WRITTEN_COLUMNS``: what the
        test is in the file, before any of this.
 
