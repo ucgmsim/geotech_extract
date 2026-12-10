@@ -1,5 +1,15 @@
 """The listing of every record of NZGD, with its files, into a run's store.
 
+The first phase of a run (``sync/run.py``) calls :func:`list_all`. It asks
+NZGD's API for the records, a page at a time (``client.NzgdApi``), reads
+each record with :func:`parse_record` and each of its files with
+:func:`_parse_file`, and adds each page to the store (``store.Store``).
+Change this file when NZGD renames a field of a record or of a file, or
+gives it as another kind of value: the recipe
+``docs/tasks/adapt-to-an-api-change.md`` says how. Be careful: the names of
+the 26 fields of a record (``CATALOG_FIELDS``) are also the columns of the
+catalog, so keep them.
+
 :func:`list_all` asks the API for its records 50 at a time, by id, from the
 first, with their files, and adds each page to the run's listing in the
 store whole or not at all. It is checked against the API's count of records,
@@ -11,11 +21,12 @@ record it added; the count before is the one it asked first.
 record whose files are kept, that lacks what the sync needs stops the run
 with :class:`~geotech_extract.sync.errors.UnexpectedAnswer`: the words say
 what was expected and where (the record, the entry, the field), and hold
-nothing else of the answer.
+nothing else of the answer. Six fields of a file entry may be missing
+without a stop: :func:`_parse_file` says what each does then.
 
-JSON may carry half of a character, a lone surrogate (an escape such as
-``\\ud83d``: a text cut in the middle of an emoji, say), which ``json.loads``
-keeps and the store cannot hold. Every text :func:`parse_record` keeps but a
+Last, lone surrogates. JSON may carry half of a character, a lone surrogate
+(an escape such as ``\\ud83d``: for example, a text cut in the middle of an
+emoji), which ``json.loads`` keeps and the store cannot hold. Every text :func:`parse_record` keeps but a
 file's id has each lone surrogate replaced by U+FFFD, the character that
 stands for one that cannot be read, with a warning in the log that names the
 record, the entry and the field (and nothing of the text); a file id that
@@ -131,6 +142,12 @@ def parse_record(row: Mapping[str, Any], types: Collection[str]) -> ListedRecord
     """
     if not isinstance(row, Mapping):
         raise UnexpectedAnswer("a row of the listing is not an object")
+    # Id, Type and Files are read here by name, not by the loop over
+    # CATALOG_FIELDS below. Id and Files are also named in the request for a
+    # page (client.NzgdApi.page: $orderby, $filter and $expand), in
+    # client.NzgdApi.record_exists, and in the fake API of the tests
+    # (tests/sync/fake_api.py: record, FakeNzgd._answer, FakeNzgd._page). A
+    # rename of one of them must change each of these places.
     record_id = row.get("Id")
     if not is_whole(record_id) or record_id < 1:
         raise UnexpectedAnswer(
@@ -197,6 +214,17 @@ def _parse_file(place: str, entry: object) -> ListedFile:
         space or a control character, which a plan's line cannot hold, or a
         lone surrogate, which the store cannot hold.
     """
+    # The fields of a file entry that the sync reads. Two are required: a
+    # run stops if FileId or FileName is missing. The other six may be
+    # missing, so a run does NOT stop when NZGD renames one of them; the
+    # field is then read as missing, for every file:
+    # - LastModifiedOn or FileSize: every held file looks changed at the
+    #   source, so the plan archives and fetches every held file, and the
+    #   safeguard max_archived_files stops the run at its plan;
+    # - IsDeleted: read as false, so a file that NZGD flags deleted looks
+    #   kept;
+    # - Id, OriginalFileName or CreatedOn: kept as null, with no warning.
+    # The recipe docs/tasks/adapt-to-an-api-change.md says the same (step 3).
     if not isinstance(entry, Mapping):
         raise UnexpectedAnswer(f"{place} is not an object")
     file_id = entry.get("FileId")
