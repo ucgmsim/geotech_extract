@@ -10,6 +10,7 @@ import itertools
 import re
 import statistics
 from collections.abc import Iterator, Sequence
+from typing import NamedTuple
 
 from geotech_extract.borehole.counts import says_refused
 from geotech_extract.borehole.increments import (
@@ -1529,12 +1530,26 @@ class PageNote:
     if that depth is not known. They are kept: the record may be wrong."""
 
 
+class PdfTest(NamedTuple):
+    """An SPT result of a PDF log, as :func:`read_log` gives it."""
+
+    depth: float
+    """The depth of the top of the test, in metres."""
+
+    blows: int
+    """Its blow count."""
+
+    refusal_as_written: str | None = None
+    """The count as the log writes it if the log says that the test was
+    refused, else None (see :attr:`SptReading.refusal_as_written`)."""
+
+
 @dataclasses.dataclass(frozen=True)
 class LogReading:
     """What a PDF file gives of the borehole log of a record."""
 
-    tests: list[tuple[float, int]]
-    """The SPT results of the log: the depth of the top of each test, in metres, and its blow count."""
+    tests: list[PdfTest]
+    """The SPT results of the log (see :class:`PdfTest`)."""
 
     layers: list[SoilLayer]
     """The soil descriptions of the log, in order of depth."""
@@ -1544,11 +1559,6 @@ class LogReading:
 
     note: str
     """Which log was taken where the file holds several, and how the depths of the tests were settled."""
-
-    refusals_as_written: list[str | None] = dataclasses.field(default_factory=list)
-    """For each test, in the order of ``tests``: the count as the log writes
-    it if the log says that the test was refused, else None (see
-    :attr:`SptReading.refusal_as_written`)."""
 
 
 # A log may show rows this far, in metres, below the depth at which the
@@ -1667,8 +1677,10 @@ def read_log(
         page.number: number for number, log in enumerate(logs, start=1) for page in log
     }
     return LogReading(
-        tests=[(depth, test.blows) for depth, test in in_order],
-        refusals_as_written=[test.refusal_as_written for _depth, test in in_order],
+        tests=[
+            PdfTest(depth, test.blows, test.refusal_as_written)
+            for depth, test in in_order
+        ],
         layers=[
             layer
             if layer.bottom is not None

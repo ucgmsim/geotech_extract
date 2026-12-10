@@ -18,7 +18,7 @@ import re
 import warnings
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
 from pdfminer.converter import PDFPageAggregator
 from pdfminer.layout import (
@@ -167,20 +167,6 @@ class _ParserOfUnendedObjects(PDFParser):
         super().do_keyword(pos, token)
 
 
-class PdfTest(NamedTuple):
-    """An SPT result of a PDF log."""
-
-    depth: float
-    """The depth of the top of the test, in metres."""
-
-    blows: int
-    """Its blow count."""
-
-    refusal_as_written: str | None = None
-    """The count as the log writes it if the log says that the test was
-    refused, else None."""
-
-
 @dataclasses.dataclass(frozen=True)
 class PdfReport:
     """What a PDF file gives of the borehole of a record, or the files of one log.
@@ -195,7 +181,7 @@ class PdfReport:
         joined by ``"; "``.
     efficiency : float or None
         The hammer efficiency, in per cent.
-    tests : tuple[PdfTest, ...]
+    tests : tuple[pdf_log.PdfTest, ...]
         The SPT results of the log, in the order the reader gives them.
     layers : tuple[pdf_log.SoilLayer, ...]
         The soil descriptions of the log, in order of depth.
@@ -208,7 +194,7 @@ class PdfReport:
     record: int
     file_name: str
     efficiency: float | None
-    tests: tuple[PdfTest, ...] = ()
+    tests: tuple[pdf_log.PdfTest, ...] = ()
     layers: tuple[pdf_log.SoilLayer, ...] = ()
     pages: tuple[pdf_log.PageNote, ...] = ()
     note: str = ""
@@ -487,19 +473,14 @@ def _report_of(
     Returns
     -------
     PdfReport
-        The report of the file. A reading that gives no refusals gives none
-        for any test.
+        The report of the file.
 
     """
-    refusals = read.refusals_as_written or [None] * len(read.tests)
     return PdfReport(
         record=borehole_id,
         file_name=report.name,
         efficiency=hammer_efficiency,
-        tests=tuple(
-            PdfTest(depth, blows, refusal)
-            for (depth, blows), refusal in zip(read.tests, refusals, strict=True)
-        ),
+        tests=tuple(read.tests),
         layers=tuple(read.layers),
         pages=tuple(read.pages),
         note=read.note,
@@ -612,7 +593,7 @@ def _without_repeated_rows(report: PdfReport) -> PdfReport:
     return dataclasses.replace(report, tests=tuple(tests), layers=tuple(layers))
 
 
-def _a_key_is_missing(test: PdfTest) -> bool:
+def _a_key_is_missing(test: pdf_log.PdfTest) -> bool:
     """Say whether a test lacks its depth or its blow count."""
     return _missing(test.depth) or _missing(test.blows)
 

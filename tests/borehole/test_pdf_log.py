@@ -450,6 +450,11 @@ def count(depth: float, blows: int) -> TextLine:
     return text_at(depth, f"N = {blows}", x=200.0, block=int(depth * 100) + 5000)
 
 
+def depths_and_blows(read: pdf_log.LogReading) -> list[tuple[float, int]]:
+    """The depth and the blow count of each test of a reading, in its order."""
+    return [(test.depth, test.blows) for test in read.tests]
+
+
 def test_pages_whose_depths_go_on_are_one_log() -> None:
     read = pdf_log.read_log(
         [
@@ -458,7 +463,13 @@ def test_pages_whose_depths_go_on_are_one_log() -> None:
         ]
     )
 
-    assert read.tests == [(1.5, 11), (3.0, 12), (4.5, 13), (6.0, 14), (7.5, 15)]
+    assert depths_and_blows(read) == [
+        (1.5, 11),
+        (3.0, 12),
+        (4.5, 13),
+        (6.0, 14),
+        (7.5, 15),
+    ]
     assert [(layer.top, sorted(layer.soil_types)) for layer in read.layers] == [
         (pytest.approx(2.0), ["SAND"]),
         (pytest.approx(7.0), ["GRAVEL"]),
@@ -480,7 +491,7 @@ def test_pages_whose_depths_start_again_are_another_log() -> None:
 
     read = pdf_log.read_log(pages, final_depth=5.0)
 
-    assert read.tests == [(1.5, 11), (3.0, 12), (4.5, 13)]
+    assert depths_and_blows(read) == [(1.5, 11), (3.0, 12), (4.5, 13)]
     assert [sorted(layer.soil_types) for layer in read.layers] == [["SAND"]]
     assert [(page.number, page.log, page.taken) for page in read.pages] == [
         (1, 1, True),
@@ -505,7 +516,7 @@ def test_a_page_that_shows_the_depths_of_the_page_before_again_goes_on_with_its_
 
     read = pdf_log.read_log(pages, final_depth=15.0)
 
-    assert read.tests == [
+    assert depths_and_blows(read) == [
         (1.5, 11),
         (3.0, 12),
         (4.5, 13),
@@ -596,7 +607,7 @@ def test_of_several_logs_the_one_that_names_the_record_is_taken() -> None:
 
     read = pdf_log.read_log(pages, name="EXA-MPL02-BH002", final_depth=5.0)
 
-    assert read.tests == [(1.5, 21)]
+    assert depths_and_blows(read) == [(1.5, 21)]
     assert "names the record" in read.note
 
 
@@ -610,7 +621,7 @@ def test_of_several_logs_that_fit_the_largest_is_taken() -> None:
 
     read = pdf_log.read_log(pages, name="BH7", final_depth=5.0)
 
-    assert read.tests == [(1.5, 11), (3.0, 12)]
+    assert depths_and_blows(read) == [(1.5, 11), (3.0, 12)]
     assert "the largest" in read.note
 
 
@@ -624,7 +635,7 @@ def test_a_page_that_gives_nothing_does_not_part_a_log() -> None:
 
     read = pdf_log.read_log(pages)
 
-    assert read.tests == [(1.5, 11), (6.0, 14)]
+    assert depths_and_blows(read) == [(1.5, 11), (6.0, 14)]
     assert [(page.number, page.log, page.taken) for page in read.pages] == [
         (1, 1, True),
         (2, None, False),
@@ -750,7 +761,7 @@ def test_a_few_labels_at_even_steps_are_a_scale() -> None:
 
     read = pdf_log.read_log([page])
 
-    assert read.tests == [(1.0, 9)]
+    assert depths_and_blows(read) == [(1.0, 9)]
 
 
 def test_the_last_page_of_a_log_may_have_a_few_uneven_labels() -> None:
@@ -764,7 +775,7 @@ def test_the_last_page_of_a_log_may_have_a_few_uneven_labels() -> None:
 
     read = pdf_log.read_log([first, last])
 
-    assert read.tests[-1][1] == 30
+    assert read.tests[-1].blows == 30
     assert [(page.number, page.log, page.taken) for page in read.pages] == [
         (1, 1, True),
         (2, 1, True),
@@ -816,9 +827,7 @@ def test_columns_that_lie_on_one_line_make_one_scale() -> None:
     assert scale.labels == 7
     assert (scale.shallowest, scale.deepest) == (0.25, 3.0)
     # The two columns differ by half a line, so a depth is known to that.
-    assert [(depth, blows) for depth, blows in read.tests] == [
-        (pytest.approx(1.0, abs=0.06), 3)
-    ]
+    assert depths_and_blows(read) == [(pytest.approx(1.0, abs=0.06), 3)]
     assert [layer.top for layer in read.layers] == [pytest.approx(0.85, abs=0.06)]
 
 
@@ -879,7 +888,7 @@ def test_a_few_even_labels_are_taken_before_more_uneven_ones() -> None:
 
     assert scale is not None
     assert (scale.shallowest, scale.deepest, scale.even) == (1.0, 3.0, True)
-    assert pdf_log.read_log([page]).tests == [(1.0, 3)]
+    assert depths_and_blows(pdf_log.read_log([page])) == [(1.0, 3)]
 
 
 def test_a_column_whose_fitted_line_misses_one_of_its_own_labels_is_still_a_scale() -> (
@@ -930,7 +939,7 @@ def test_pages_with_two_labels_each_are_read_if_they_are_drawn_alike() -> None:
         (pytest.approx(0.5), ["CLAY"]),
         (pytest.approx(2.25), ["SILT"]),
     ]
-    assert read.tests == [(2.5, 9)]
+    assert depths_and_blows(read) == [(2.5, 9)]
     assert [(page.number, page.log, page.taken) for page in read.pages] == [
         (1, 1, True),
         (2, 1, True),
@@ -973,7 +982,7 @@ def test_two_columns_of_two_labels_each_are_one_scale_of_four() -> None:
 
     read = pdf_log.read_log(pages)
 
-    assert read.tests == [(1.5, 14), (4.6, 38)]
+    assert depths_and_blows(read) == [(1.5, 14), (4.6, 38)]
 
 
 def heading(text: str = "DEPTH (m)", across: bool = False) -> TextLine:
@@ -1294,7 +1303,7 @@ def test_blows_set_up_the_page_above_a_count_begin_the_test() -> None:
 
     read = pdf_log.read_log([[*labels(*range(1, 10)), *lines]])
 
-    assert read.tests == [(1.5, 0), (3.0, 0), (5.0, 0), (8.0, 0)]
+    assert depths_and_blows(read) == [(1.5, 0), (3.0, 0), (5.0, 0), (8.0, 0)]
 
 
 def test_other_text_set_up_the_page_above_a_count_is_not_its_blows() -> None:
@@ -1360,7 +1369,7 @@ def test_a_page_that_begins_within_the_last_page_goes_on_with_its_log() -> None:
 
     read = pdf_log.read_log([first, second], final_depth=17.0)
 
-    assert read.tests == [(1.5, 11), (3.0, 12), (4.5, 13), (10.5, 14)]
+    assert depths_and_blows(read) == [(1.5, 11), (3.0, 12), (4.5, 13), (10.5, 14)]
     assert [(page.log, page.taken) for page in read.pages] == [(1, True), (1, True)]
 
 
@@ -1426,7 +1435,7 @@ def test_a_name_with_the_number_of_its_job_before_it_is_known_by_its_end() -> No
 
     read = pdf_log.read_log(pages, name="60249691-1.03 BH01")
 
-    assert read.tests == [(1.5, 11)]
+    assert depths_and_blows(read) == [(1.5, 11)]
 
 
 def test_of_several_logs_with_the_name_the_largest_is_taken_if_others_lack_it() -> None:
@@ -1442,7 +1451,7 @@ def test_of_several_logs_with_the_name_the_largest_is_taken_if_others_lack_it() 
 
     read = pdf_log.read_log(pages, name="10467-BH-01")
 
-    assert read.tests == [(1.5, 11), (3.0, 12), (4.5, 13)]
+    assert depths_and_blows(read) == [(1.5, 11), (3.0, 12), (4.5, 13)]
     assert [page.taken for page in read.pages] == [True, False, False]
 
 
@@ -1491,7 +1500,7 @@ def test_a_test_at_the_end_of_the_borehole_is_kept() -> None:
 
     read = pdf_log.read_log([page])
 
-    assert [blows for _depth, blows in read.tests] == [11, 12, 13]
+    assert [test.blows for test in read.tests] == [11, 12, 13]
 
 
 def test_a_plot_of_counts_does_not_stand_against_the_log() -> None:
@@ -1505,7 +1514,7 @@ def test_a_plot_of_counts_does_not_stand_against_the_log() -> None:
 
     read = pdf_log.read_log(pages, name="10459-BH-01")
 
-    assert read.tests == [(1.5, 11), (3.0, 12), (4.5, 13)]
+    assert depths_and_blows(read) == [(1.5, 11), (3.0, 12), (4.5, 13)]
     assert [page.taken for page in read.pages] == [True, False]
     assert "without a soil description" in read.note
 
@@ -1538,4 +1547,4 @@ def test_the_last_page_of_a_log_may_have_two_labels_close_together() -> None:
 
     read = pdf_log.read_log([first, last])
 
-    assert read.tests == [(1.5, 11), (3.0, 12), (4.5, 13), (10.5, 60)]
+    assert depths_and_blows(read) == [(1.5, 11), (3.0, 12), (4.5, 13), (10.5, 60)]

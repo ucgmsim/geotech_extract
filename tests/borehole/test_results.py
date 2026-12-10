@@ -62,7 +62,7 @@ def _pdf_report(record: int = 9) -> results.Report:
             record=record,
             file_name=f"Borehole_{record}_Rep01.pdf; Borehole_{record}_Rep02.pdf",
             efficiency=None,
-            tests=(miner.PdfTest(1.5, 12), miner.PdfTest(3.0, 50)),
+            tests=(pdf_log.PdfTest(1.5, 12), pdf_log.PdfTest(3.0, 50)),
             layers=(
                 pdf_log.SoilLayer(0.0, frozenset({"CLAY"})),
                 pdf_log.SoilLayer(1.0, frozenset()),

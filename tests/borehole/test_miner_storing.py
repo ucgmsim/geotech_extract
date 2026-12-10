@@ -22,17 +22,20 @@ RECORD = 9
 
 def _mined(
     name: str,
-    tests: Sequence[tuple[float, int]] = (),
+    tests: Sequence[tuple[float, int] | tuple[float, int, str | None]] = (),
     layers: Sequence[pdf_log.SoilLayer] = (),
     efficiency: float | None = None,
-    refusals: Sequence[str | None] = (),
     record: int = RECORD,
     pages: Sequence[pdf_log.PageNote] = (),
     note: str = "",
 ) -> Any:
-    """The report of one file of a record, as the miner makes it from what it read."""
+    """The report of one file of a record, as the miner makes it from what it read.
+
+    A test is its depth and its blow count, then its refusal as the log
+    writes it where it has one.
+    """
     reading = pdf_log.LogReading(
-        list(tests), list(layers), list(pages), note, list(refusals)
+        [pdf_log.PdfTest(*test) for test in tests], list(layers), list(pages), note
     )
     return miner._report_of(
         Path("/mirror") / str(record) / name, record, efficiency, reading
@@ -113,8 +116,7 @@ def test_the_result_of_a_report_is_written_as_it_was(store: Store) -> None:
     stored = store(
         _mined(
             "Borehole_9_Rep01\u00e9.pdf",
-            tests=[(1.5, 12), (3.0, 50), (4.5, 7)],
-            refusals=[None, " 50 for 75mm ", ""],
+            tests=[(1.5, 12), (3.0, 50, " 50 for 75mm "), (4.5, 7, "")],
             layers=[
                 _layer(0.0, "SAND", "CLAY", bottom=1.2),
                 _layer(-0.0, "SAND", "CLAY", bottom=1.2),
@@ -176,7 +178,7 @@ def test_the_result_of_a_report_is_written_as_it_was(store: Store) -> None:
 
 
 def test_a_report_read_without_refusals_has_none(store: Store) -> None:
-    # A reading of a file that could not be read gives no refusals at all.
+    # A test that the log does not say was refused has no refusal.
     stored = store(_mined("log.pdf", tests=[(1.0, 5), (2.0, 6)]))
 
     assert stored.tests() == [(1.0, "5", None), (2.0, "6", None)]
@@ -200,8 +202,14 @@ def test_a_test_printed_twice_takes_the_first_refusal_of_its_printings(
     stored = store(
         _mined(
             "log.pdf",
-            tests=[(1.0, 12), (2.0, 25), (1.0, 12), (2.0, 25), (2.0, 25), (3.0, 30)],
-            refusals=[None, "", None, "25 for 10mm", None, None],
+            tests=[
+                (1.0, 12),
+                (2.0, 25, ""),
+                (1.0, 12),
+                (2.0, 25, "25 for 10mm"),
+                (2.0, 25),
+                (3.0, 30),
+            ],
         )
     )
 
@@ -218,8 +226,7 @@ def test_a_later_printing_that_writes_a_refusal_refuses_the_test(store: Store) -
     stored = store(
         _mined(
             "log.pdf",
-            tests=[(1.0, 12), (1.0, 12), (1.0, 12)],
-            refusals=[None, "12 for 50mm", "12 for 40mm"],
+            tests=[(1.0, 12), (1.0, 12, "12 for 50mm"), (1.0, 12, "12 for 40mm")],
         )
     )
 
@@ -287,8 +294,7 @@ def test_the_parts_of_a_log_are_joined_in_the_order_of_their_depths(
         ),
         _mined(
             "Rep01.pdf",
-            tests=[(3.0, 30), (4.0, 31)],
-            refusals=["30 for 100mm", None],
+            tests=[(3.0, 30, "30 for 100mm"), (4.0, 31)],
             layers=[_layer(2.95, "CLAY"), _layer(3.5, "GRAVEL")],
             efficiency=90.0,
         ),
@@ -472,8 +478,7 @@ def test_a_test_at_a_depth_of_minus_zero_is_one_with_the_test_at_zero(
     stored = store(
         _mined(
             "log.pdf",
-            tests=[(0.0, 5), (-0.0, 5), (-0.0, 6)],
-            refusals=[None, "5 for 10mm", None],
+            tests=[(0.0, 5), (-0.0, 5, "5 for 10mm"), (-0.0, 6)],
         )
     )
 
@@ -492,8 +497,7 @@ def test_tests_printed_twice_without_a_depth_are_one_test_without_a_refusal(
     stored = store(
         _mined(
             "log.pdf",
-            tests=[(nan, 7), (nan, 7), (nan, 8), (1.0, 7)],
-            refusals=["7 for 20mm", None, None, None],
+            tests=[(nan, 7, "7 for 20mm"), (nan, 7), (nan, 8), (1.0, 7)],
         )
     )
 
@@ -553,10 +557,10 @@ def test_a_report_without_its_repeated_rows() -> None:
         file_name="log.pdf",
         efficiency=None,
         tests=(
-            miner.PdfTest(1.0, 12),
-            miner.PdfTest(2.0, 25, ""),
-            miner.PdfTest(1.0, 12, "12 for 50mm"),
-            miner.PdfTest(2.0, 25, "25 for 10mm"),
+            pdf_log.PdfTest(1.0, 12),
+            pdf_log.PdfTest(2.0, 25, ""),
+            pdf_log.PdfTest(1.0, 12, "12 for 50mm"),
+            pdf_log.PdfTest(2.0, 25, "25 for 10mm"),
         ),
         layers=(_layer(1.0, "SAND", "CLAY"), _layer(1.0, "CLAY", "SAND")),
     )
@@ -564,8 +568,8 @@ def test_a_report_without_its_repeated_rows() -> None:
     once = miner._without_repeated_rows(report)
 
     assert once.tests == (
-        miner.PdfTest(1.0, 12, "12 for 50mm"),
-        miner.PdfTest(2.0, 25, ""),
+        pdf_log.PdfTest(1.0, 12, "12 for 50mm"),
+        pdf_log.PdfTest(2.0, 25, ""),
     )
     assert once.layers == (_layer(1.0, "SAND", "CLAY"),)
     assert (once.record, once.file_name) == (RECORD, "log.pdf")
@@ -576,7 +580,7 @@ def test_the_result_of_a_pdf_report_holds_its_counts_and_refusals() -> None:
         record=RECORD,
         file_name="a.pdf; b.pdf",
         efficiency=80.0,
-        tests=(miner.PdfTest(1.5, 12), miner.PdfTest(3.0, 50, " 50 for 75mm ")),
+        tests=(pdf_log.PdfTest(1.5, 12), pdf_log.PdfTest(3.0, 50, " 50 for 75mm ")),
         layers=(_layer(0.0, "SAND", "NOT A SOIL TYPE", bottom=1.0),),
     )
 
