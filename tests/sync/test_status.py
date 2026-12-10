@@ -948,6 +948,14 @@ def test_a_stop_in_the_fetch_or_the_apply_is_classified_by_its_class(
         assert found["next_action"] == "finish_it"
         person = "A person must look first" in lines[1]
         assert person is not by_itself
+        # Next says what the next run does, and, where a person must look,
+        # that it stopped there before.
+        assert found["next"].startswith(
+            f"the next gex sync run takes run {found['run']['name']} up at its"
+            " phase apply and tries to finish it"
+        )
+        again = "it stopped there before, and stops the same way" in found["next"]
+        assert again is not by_itself
 
 
 def test_a_run_ended_in_doubt_is_ended_stopped_and_waits_for_a_person(
