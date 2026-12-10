@@ -164,7 +164,9 @@ def read_key(layout: SourceLayout, transport: Transport | None) -> str:
     are refused here, before the key is read and before any run is begun or
     taken up: nothing is asked of NZGD. The practice command of the tests
     hands its made-up NZGD as the transport, and so it can run on its own
-    folder.
+    folder. A call refused here begins, takes up or ends no run, but what
+    its caller did first stays: the source's missing folders made, and a
+    store of an older schema brought to this version's.
 
     Parameters
     ----------
