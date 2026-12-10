@@ -179,7 +179,7 @@ class _Call:
 
     Parameters
     ----------
-    row : FailureRow
+    failures : FailureRow
         The failures in a row of the :class:`Blobs`.
     method : str
         The request's method.
@@ -192,13 +192,18 @@ class _Call:
     """
 
     def __init__(
-        self, row: FailureRow, method: str, link: SignedLink, about: str, renew: Renew
+        self,
+        failures: FailureRow,
+        method: str,
+        link: SignedLink,
+        about: str,
+        renew: Renew,
     ) -> None:
         """Begin a call.
 
         Parameters
         ----------
-        row : FailureRow
+        failures : FailureRow
             The failures in a row of the :class:`Blobs`.
         method : str
             The request's method.
@@ -214,7 +219,7 @@ class _Call:
         BlobError
             If the link cannot be asked for (see :meth:`_check`).
         """
-        self._row = row
+        self._failures = failures
         self.method = method
         self.link = link
         self._about = about
@@ -282,16 +287,16 @@ class _Call:
             At the fifth failure in a row of this call.
         """
         self._tries += 1
-        self._row.failed(
+        self._failures.failed(
             lambda failures: self.say(f"{kind} ({failures} failures in a row)")
         )
         if self._tries >= _MOST_TRIES:
             raise BlobError(self.say("no good answer in five tries"))
-        self._row.wait(self.say(kind))
+        self._failures.wait(self.say(kind))
 
     def ended(self) -> None:
         """End the row of failures, the call's and the :class:`Blobs`': an answer was had whole."""
-        self._row.end()
+        self._failures.end()
         self._tries = 0
 
     def changed(self) -> None:
@@ -426,7 +431,7 @@ class Blobs:
         """
         self._transport = transport
         self._timeout = timeout
-        self._row = FailureRow(sleep, _log)
+        self._failures = FailureRow(sleep, _log)
 
     def head(self, link: SignedLink, about: str, renew: Renew) -> BlobHead:
         """Ask what a blob is, without its bytes (``HEAD``).
@@ -452,7 +457,7 @@ class Blobs:
         FailuresInARow
             At the tenth failure in a row of this :class:`Blobs`.
         """
-        call = _Call(self._row, "HEAD", link, about, renew)
+        call = _Call(self._failures, "HEAD", link, about, renew)
         while True:
             status = 0
             headers: Mapping[str, str] = {}
@@ -517,7 +522,7 @@ class Blobs:
         OSError
             If ``part`` cannot be written.
         """
-        call = _Call(self._row, "GET", link, about, renew)
+        call = _Call(self._failures, "GET", link, about, renew)
         body = Part(part)
         try:
             return self._download(call, body)

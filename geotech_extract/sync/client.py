@@ -307,7 +307,7 @@ class NzgdApi:
         self._limiter = limiter
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout
-        self._row = FailureRow(sleep, _log)
+        self._failures = FailureRow(sleep, _log)
         self._rate_limits = 0
         self._refusal: str | None = None
 
@@ -626,7 +626,7 @@ class NzgdApi:
                 continue
             _log.debug("%s: %d", request, status)
             if status in (200, 404):
-                self._row.end()
+                self._failures.end()
                 if status == 404:
                     raise NotFound(f"{request}: 404")
                 return request, body
@@ -711,10 +711,10 @@ class NzgdApi:
         FailuresInARow
             At the tenth failure in a row.
         """
-        self._row.failed(
+        self._failures.failed(
             lambda failures: f"{request}: {kind}; {failures} failures in a row"
         )
-        self._row.wait(detail)
+        self._failures.wait(detail)
 
 
 def _body(answer: Response, request: str) -> bytes:
