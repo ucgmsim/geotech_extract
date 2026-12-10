@@ -1268,7 +1268,8 @@ def test_a_folder_in_the_place_of_a_csv_file_of_a_stage_keeps_its_traceback(
 
 _AGAIN_FROM_THE_CATALOG = (
     "Move it out of the folder results, then run `gex index` again, which "
-    "writes it anew."
+    "writes it anew. Then run the step that refused again. You need "
+    "`gex extract` only if a step then asks for it."
 )
 
 
@@ -1297,6 +1298,43 @@ def test_a_damaged_record_index_is_refused_in_one_line(
     assert _refusal(refused) == (
         f"Error: results/record_index.csv.gz {_DAMAGED[how]} {_AGAIN_FROM_THE_CATALOG}"
     )
+
+
+@pytest.mark.parametrize("catalog_changed", [False, True])
+def test_a_record_index_written_again_asks_for_gex_extract_only_if_it_changed(
+    workspace: Workspace, catalog_changed: bool
+) -> None:
+    """What the line of a damaged record index says after `gex index`: run the
+    step that refused again, and `gex extract` only if a step asks for it.
+    Written again from the same catalog, the index is the same file and the
+    steps go on; from a changed catalog, the steps that read it refuse and
+    name `gex extract`."""
+    layout = Layout(workspace)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root)
+    _gex("build-db", workspace.root, "--first-build")
+    _gex("curate", workspace.root)
+    before = layout.record_index.read_bytes()
+    _damage(layout.record_index, "cut short")
+    _refusal(runner.invoke(app, ["summary", str(workspace.root)]))
+    if catalog_changed:
+        catalog = workspace.root.parent / "inputs" / "catalog.csv.gz"
+        rows = pd.read_csv(catalog)
+        added = rows.iloc[:1].assign(Id=rows["Id"].max() + 100)
+        pd.concat([rows, added]).to_csv(catalog, index=False)
+    # As the line says: move it out of the folder results, then gex index.
+    layout.record_index.unlink()
+    _gex("index", workspace.root)
+
+    if not catalog_changed:
+        assert layout.record_index.read_bytes() == before
+        _gex("build-db", workspace.root)
+        _gex("curate", workspace.root)
+        _gex("summary", workspace.root)
+    else:
+        for step in ("build-db", "summary"):
+            refused = _refusal(runner.invoke(app, [step, str(workspace.root)]))
+            assert "gex extract" in refused, refused
 
 
 @pytest.mark.parametrize("how", ["empty", "not gzip", "cut short", "garbled"])

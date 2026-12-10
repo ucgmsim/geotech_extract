@@ -33,13 +33,17 @@ from the whole index, where other names are words."""
 
 MADE_AGAIN = (
     "Move it out of the folder results, then run `gex index` again, which "
-    "writes it anew."
+    "writes it anew. Then run the step that refused again. You need "
+    "`gex extract` only if a step then asks for it."
 )
 """What to do with a damaged record index, as the steps after ``gex index``
 say it. ``gex index`` reads the index it replaces, so it refuses a damaged
 one too, in words of its own: once that is moved away, it writes the index
 anew from the catalog and the location assignments, and the same inputs
-give the same bytes."""
+give the same bytes. So the results of ``gex extract`` still hold, and the
+steps after it go on. Where the catalog changed in the meantime,
+``gex build-db`` and ``gex summary`` refuse the new index, and their words
+name ``gex extract`` (``tests/test_end_to_end.py``)."""
 
 
 def read_index(

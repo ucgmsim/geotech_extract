@@ -929,10 +929,14 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     reads them.
   - the record index, in `gex extract` (also with `--record`) and
     `gex summary`: `Move it out of the folder results, then run`,
-    `gex index`, `again, which writes it anew.` In `gex index`, which reads
-    the index it replaces: `Move it out of the folder results:`,
-    `gex index`, `then writes it anew.` The same inputs give the same
-    index, byte for byte, so the statements of the stages still hold.
+    `gex index`, `again, which writes it anew. Then run the step that
+    refused again. You need`, `gex extract`, `only if a step then asks for
+    it.` In `gex index`, which reads the index it replaces: `Move it out of
+    the folder results:`, `gex index`, `then writes it anew.` The same
+    inputs give the same index, byte for byte, so the statements of the
+    stages still hold, and the steps after it go on without `gex extract`.
+    Where the catalog changed in the meantime, `gex build-db` and
+    `gex summary` refuse the new index, and their words name `gex extract`.
     `gex build-db` refused such an index before: it is not the index that
     its statement names.
   - the catalog, in `gex index`: `Tell the person who looks after the
