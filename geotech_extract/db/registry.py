@@ -14,6 +14,21 @@ reading of a borehole, a velocity profile, a dilatometer test) is known by
 its record and a key within it, and by a fingerprint of its content, through
 which it keeps its id when the source renames its file.
 
+The key of each kind is made by the loader of the kind, which gives the
+registry a :class:`Reading` for each:
+
+- a record: its source, its number there and the time the source says it
+  was created (``db/records.py::load``);
+- a trace of a sounding: its file and its sheet, with a fingerprint of its
+  readings (``db/soundings.py::load``, ``db/soundings.py::fingerprint``);
+- a reading of a borehole: the kind of its file, AGS or PDF, with no
+  fingerprint (``db/boreholes.py::load``);
+- a velocity profile: its file, sheet, column and header row, or, from an
+  AGS file, its file, group, location and test, with a fingerprint of its
+  rows (``db/velocities.py::load``);
+- a dilatometer test: its file, sheet, name and push, with a fingerprint of
+  its rows (``db/dilatometers.py::load``).
+
 Nothing is written until :meth:`Registry.commit`, so a build that fails
 leaves the registry as it was. A build commits the registry before its
 database takes its place, so the registry is never behind a database; and
@@ -21,6 +36,31 @@ a build beside a database first asks how the registry stands to what that
 database holds (:meth:`Registry.standing`). A registry that a later build
 numbered with is ahead of the database, which is what a registry shared by
 several workspaces is; one that lacks what the database holds is behind it.
+
+Where it sits in a run: ``gex build-db`` numbers with it, in
+:func:`geotech_extract.db.assemble.build`. That function reads the registry
+and checks it against the database that is there (``assemble._registry``);
+each of the five loaders above gives its readings to
+:meth:`Registry.number`; then the build refuses a mass retirement
+(:meth:`Registry.newly_retired`), lists the retired ids
+(:meth:`Registry.retired`), copies the registry into the database
+(:meth:`Registry.copy_into`) and writes it (:meth:`Registry.commit`).
+``gex restore-registry`` calls :meth:`Registry.restore`.
+
+When you would change it: seldom. Read ``docs/methods/the-ids.md`` first:
+it says why the ids and the safeguards of the registry are as they are.
+
+Be careful: an id is given for good, and researchers cite the ids. A
+change, in a loader above, to the key of a record or of a borehole reading
+makes them new, as they have no fingerprint: they get new ids, and their
+old ids are retired. For the other kinds a change to the key alone is taken
+as a rename, and the fingerprint keeps the ids; a change to the key and the
+fingerprint together makes the readings new. A change to the fingerprint
+alone changes no id. A build that makes many readings new is refused as a
+mass retirement: never let such a build through.
+``tests/db/test_registry.py`` tests the numbering, the retired ids, the
+last build and every case of :meth:`Registry.standing`;
+``tests/db/test_assemble.py`` tests the refusals of a build.
 """
 
 import json
@@ -376,6 +416,8 @@ class Registry:
             If a reading is of no known kind, two readings have one kind,
             record and key, or a kind has no id left in its range.
         """
+        # First pass: refuse a reading of no known kind, and two readings of
+        # one kind, record and key, before the registry is changed at all.
         seen: set[Identity] = set()
         for reading in readings:
             if reading.kind not in shape.ID_RANGES:
@@ -391,6 +433,10 @@ class Registry:
                 )
             seen.add(reading.identity)
 
+        # Second pass: a reading the registry knows by its kind, record and
+        # key keeps its id, and its entry takes this build as the last that
+        # held it, and the reading's fingerprint now. The others are left as
+        # None for the third pass.
         ids: list[int | None] = []
         for reading in readings:
             known = self._entries.get(reading.identity)
@@ -399,6 +445,10 @@ class Registry:
                 known.fingerprint = reading.fingerprint
             ids.append(None if known is None else known.id)
 
+        # Third pass, over the readings that wait, in their order: one with
+        # the content of an entry of its record whose key is not in this
+        # build takes that entry's id under its new key (a rename); any other
+        # takes the next id of its kind.
         for at, reading in enumerate(readings):
             if ids[at] is not None:
                 continue
@@ -422,6 +472,8 @@ class Registry:
             )
             self._keep(entry)
             ids[at] = entry.id
+        # Every reading has its id now: the filter drops nothing, and is
+        # there only so that the type checker sees a list of whole numbers.
         return [number for number in ids if number is not None]
 
     def _renamed(self, reading: Reading, present: set[Identity]) -> _Entry | None:
@@ -593,6 +645,9 @@ class Registry:
         for build in candidates:
             if not reached.get(build, set()) & (candidates - {build}):
                 latest.append(build)
+        # Where the order does not go round, some build is the latest, so
+        # "or candidates" is never taken: no test can reach it, and it is
+        # kept as it was.
         return max(latest or candidates)
 
     def standing(self, database: Path) -> Standing:
