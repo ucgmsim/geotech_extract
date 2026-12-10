@@ -685,6 +685,25 @@ def test_an_ags_file_is_read_once_for_its_tables_and_its_efficiency(
     assert _depths(result.report) == [1.5, 3.0]
 
 
+def test_the_hammer_efficiency_of_the_tests_is_taken_before_that_of_the_text(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # The tests of BH01 give 72 per cent under ISPT_ERAT; the text gives 85.
+    ags_file = synthetic.write_two_borehole_ags(tmp_path / "Borehole_7.ags")
+    ags_file.write_bytes(
+        ags_file.read_bytes().replace(
+            b"Very dense sandy GRAVEL", b"GRAVEL. SPT hammer energy ratio 85%."
+        )
+    )
+
+    result = ags_miner.process_borehole(
+        RECORD, ags_file, _naming("BH01"), default_parameters
+    )
+
+    assert result.report.hammer_efficiency_percent == 72.0
+
+
 def test_the_hammer_efficiency_is_read_where_no_encoding_of_the_file_is_detected(
     tmp_path: Path,
     default_parameters: BoreholeParameters,
@@ -1512,6 +1531,33 @@ def test_tests_without_a_total_or_a_result_are_not_stored_whatever_columns_the_f
     assert _soil_types(result.report) == [("SAND",)]
 
 
+def test_the_soil_types_that_geol_name_names_are_added_to_those_of_geol_desc(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    lines = (
+        '"GROUP","ISPT"',
+        '"HEADING","LOCA_ID","ISPT_TOP","ISPT_MAIN","ISPT_NVAL"',
+        '"UNIT","","m","",""',
+        '"TYPE","ID","2DP","X","X"',
+        '"DATA","BH01","1.50","12","12"',
+        '"GROUP","GEOL"',
+        '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC","GEOL_NAME"',
+        '"UNIT","","m","m","",""',
+        '"TYPE","ID","2DP","2DP","X","X"',
+        '"DATA","BH01","0.00","2.00","Stiff CLAY","SAND"',
+        '"DATA","BH01","2.00","4.00","Loose SAND",""',
+        "",
+    )
+    ags_file = tmp_path / "Borehole_7.ags"
+    ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
+
+    result = ags_miner.process_borehole(
+        RECORD, ags_file, _naming("BH01"), default_parameters
+    )
+
+    assert _soil_types(result.report) == [("CLAY", "SAND"), ("SAND",)]
+
+
 def test_a_layer_that_the_file_lists_twice_is_one_layer(
     tmp_path: Path,
     default_parameters: BoreholeParameters,
@@ -1925,6 +1971,84 @@ def test_an_energy_ratio_of_a_test_outside_the_bounds_is_not_kept(
     )
 
     assert tests["energy_ratio_percent"] == [None, 81.0, None]
+
+
+# The lengths of the increments where the blows should stand, 75 mm each,
+# and the blows where the lengths should: a test that the increments tell.
+def _exchanged(depth: str) -> tuple[str, ...]:
+    return (depth, "5", "22", "22", "", *_SIX_OF_75, "2", "3", "4", "5", "6", "7")
+
+
+# The blows and the lengths each in its place.
+def _in_their_places(depth: str) -> tuple[str, ...]:
+    return (depth, "5", "22", "22", "", "2", "3", "4", "5", "6", "7", *_SIX_OF_75)
+
+
+# Lengths of 0, 25 and then four of 75 where the blows should stand: the
+# increments do not tell it, but its totals are the sums of the cells where
+# the lengths should stand (3 = 1 + 2, 18 = 3 + 4 + 5 + 6).
+_TOLD_BY_THE_TOTALS = (
+    "4.50",
+    "3",
+    "18",
+    "18",
+    "",
+    *("0", "25", "75", "75", "75", "75"),
+    *("1", "2", "3", "4", "5", "6"),
+)
+
+
+@pytest.mark.parametrize(
+    ("others", "blows"),
+    [
+        # Half of the other tests are written exchanged: not most.
+        ((_exchanged("1.50"), _in_their_places("3.00")), "0,25,75,75,75,75"),
+        # Most of them are.
+        (
+            (_exchanged("1.50"), _exchanged("3.00"), _in_their_places("6.00")),
+            "1,2,3,4,5,6",
+        ),
+    ],
+    ids=["half of the others", "most of the others"],
+)
+def test_a_test_told_by_its_totals_is_exchanged_only_where_most_others_are(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    others: tuple[tuple[str, ...], ...],
+    blows: str,
+) -> None:
+    tests = _tests_of(tmp_path, default_parameters, [*others, _TOLD_BY_THE_TOTALS])
+
+    told = tests["depth_m"].index(4.5)
+    assert tests["increment_blows"][told] == blows
+
+
+def test_the_rule_of_the_borehole_is_the_reason_before_half_the_main_drive(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+) -> None:
+    # Every ISPT_SEAT is 150: the totals of the borehole are lengths. The
+    # test at 3 m gives its blows by 150 mm in every other column, and its
+    # ISPT_MAIN is also the blows of the first half of its main drive.
+    _, report = _mine_spts(
+        tmp_path,
+        default_parameters,
+        [
+            ("1.50", "150", "300", "", "", "2", "3", "4", "5", "6", "7", *_SIX_OF_75),
+            (
+                "3.00",
+                "150",
+                "8",
+                "",
+                "",
+                *("5", "", "8", "", "10", ""),
+                *("150", "", "150", "", "150", ""),
+            ),
+        ],
+    )
+
+    rows = pd.read_csv(report, keep_default_na=False, dtype=str)
+    assert rows["reason"].tolist() == [increments.MAIN_IS_A_LENGTH] * 2
 
 
 def test_blows_given_in_the_columns_of_the_penetrations_are_read(
