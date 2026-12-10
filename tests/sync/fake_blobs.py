@@ -27,7 +27,9 @@ a test sees whether they are passed on. A request it does not understand
 (another method, host or path, a header but ``Range`` and ``If-Match`` on a
 ``GET``, any header on a ``HEAD``) raises ``AssertionError``: that is a
 mistake of the client, not an answer. So does a request that carries the
-API's key header: the key is never sent to the file store.
+API's key header: the key is never sent to the file store. When the
+client of the file store (``geotech_extract/sync/blobs.py``) learns a new
+header, teach the fake the same, in :meth:`FakeBlobs.open`.
 
 :class:`FakeSite` is the one transport a command is given: the made-up API
 and the made-up file store, by host.
@@ -63,7 +65,8 @@ LIFE = 300.0
 """How long a link is good for, in seconds of the made-up clock."""
 
 UNASKABLE_NETLOCS = [
-    # Each a kind the review's probe found that the standard library refuses.
+    # Netlocs of kinds that the standard library refuses to send, found when
+    # the sync was reviewed.
     "madeup.t%20es7t",
     "Jma%de$up.Mtest",
     "m;adeup&%c00.test",
@@ -82,7 +85,7 @@ UNASKABLE_NETLOCS = [
     "madeu%d40p).test",
     "ma%de/up.te&st",
     "ma%deu!p.test%40",
-    # And the review's named forms.
+    # And other forms that are not a plain host with a port from 1 to 65535.
     f"u:p@{HOST}",
     f"u@{HOST}",
     f"sig={SIGNATURE}@{HOST}",

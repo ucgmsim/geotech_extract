@@ -25,7 +25,10 @@ It records every request, and can be told to answer the n-th request (from
 1, counting every request it was given) with a status, headers and body of
 the test's choosing, or to raise. A request it does not understand (another
 method, host or path, or a parameter it does not know) raises
-``AssertionError``: that is a mistake of the client, not an answer.
+``AssertionError``: that is a mistake of the client, not an answer. So when
+the client learns a new parameter or path (``geotech_extract/sync/client.py``),
+teach the fake the same, in ``FakeNzgd._answer`` and ``FakeNzgd._page``: until
+then, every test that asks for it fails with a bare ``AssertionError``.
 
 :class:`FakeTime` is a clock and a sleep that never sleeps.
 """
@@ -320,6 +323,8 @@ class FakeNzgd:
         return contextlib.nullcontext(answer)
 
     def _answer(self, method: str, url: str) -> FakeResponse:
+        # A path or a parameter that the fake does not know fails an assert
+        # below. When the client learns a new one, teach the fake here too.
         assert method == "GET", f"the made-up API is only read: {method}"
         parts = urlsplit(url)
         assert (parts.scheme, parts.netloc) == (_BASE.scheme, _BASE.netloc), url
@@ -369,6 +374,9 @@ class FakeNzgd:
         )
 
     def _page(self, query: Mapping[str, str], url: str) -> FakeResponse:
+        # The client must send exactly these four parameters for a page. When
+        # it learns another (NzgdApi.page), add it here too, or every test
+        # that asks for a page fails with a bare AssertionError.
         assert set(query) == {"$top", "$orderby", "$filter", "$expand"}, url
         top = int(query["$top"])
         assert 1 <= top <= _PAGE_MOST, url
