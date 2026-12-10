@@ -11,8 +11,8 @@
   `links not had`, with words that begin with a request that ends in
   `/Files`, then `200, but`. Or a run stopped at its plan, because it
   would archive and fetch again nearly every file that the mirror holds:
-  NZGD may have renamed a field of a file that the sync reads without a
-  stop (step 3).
+  NZGD may have renamed one of the six fields of a file whose loss does
+  not stop a run (step 3).
 - **Before you start:** a clone of the repository with its environment
   (`uv sync --all-extras --dev`), and the folder of the
   [run](../glossary.md#run). You can do steps 1, 2 and 4 to 6 without the
@@ -125,9 +125,12 @@ one place. Find the start of your words in this list:
   of a run and in `gex sync verify my-workspace`.
 - `GET <host>: ...` or `HEAD <host>: ...`, with a host and no path, and
   then a status or what failed, such as `200 without etag`: the answer of
-  NZGD's [file store](../glossary.md#file-store-and-blob) about one file,
-  under `Not fetched`. The file is not fetched, and the run goes on. The
-  same words for many files are a change of the file store. Read by
+  NZGD's [file store](../glossary.md#file-store-and-blob) about one file.
+  A `GET` is a download: its words are under `Not fetched`, and the next
+  run fetches the file again. A `HEAD` checks a held file, in a run or in
+  `gex sync verify`: its words are in the event `blob not had`, and the
+  file stays as it is, unchecked. The run goes on. The same words for
+  many files are a change of the file store. Read by
   `geotech_extract/sync/blobs.py::_Call.length_and_etag` (the length and
   the ETag of an answer), `geotech_extract/sync/blobs.py::_Call.take_another_status`
   (a status that is not the blob) and
@@ -268,8 +271,9 @@ thing.
 The last line names each field of a file that the sync reads and that a
 file of the page lacks. If `FileId` or `FileName` is among them, a run
 stops (step 2). The other six do not stop a run: the sync reads a missing
-field as empty, for every file, and says nothing. If one of them is in
-that line, NZGD has renamed it or taken it away. On the made-up API, with
+one as null (`IsDeleted` as false) in every file, and gives no warning.
+If one of them is in that line, NZGD has renamed it or taken it away. On
+the made-up API, with
 `LastModifiedOn` renamed, the line is:
 
 ```text
@@ -278,10 +282,13 @@ Fields that the sync reads and a file lacks: ['LastModifiedOn']
 
 What each of the six does when it is missing:
 
-- `LastModifiedOn` or `FileSize`: every file that the mirror holds looks
-  changed at the source. The plan archives and fetches every one of them,
-  and the safeguard `max_archived_files` stops the run at its plan. Do not
-  carry that plan out.
+- `LastModifiedOn` or `FileSize`: each file that the mirror holds looks
+  changed at the source, unless the store already has null for that
+  field of the file. The plan archives and fetches each file that looks
+  changed. If they are more than `max_archived_files` (100 by default),
+  as with the real mirror, that safeguard stops the run at its plan. Do
+  not carry that plan out. If they are not more, that safeguard lets the
+  run go on, and the plan is carried out.
 - `IsDeleted`: a file that NZGD flags as deleted looks kept. The sync
   keeps it in the mirror, or fetches it.
 - `Id`, `OriginalFileName` or `CreatedOn`: the store keeps null, an empty
@@ -378,15 +385,18 @@ name, not NZGD's. Do not make the sync ignore a missing field without a
 word: then it would store no value, and it would not stop at the next
 change either.
 
-The table reaches only that loop. `Id`, `Type` and `Files` are read by
-name above it, in `parse_record`: for a rename of one of them, change the
-line that reads it too. `Id` and `Files` are also named in the request
-for a page (`geotech_extract/sync/client.py::NzgdApi.page`: its
-parameters `$orderby`, `$filter` and `$expand`), in
+Only that loop reads the table. `Id`, `Type` and `Files` are read by
+name in `parse_record` too: `Id` and `Type` above the loop, and `Files`
+below it. For a rename of one of them, change the line that reads it
+too. `Id` and `Files` are also named in the request for a page
+(`geotech_extract/sync/client.py::NzgdApi.page`: its parameters
+`$orderby`, `$filter` and `$expand`), in
 `geotech_extract/sync/client.py::NzgdApi.record_exists`, and in the fake
-API of the tests (`tests/sync/fake_api.py::FakeNzgd._page`). A rename of
-`Id` or `Files` must change each of these places; see "A new parameter
-that the API needs" in [Where this page ends](#where-this-page-ends).
+API of the tests (`tests/sync/fake_api.py::record`,
+`tests/sync/fake_api.py::FakeNzgd._answer` and
+`tests/sync/fake_api.py::FakeNzgd._page`). If NZGD renames `Id` or
+`Files`, change each of these places; see "A new parameter that the API
+needs" in [Where this page ends](#where-this-page-ends).
 
 If a field is gone and no other field gives the same thing, there is no
 right value to read. Stop there, and decide with the people who use the
@@ -597,8 +607,9 @@ the links answer too: its reader is
 - **A field written in another form,** such as a date as `02/01/2020`.
   Nothing stops for a date of a record: `investigation_date` is left
   empty (`geotech_extract/db/records.py::day`). For the time of a file,
-  every file looks changed: the plan archives and fetches every file, a
-  safeguard trips, and the run stops at its plan; do not carry it out.
+  each held file looks changed: the plan archives and fetches each one.
+  If they are more than `max_archived_files`, a safeguard stops the run
+  at its plan; do not carry it out.
   Look at the readers of step 2 and at `db/records.py`.
 - **A new parameter that the API needs.** You see
   `UnexpectedAnswer: GET ...: 400, an answer this client does not expect`.
@@ -608,15 +619,18 @@ the links answer too: its reader is
   parameters of a page, and `tests/sync/fake_api.py::FakeNzgd._answer`
   the paths. Until then, every test that asks for a page fails with a bare
   `AssertionError`.
-- **A moved API.** You see a 301, 302, 307 or 308 in place of the 400
-  above: the sync never follows a redirect. The address is
-  `geotech_extract/sync/transport.py::BASE_URL`.
+- **A moved API.** If the old address redirects, you see a 301, 302, 307
+  or 308 in place of the 400 above: the sync never follows a redirect. If
+  it does not, you see `404, where an answer must be found`, or, if the
+  old host no longer answers, a stop at the tenth failure in a row. The
+  address is `geotech_extract/sync/transport.py::BASE_URL`.
 - **Another way to give the key.** You see `..., the API refuses the key`
   (401 or 403). First check that the key is right. The name of the header
   that carries it is `geotech_extract/sync/transport.py::KEY_HEADER`.
 - **Another way to page the listing.** You see
   `the page after record <id> is not in order: ...`, or a run ended
-  because `the listing is short`. Both come from
+  because `the listing is short`. The first comes from
+  `geotech_extract/sync/listing.py::_check_order`, and the second from
   `geotech_extract/sync/listing.py::list_all`.
 - **A new record type.** Nothing is said: the records of a type that is
   not in `types` under `[source]` are listed, but their files are not
