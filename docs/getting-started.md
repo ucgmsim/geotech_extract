@@ -22,10 +22,10 @@ uv sync --all-extras --dev
 ```
 
 The last command makes the folder `.venv` in the repository. It holds the
-package, the libraries it needs (also those that `gex index` needs to read
-maps), and the tools of the tests. Always give uv sync both options:
-without them, it takes the libraries of the maps and the tools of the
-tests out of `.venv` again.
+package, the libraries it needs, and the tools of the tests. Always give
+uv sync the option --all-extras: it brings pytest and the libraries that
+`gex index` needs to read maps, and a plain uv sync takes them out of
+`.venv` again.
 
 Then check that the `gex` command runs. Run it through uv, from the folder
 of the repository:
@@ -36,8 +36,12 @@ uv run gex --version
 
 It prints the version of the package, such as `0.0.1.dev807+g44b0baa98`.
 `uv run gex --help` lists the commands of `gex`. If your shell says that
-it cannot find `gex`, write "uv run python -m geotech_extract" in place of
-`uv run gex`: it runs the same command.
+it cannot find `gex`, run the package as a module of Python in place of
+`uv run gex`. It runs the same command:
+
+```bash
+uv run python -m geotech_extract --version
+```
 
 The examples of the README write `gex` alone. To type `gex` alone too,
 first run `source .venv/bin/activate` in your shell, in the folder of the
@@ -45,9 +49,9 @@ repository.
 
 ## 2. Make the practice workspace
 
-The practice workspace is a small workspace of made-up records. The tests
-of the package use the same records. On it you can try every step of a
-build, and the recipes, without the real data.
+The practice workspace is a small workspace of made-up records. Most
+tests of the package use its records 1 to 8. On it you can try every step
+of a build, and the recipes, without the real data.
 
 Make it with one command, in the folder of the repository. The first line
 gives the name `PRACTICE` to the folder where it goes: gex-practice, in
@@ -193,11 +197,15 @@ workspace.
 - Record 7: a dilatometer test in a workbook, with a velocity profile on
   another sheet.
 - Record 8: a dilatometer test in an AGS file, with its velocity profile.
-- Record 9: a CPT record whose sheet gives no trace, because the package
-  does not know the names of its columns together. The sheet also has a
+- Record 9: a CPT record whose sheet gives no trace, because three of the
+  names of its columns are not known to the package. The sheet also has a
   label that the package does not read. The recipe
   [Add a column name or a layout](tasks/add-a-column-name-or-layout.md)
   starts from this record.
+
+Every name and address in these files is made up. Records 7 and 8 hold
+made-up people on purpose, and the tests check that none of them reaches
+a result or a database.
 
 ## 6. Where next
 

@@ -623,7 +623,7 @@ in the folder of the repository, makes it in a new or empty folder.
 [Getting started](getting-started.md) makes it and builds it.
 
 Also written as: `tests/synthetic_workspace.py::make_practice`, which the
-command runs; the tests use the same records.
+command runs. Most tests use its records 1 to 8.
 
 ### configuration
 
