@@ -301,9 +301,7 @@ def _split_otherwise(written: str, cells: list[str]) -> bool:
         for _row in csv.reader(io.StringIO(written, newline=""), strict=True):
             pass
     except csv.Error:
-        at_quotes = quoted[1:-1].split('","')
-        while at_quotes and not at_quotes[-1]:
-            at_quotes.pop()
+        at_quotes = _strip_trailing_blanks(quoted[1:-1].split('","'))
         return len(at_quotes) != len(cells)
     return False
 
