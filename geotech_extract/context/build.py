@@ -61,10 +61,11 @@ LISTED_LATITUDE_AND_LONGITUDE = "listed latitude and longitude"
 LISTED_NORTHING_AND_EASTING = "listed northing and easting"
 CATALOG_DAMAGED = (
     "Tell the person who looks after the data: where `gex sync` wrote it, its "
-    "next run that ends writes it anew."
+    "next run that ends as done writes it anew."
 )
-"""What to do with a damaged catalog. A run of the sync that ends writes
-the catalog whole from its store; a catalog that
+"""What to do with a damaged catalog. A run of the sync that ends as done
+writes the catalog whole from its store; one that ends as planned
+(``--plan-only``) does not. A catalog that
 ``source.investigation_catalog`` names is made outside the package."""
 INDEX_COLUMNS = (
     RAW_CATALOG_COLUMNS

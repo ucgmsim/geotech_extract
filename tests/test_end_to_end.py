@@ -1310,7 +1310,7 @@ def test_a_damaged_input_of_gex_index_is_refused_in_one_line(
         path = workspace.root.parent / "inputs" / "catalog.csv.gz"
         what_to_do = (
             "Tell the person who looks after the data: where `gex sync` wrote "
-            "it, its next run that ends writes it anew."
+            "it, its next run that ends as done writes it anew."
         )
     else:
         path = Layout(workspace).location_assignments

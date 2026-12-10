@@ -934,8 +934,8 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     still hold. `gex build-db` refused such an index before: it is not the
     index that its statement names.
   - the catalog, in `gex index`: `Tell the person who looks after the
-    data: where`, `gex sync`, `wrote it, its next run that ends writes it
-    anew.`
+    data: where`, `gex sync`, `wrote it, its next run that ends as done
+    writes it anew.` A run that ends as planned does not write it.
   - `location_assignments.csv.gz`, in `gex index`: `Keep it as it is,
     stop, and tell the person who looks after the data: a whole copy may be
     in the workspace of the last build`. Assignments made anew can give an
