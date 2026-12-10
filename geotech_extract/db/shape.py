@@ -89,17 +89,33 @@ class KindOfTest:
 
 
 TESTS = (
-    KindOfTest(CPT, 20_000_001, "A sounding.", "A reading of a sounding.", True),
-    KindOfTest(BOREHOLE, 30_000_001, "A borehole.", "A reading of a borehole.", True),
     KindOfTest(
-        VELOCITY_PROFILE,
-        40_000_001,
-        "A velocity profile.",
-        "A velocity profile.",
-        False,
+        kind=CPT,
+        id_start=20_000_001,
+        meaning="A sounding.",
+        meaning_of_id="A reading of a sounding.",
+        has_findings=True,
     ),
     KindOfTest(
-        DILATOMETER, 50_000_001, "A dilatometer test.", "A dilatometer test.", True
+        kind=BOREHOLE,
+        id_start=30_000_001,
+        meaning="A borehole.",
+        meaning_of_id="A reading of a borehole.",
+        has_findings=True,
+    ),
+    KindOfTest(
+        kind=VELOCITY_PROFILE,
+        id_start=40_000_001,
+        meaning="A velocity profile.",
+        meaning_of_id="A velocity profile.",
+        has_findings=False,
+    ),
+    KindOfTest(
+        kind=DILATOMETER,
+        id_start=50_000_001,
+        meaning="A dilatometer test.",
+        meaning_of_id="A dilatometer test.",
+        has_findings=True,
     ),
 )
 """Each kind of test, in the order in which every list of them is given."""
