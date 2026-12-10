@@ -230,90 +230,75 @@ def _written_together(
             path.unlink(missing_ok=True)
 
 
-def curate(
-    as_extracted: Path,
-    database: Path,
-    report_dir: Path,
-    settings: Mapping[str, Any],
-    package_version: str,
-    git_commit: str,
-) -> dict[str, int]:
-    """Make the curated database of an as-extracted database.
+def _report_paths(report_dir: Path) -> dict[str, Path]:
+    """Name the reports that a run of curation writes beside the database.
+
+    Each report is named once, here: the removal of what a killed run left
+    and the writing at the end both take the names from this list.
 
     Parameters
     ----------
-    as_extracted : Path
-        The as-extracted database. It is read, never changed.
-    database : Path
-        Where the curated database goes. One that is there is replaced
-        when the new one is complete and has passed its checks.
     report_dir : Path
-        The folder of the reports of what no table holds: the readings
-        that are the same and not merged (``not_merged.csv``: boreholes
-        that a rule keeps apart, and the velocity profiles and dilatometer
-        tests that two records hold alike, for which no record is merged), the
-        readings of one borehole whose tests lie apart
-        (``borehole_readings_apart.csv``), the values that copies of a
-        sounding, or the sheets of a record, state differently, with the
-        one kept and why (``value_conflicts.csv``), and what
-        the pass of near-identical readings compared
-        (``near_identical_calibration_<kind>.csv``).
-    settings : Mapping[str, Any]
-        The settings of curation (``parameters.curation`` of a
-        configuration). They are recorded whole with the run.
-    package_version : str
-        The version of the package that runs.
-    git_commit : str
-        Its commit.
+        The folder of the reports.
 
     Returns
     -------
-    dict[str, int]
-        The number of rows written to each table.
-
-    Raises
-    ------
-    CurationError
-        If ``as_extracted`` is not the as-extracted database of a build
-        made with this version of the shape, the settings of the quality
-        filter name a column that the readings do not have, the
-        database that was written does not pass its checks, or something
-        other than a file has the name of the database or of a report.
-        A run that fails with an error, in a pass, in the checks or while
-        it writes the database or a report (a full disk), leaves the
-        database and the reports that were there, and nothing of its own:
-        the database and the reports are written under temporary names
-        first and put in place together. A run that is killed while they
-        are put in place can leave the new database beside reports of the
-        run before; what a killed run leaves under its temporary names goes
-        with the next run, which removes it at its start.
+    dict[str, Path]
+        The path of each report: ``not merged``, ``apart`` and
+        ``conflicts``; and, under the kind of test it is of (``cpt``,
+        ``borehole``), the report of what the pass of near-identical
+        readings compared.
     """
-    schema.require(
-        as_extracted,
-        shape.AS_EXTRACTED,
-        needed_for=f"curation is made of the {shape.AS_EXTRACTED} database",
-        error=CurationError,
-    )
-    try:
-        quality.check(settings.get("quality_filter", {}))
-    except ValueError as error:
-        raise CurationError(str(error)) from error
-    # The reports the run writes beside the database, each named once here:
-    # the sweep just below and the writing at the end both take them from
-    # this list. The report of what the pass of near-identical readings
-    # compared is kept under the kind of test it is of.
-    report_path = {
+    return {
         "not merged": report_dir / "not_merged.csv",
         "apart": report_dir / "borehole_readings_apart.csv",
         "conflicts": report_dir / "value_conflicts.csv",
         CPT: report_dir / f"near_identical_calibration_{CPT}.csv",
         BOREHOLE: report_dir / f"near_identical_calibration_{BOREHOLE}.csv",
     }
-    # What a run that was killed left beside the files it writes.
-    for final in (database, *report_path.values()):
+
+
+def _remove_leftovers(finals: Sequence[Path]) -> None:
+    """Remove what a run that was killed left beside the files a run writes.
+
+    Parameters
+    ----------
+    finals : Sequence[Path]
+        The files a run writes: the database and the reports. What a killed
+        run left beside each is named by
+        :func:`geotech_extract.fileio.leftovers_of`.
+    """
+    for final in finals:
         for path in leftovers_of(final):
             path.unlink(missing_ok=True)
-    started = utc_now()
+
+
+def _run_the_passes(
+    as_extracted: Path, settings: Mapping[str, Any]
+) -> tuple[State, list[dict], list[dict], dict[str, dict[str, list]]]:
+    """Run the passes of curation, in their order, on an as-extracted database.
+
+    The passes are listed at the top of this module. Nothing is written
+    here: the database is only read.
+
+    Parameters
+    ----------
+    as_extracted : Path
+        The as-extracted database.
+    settings : Mapping[str, Any]
+        The settings of curation (``parameters.curation`` of a
+        configuration).
+
+    Returns
+    -------
+    tuple[State, list[dict], list[dict], dict[str, dict[str, list]]]
+        What the passes left (the state, with every decision); the rows of
+        the report of readings that are the same and not merged; the rows
+        of the report of the readings of one borehole whose tests lie
+        apart; and, for each kind of test (``cpt``, ``borehole``), what the
+        pass of near-identical readings compared, by ``positive`` and
+        ``negative``.
+    """
     # 5000 is the default of random_pair_sample_size in
     # resources/defaults.toml ([parameters.curation.calibration]), repeated
     # here for settings without that section (near.merge repeats it too).
@@ -390,6 +375,104 @@ def curate(
         not_merged.extend(dilatometers.same_in_two_records(state))
     finally:
         connection.close()
+    return state, not_merged, apart, compared
+
+
+def _calibration_rows(found: Mapping[str, list]) -> list[dict]:
+    """Make the rows of the report of what the pass of near-identical readings compared.
+
+    Parameters
+    ----------
+    found : Mapping[str, list]
+        What the pass compared for one kind of test: under ``positive``,
+        the likeness of each pair of records that matched; under
+        ``negative``, that of pairs that did not.
+
+    Returns
+    -------
+    list[dict]
+        A row for each pair, those that matched first: ``matched`` (1 or
+        0), then the columns of ``_LIKENESS``.
+    """
+    return [
+        {"matched": matched, **likeness}
+        for matched, group in ((1, "positive"), (0, "negative"))
+        for likeness in found.get(group, [])
+    ]
+
+
+def curate(
+    as_extracted: Path,
+    database: Path,
+    report_dir: Path,
+    settings: Mapping[str, Any],
+    package_version: str,
+    git_commit: str,
+) -> dict[str, int]:
+    """Make the curated database of an as-extracted database.
+
+    Parameters
+    ----------
+    as_extracted : Path
+        The as-extracted database. It is read, never changed.
+    database : Path
+        Where the curated database goes. One that is there is replaced
+        when the new one is complete and has passed its checks.
+    report_dir : Path
+        The folder of the reports of what no table holds: the readings
+        that are the same and not merged (``not_merged.csv``: boreholes
+        that a rule keeps apart, and the velocity profiles and dilatometer
+        tests that two records hold alike, for which no record is merged), the
+        readings of one borehole whose tests lie apart
+        (``borehole_readings_apart.csv``), the values that copies of a
+        sounding, or the sheets of a record, state differently, with the
+        one kept and why (``value_conflicts.csv``), and what
+        the pass of near-identical readings compared
+        (``near_identical_calibration_<kind>.csv``).
+    settings : Mapping[str, Any]
+        The settings of curation (``parameters.curation`` of a
+        configuration). They are recorded whole with the run.
+    package_version : str
+        The version of the package that runs.
+    git_commit : str
+        Its commit.
+
+    Returns
+    -------
+    dict[str, int]
+        The number of rows written to each table.
+
+    Raises
+    ------
+    CurationError
+        If ``as_extracted`` is not the as-extracted database of a build
+        made with this version of the shape, the settings of the quality
+        filter name a column that the readings do not have, the
+        database that was written does not pass its checks, or something
+        other than a file has the name of the database or of a report.
+        A run that fails with an error, in a pass, in the checks or while
+        it writes the database or a report (a full disk), leaves the
+        database and the reports that were there, and nothing of its own:
+        the database and the reports are written under temporary names
+        first and put in place together. A run that is killed while they
+        are put in place can leave the new database beside reports of the
+        run before; what a killed run leaves under its temporary names goes
+        with the next run, which removes it at its start.
+    """
+    schema.require(
+        as_extracted,
+        shape.AS_EXTRACTED,
+        needed_for=f"curation is made of the {shape.AS_EXTRACTED} database",
+        error=CurationError,
+    )
+    try:
+        quality.check(settings.get("quality_filter", {}))
+    except ValueError as error:
+        raise CurationError(str(error)) from error
+    report_path = _report_paths(report_dir)
+    _remove_leftovers((database, *report_path.values()))
+    started = utc_now()
+    state, not_merged, apart, compared = _run_the_passes(as_extracted, settings)
     reports: dict[Path, tuple[Sequence[str], Sequence[Mapping]]] = {
         report_path["not merged"]: (identical.NOT_MERGED_COLUMNS, not_merged),
         report_path["apart"]: (boreholes.APART_COLUMNS, apart),
@@ -399,14 +482,7 @@ def curate(
         ),
     }
     for kind, found in compared.items():
-        reports[report_path[kind]] = (
-            ("matched", *_LIKENESS),
-            [
-                {"matched": matched, **likeness}
-                for matched, group in ((1, "positive"), (0, "negative"))
-                for likeness in found.get(group, [])
-            ],
-        )
+        reports[report_path[kind]] = (("matched", *_LIKENESS), _calibration_rows(found))
     with _written_together([database, *reports]) as temporary:
         counts = write.write(
             temporary[database],
