@@ -730,6 +730,39 @@ def _require(path: Path, what: str, made_by: str) -> None:
         raise PipelineError(f"{what} not found at {path}; run `{made_by}` first")
 
 
+def _refuse_location_assignments_not_as_asked(
+    assignments: Path, new_location_assignments: bool
+) -> None:
+    """Refuse location assignments that are there when new ones are asked for, or missing when not.
+
+    Parameters
+    ----------
+    assignments : Path
+        The workspace's location assignments.
+    new_location_assignments : bool
+        Whether new location assignments were asked for.
+
+    Raises
+    ------
+    PipelineError
+        If new ones were asked for and the file is there, or none were asked
+        for and it is not.
+    """
+    if new_location_assignments and assignments.exists():
+        raise PipelineError(
+            "--new-location-assignments was given, but there are already location "
+            f"assignments at {assignments}. Leave the option out to keep them, or "
+            "move that file away to start afresh."
+        )
+    if not new_location_assignments and not assignments.exists():
+        raise PipelineError(
+            f"there are no location assignments at {assignments}. To keep the "
+            "assignments of an earlier build, copy its file there. To classify "
+            "every record afresh from the boundary files, run `gex index` again "
+            "with --new-location-assignments."
+        )
+
+
 def build_index(
     workspace: Workspace, config: RunConfig, *, new_location_assignments: bool = False
 ) -> None:
@@ -803,19 +836,7 @@ def build_index(
     )
 
     assignments = layout.location_assignments
-    if new_location_assignments and assignments.exists():
-        raise PipelineError(
-            "--new-location-assignments was given, but there are already location "
-            f"assignments at {assignments}. Leave the option out to keep them, or "
-            "move that file away to start afresh."
-        )
-    if not new_location_assignments and not assignments.exists():
-        raise PipelineError(
-            f"there are no location assignments at {assignments}. To keep the "
-            "assignments of an earlier build, copy its file there. To classify "
-            "every record afresh from the boundary files, run `gex index` again "
-            "with --new-location-assignments."
-        )
+    _refuse_location_assignments_not_as_asked(assignments, new_location_assignments)
 
     import pandas as pd
 
