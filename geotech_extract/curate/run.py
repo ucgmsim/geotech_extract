@@ -312,17 +312,19 @@ def curate(
         quality.check(settings.get("quality_filter", {}))
     except ValueError as error:
         raise CurationError(str(error)) from error
+    # The reports the run writes beside the database, each named once here:
+    # the sweep just below and the writing at the end both take them from
+    # this list. The report of what the pass of near-identical readings
+    # compared is kept under the kind of test it is of.
+    report_path = {
+        "not merged": report_dir / "not_merged.csv",
+        "apart": report_dir / "borehole_readings_apart.csv",
+        "conflicts": report_dir / "value_conflicts.csv",
+        CPT: report_dir / f"near_identical_calibration_{CPT}.csv",
+        BOREHOLE: report_dir / f"near_identical_calibration_{BOREHOLE}.csv",
+    }
     # What a run that was killed left beside the files it writes.
-    for final in (
-        database,
-        report_dir / "not_merged.csv",
-        report_dir / "borehole_readings_apart.csv",
-        report_dir / "value_conflicts.csv",
-        *(
-            report_dir / f"near_identical_calibration_{kind}.csv"
-            for kind in (CPT, BOREHOLE)
-        ),
-    ):
+    for final in (database, *report_path.values()):
         for path in _leftovers(final):
             path.unlink(missing_ok=True)
     started = utc_now()
@@ -386,15 +388,15 @@ def curate(
     finally:
         connection.close()
     reports: dict[Path, tuple[Sequence[str], Sequence[Mapping]]] = {
-        report_dir / "not_merged.csv": (identical.NOT_MERGED_COLUMNS, not_merged),
-        report_dir / "borehole_readings_apart.csv": (boreholes.APART_COLUMNS, apart),
-        report_dir / "value_conflicts.csv": (
+        report_path["not merged"]: (identical.NOT_MERGED_COLUMNS, not_merged),
+        report_path["apart"]: (boreholes.APART_COLUMNS, apart),
+        report_path["conflicts"]: (
             CONFLICT_COLUMNS,
             values.standing_rows(state, state.conflicts),
         ),
     }
     for kind, found in compared.items():
-        reports[report_dir / f"near_identical_calibration_{kind}.csv"] = (
+        reports[report_path[kind]] = (
             ("matched", *_LIKENESS),
             [
                 {"matched": matched, **likeness}
