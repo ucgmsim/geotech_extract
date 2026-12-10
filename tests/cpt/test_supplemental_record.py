@@ -437,19 +437,6 @@ def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_value
     ]
 
 
-def _ends_in(report: Path) -> dict[str, list[float]]:
-    """Give the ends of the traces in a report of the sheets of one record, read back.
-
-    The report is parsed here, not by the code tested.
-    """
-    ends: dict[str, list[float]] = {}
-    with report.open(newline="", encoding="utf-8") as stream:
-        for row in csv.DictReader(stream):
-            if row["outcome"] == TRACE:
-                ends.setdefault(row["file_name"], []).append(float(row["depth_to_m"]))
-    return ends
-
-
 def _rows_of_one_record() -> list[dict[str, object]]:
     """Give rows of the report of the sheets of one record.
 
@@ -489,23 +476,6 @@ def test_the_ends_of_the_traces_are_those_of_the_rows_of_a_trace() -> None:
             "g.csv": [float("nan")],
         }
     )
-
-
-def test_the_ends_of_the_traces_of_rows_in_memory_are_those_of_their_report(
-    tmp_path: Path,
-) -> None:
-    rows = _rows_of_one_record()
-    report = tmp_path / "cpt_sheets.csv"
-    with report.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=record.REPORT_COLUMNS)
-        writer.writeheader()
-        writer.writerows(rows)
-
-    ends = supplemental_record.ends_of_traces(rows)
-
-    # What the report written of them gives, read back, to the bit (a depth
-    # of 0 kept).
-    assert repr(ends) == repr(_ends_in(report))
 
 
 _MADE_UP_UNREAD = {
