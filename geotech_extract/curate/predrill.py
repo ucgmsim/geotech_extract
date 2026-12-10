@@ -17,9 +17,9 @@ from geotech_extract.cpt.supplemental import Finding
 
 ABOVE_M = 0.1
 """How far in metres a reading lies above a predrill depth to be above it,
-and how far above the depth a trace's last reading lies where the trace
-ends above it: a hole is not bored to the centimetre, and a depth is
-written to 0.1 m."""
+and how far below the depth a trace's deepest reading must lie for the
+trace not to end above it: a hole is not bored to the centimetre, and a
+depth is written to 0.1 m."""
 
 FIRM_MPA = 1.0
 """A cone resistance above this, in MPa, is firm ground. A cone lowered down
@@ -51,8 +51,8 @@ def contradiction(depth: float, trace: np.ndarray | None) -> str | None:
     Returns
     -------
     str or None
-        ``ENDS_ABOVE`` where the trace's deepest reading lies less than
-        ``ABOVE_M`` below the depth, or above it; else
+        ``ENDS_ABOVE`` where the trace's deepest reading does not reach
+        ``ABOVE_M`` below the depth; else
         ``FIRM_GROUND_ABOVE`` where at least ``FIRM_SHARE`` of the readings
         more than ``ABOVE_M`` above it that have a cone resistance read
         more than ``FIRM_MPA``; else
