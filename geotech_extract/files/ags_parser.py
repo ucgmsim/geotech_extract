@@ -412,14 +412,14 @@ def _as_one(earlier: pd.DataFrame, later: pd.DataFrame, name: str) -> pd.DataFra
     written_before = {
         tuple(row) for row in earlier[earlier["HEADING"] == "DATA"].to_numpy().tolist()
     }
-    added = later[
-        [
+    # The rows of the later copy that are added: its continuation lines, and
+    # its rows of data that the earlier copy does not write.
+    is_added = []
+    for kind, row in zip(later["HEADING"], later.to_numpy().tolist(), strict=True):
+        is_added.append(
             kind == "CONT" or (kind == "DATA" and tuple(row) not in written_before)
-            for kind, row in zip(
-                later["HEADING"], later.to_numpy().tolist(), strict=True
-            )
-        ]
-    ]
+        )
+    added = later[is_added]
     parts = []
     if any((copy["HEADING"] == "UNIT").any() for copy in (earlier, later)):
         parts.append(pd.DataFrame([["UNIT", *units]], columns=earlier.columns))
