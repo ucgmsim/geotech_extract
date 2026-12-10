@@ -196,15 +196,16 @@ the whole run of pytest, and gives each test that asks for it the same
 result: the workspace, and the paths of the record index and of the four
 databases.
 
-The workspace of the guides, all nine records built as
-[Getting started](getting-started.md) builds them, is
-`tests/conftest.py::practice_built`. The tests of the guides use it, and
-it keeps what each command of the build printed.
-
 So the first test that asks for `built` takes some seconds, and the others
 take none. A test must never write to these files: the other tests read
-them. To change them, copy the workspace first, as
-`tests/test_docs.py::practice` does.
+them. To change them, copy the workspace first.
+
+The workspace of the guides, all nine records built as
+[Getting started](getting-started.md) builds them, is
+`tests/conftest.py::practice_built`. It too is made once for the whole
+run of pytest, and it keeps what each command of the build printed. The
+tests of the guides use it. `tests/test_docs.py::practice` copies its
+workspace before it runs more commands on it: do the same.
 
 Two other fixtures of `tests/conftest.py` run for every test without being
 asked: one sets the permissions of new folders, and one clears the

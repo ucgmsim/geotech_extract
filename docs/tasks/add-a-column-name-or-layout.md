@@ -161,12 +161,13 @@ shoulder of the cone (u2): the package stores no other. The example gives:
 ```
 
 A name can stand for one quantity only. Search
-`geotech_extract/resources/defaults.toml` and the `config.toml` of your
-workspace for each of your names, with its quotes (`"practice depth"`). If a
-name is listed there in another place of a combination, it stands for
-another quantity: do not use it (see [If it refuses](#if-it-refuses)). In
-the example, only `"pore pressure u2"` is listed already. It is listed in
-the fourth place, as in yours. That is right.
+`geotech_extract/resources/defaults.toml`, in the folder of the
+repository, and the `config.toml` of your workspace for each of your
+names, with its quotes (`"practice depth"`). If a name is listed there in
+another place of a combination, it stands for another quantity: do not
+use it (see [If it refuses](#if-it-refuses)). In the example, only
+`"pore pressure u2"` is listed already. It is listed in the fourth place,
+as in yours. That is right.
 
 ### 3. Keep a copy of the results, the databases and the reports
 
@@ -554,9 +555,9 @@ for its quantity. The labels are not a setting: they are the table
    combination: delete `my-workspace` and `my-workspace-before`, and copy
    the workspace again, as at the top of this page. Then keep a copy of
    the results, the databases and the reports (step 3 above).
-3. Add an entry to `LABELS`: the label in lower case, without a closing
-   colon, and the entry of a label of the same kind. Copy an entry near
-   it in the table. The class
+3. In the folder of the repository, add an entry to `LABELS`: the label
+   in lower case, without a closing colon, and the entry of a label of the
+   same kind. Copy an entry near it in the table. The class
    `geotech_extract/cpt/supplemental_labels.py::Label` explains each part
    of an entry. Write a comment that says where it was seen, as in step 4.
    For the label cell `Groundwater at:` of record 9 of the practice

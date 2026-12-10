@@ -99,9 +99,9 @@ The tests in `tests/test_docs.py` read the guides, the README and
   [Add a column name or a layout](tasks/add-a-column-name-or-layout.md)
   show: it must be what the same commands print on the practice workspace.
 
-Where these pages show what a command or a script prints, each line
-shown must be a whole line of what it printed; `...` stands for any text
-inside the line.
+Where a test above compares what a page shows with what was printed,
+each line shown must be a whole line of what was printed; `...` stands
+for any text inside the line.
 
 Apart from those outputs, the tests do not check a word with capitals, a
 number, or a label as a file writes it, nor a command of another program
