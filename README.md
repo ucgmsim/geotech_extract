@@ -1037,29 +1037,34 @@ no `-wal`, `-shm` or `-journal` file. What it prints, line by line:
 - A line for each table of both that differs. The rows of a table are
   paired by its primary key, such as `cpt_id`, and counted: the keys only
   in A, the keys only in B, and the keys whose row changed, as in
-  `rows by their key (cpt_id): 0 only in A, 1 only in B, 0 changed`. The
-  first 20 keys of each are listed, as in `only in B: 20000003`, and the
-  columns changed are counted, as in `columns changed: qc_mpa (2), fs_mpa (1)`.
-  The value of a cell is never printed: to see it, query the two
-  databases by the key. A table
-  whose key is left out (`build_info`) or that has no primary key is
-  compared by the place of its rows instead: `rows by their place`, and
-  the first row that differs, counted from 0. `the same rows, in another
-  order` means that each key has the same row on both sides, but SQLite
-  keeps them in another order.
-- `build rows, left out:` and the columns that were not compared. Each
-  says when a row was made, by which code or in which build, so it
-  differs between any two builds of the same data: `build_id`,
-  `package_version`, `git_commit` and `built_at` of `build_info`;
-  `started_at`, `finished_at`, `package_version` and `git_commit` of
-  `curation_run`; `made_at`, `package_version`, `git_commit`,
-  `curated_build_id`, `curation_started_at` and `site_context_build_id` of
-  `vs30_run`; `first_build_id` and `last_build_id` of `id_registry`; and the
-  `catalog` of `build_info` where it is exactly `curated.db build` and the
-  `build_id` of its row (in the database of the Vs30 estimates): any other
-  catalog is compared. The list is
-  `geotech_extract/compare_outputs.py::BUILD_COLUMNS`. Nothing else is left
-  out. A `finding_id` is a number within one build (see the
+  `rows paired by their key (cpt_id): 0 only in A, 1 only in B, 0 changed`.
+  The first keys of each are listed, as in `keys only in B: 20000003`: 20
+  of a key of one column, 5 of a key of several columns. The columns
+  changed are counted, as in `columns changed: qc_mpa (in 2 rows), fs_mpa
+  (in 1 row)`. The value of a cell is never printed: to see it, query the
+  two databases by the key. A table is compared by the place of its rows
+  instead, `rows paired in their stored order`, when it has no primary
+  key, when its key is not the same in A and B, or when its key is left
+  out (`build_info`); then the line names the first row that differs,
+  counted from 1. `the same rows, in another order` means that each key
+  has the same row on both sides, but SQLite keeps them in another order.
+  Two values are equal as SQLite compares them: in a column that declares
+  no type, the whole number 1 and the decimal 1.0 are equal, as are -0.0
+  and 0.0. Every column of the package's databases holds one type only,
+  which its CHECK rule holds, so there this never hides a change.
+- `columns not compared (they change in every build):` and the columns
+  that were not compared. Each says when a row was made, by which code or
+  in which build, so it differs between any two builds of the same data:
+  `build_id`, `package_version`, `git_commit` and `built_at` of
+  `build_info`; `started_at`, `finished_at`, `package_version` and
+  `git_commit` of `curation_run`; `made_at`, `package_version`,
+  `git_commit`, `curated_build_id`, `curation_started_at` and
+  `site_context_build_id` of `vs30_run`; `first_build_id` and
+  `last_build_id` of `id_registry`; and the `catalog` of `build_info`
+  where it is exactly `curated.db build` and the `build_id` of its row (in
+  the database of the Vs30 estimates): any other catalog is compared. The
+  list is `geotech_extract/compare_outputs.py::BUILD_COLUMNS`. Nothing else
+  is left out. A `finding_id` is a number within one build (see the
   [glossary](docs/glossary.md#finding)): where a finding is new or gone,
   the findings after it take other numbers, so they are counted as changed
   in `finding`, and their rows in `value_source` as only in A or only in B.
@@ -1069,16 +1074,32 @@ no `-wal`, `-shm` or `-journal` file. What it prints, line by line:
   record of the same source (`source`, `source_record_id` and
   `source_created_at`), given by the same build (`first_build_id`). A file
   that NZGD renamed or changed keeps its id, so its `reading_key` and
-  `fingerprint` are not compared. Any number but 0 makes the two
-  different.
+  `fingerprint` are not compared. An id that B lists as retired counts as
+  kept: its number still means the same test, and is given to no other,
+  but the test itself has left the databases. The retired ids are in the
+  table `retired_id`, whose line the whole comparison shows. Any number
+  but 0 makes the two different.
 - Last, `Equal.`, or `Different:` with the number of tables that differ,
-  then whether the schema differs and how many ids of A are not kept.
+  then whether the schema differs and how many ids of A are not kept; or,
+  where no table differs, `Different: the tables are equal, but` and what
+  differs.
 
-Each table is read on both sides at once, 10,000 rows at a time, in the
-order of its key, which SQLite keeps an index of: the memory used does not
-grow with the table, and nothing is sorted on the disk. On a made-up table
-of two million rows it takes about 5 seconds; on the real `curated.db`,
-minutes.
+First each table is read on both sides at once, in the order SQLite
+stores its rows, 10,000 rows at a time. Only a table that differs is read
+again, in the order of its key, to pair its rows. For the package's
+databases, SQLite reads each key in order from an index, so the memory
+used does not grow with the table, and nothing is sorted on the disk. A
+table made by another program, whose key compares text in another way
+(such as `COLLATE NOCASE`), is sorted in memory instead: a made-up table of
+two million rows then took 445 MB, and one of ten million 1.7 GB, where
+the package's databases take about 140 MB. Measured times: a made-up
+table of two million rows takes about 5 seconds, and one of ten million
+20 to 35 seconds. On the real databases of December 2026, two builds of
+the same data were `Equal.` for each of their four databases: in seconds
+for the two small ones, 187 s for `curated.db` (68 million rows) and
+211 s for `as_extracted.db` (78 million rows). Two builds that differ in
+19 tables took 252 s. The memory stayed between 137 and 152 MB.
+`--ids-only` took 1.5 s.
 
 Two databases cannot be compared, with the exit status 2, when a file is
 not a SQLite database; a file is cut short (SQLite would read the bytes
@@ -1087,22 +1108,25 @@ its header names, or, where SQLite does not trust that number, its length
 is not a whole number of pages; the same database is given twice, also
 through a link; one is a folder and the other a file; a log or a journal with
 changes in it is beside a database (a command writes it now, or was cut
-off: SQLite could read it only by writing beside it); neither holds a
-table; the keys of a table do not come in the order that the comparison
-needs, so that its rows cannot be paired (a text stored in UTF-16, or a
-key that is NULL or given twice, as a table with a rowid allows); or a
-table cannot be read. Its line says why in fixed words, such
+off: SQLite could read it only by writing beside it): the line names the
+file, and says to wait for that command to end or, if none runs, to ask
+the owner of the database to open it once; neither holds a table; the
+keys of a table do not come in the order that the comparison needs, so
+that its rows cannot be paired (a text stored in UTF-16, or a key that is
+NULL or given twice, as a table with a rowid allows); or a table cannot
+be read. Its line says why in fixed words, such
 as `the file is damaged (SQLITE_CORRUPT)` or `a text in it is not written
 in UTF-8`, and never in the words of SQLite, which can quote a value of a
 row. This holds with or without `--no-values`.
 
-**`--no-values`** prints no key of a table that holds text, such as
-`('cpt', 20000003)`, as a value of a source file can be a key: the line
-says `the keys hold text, and are not shown`. Keys that are whole numbers,
-such as `20000003`, are ids, and are printed. Give it when an assistant
-runs the command, or when what it prints will leave the computer.
+**`--no-values`** prints no key that holds anything but whole numbers,
+such as `('cpt', 20000003)`, a decimal, bytes or NULL, as a value of a
+source file can be a key: the line says `the keys are not all whole
+numbers, and are not shown`. Keys that are whole numbers, such as
+`20000003`, are ids, and are printed. Give it when an assistant runs the
+command, or when what it prints will leave the computer.
 
-**`--ids-only`** compares only the tables `id_registry` of two databases,
+**`--ids-only`** compares only the table `id_registry` of each database,
 and prints the one line `ids of A that B does not keep: <n> of <n>`. The
 exit status is 0 when B keeps every id of A, 1 when not, and 2 when a
 database has no table `id_registry`, or for two folders. Give it the

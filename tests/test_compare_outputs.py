@@ -24,10 +24,12 @@ from typer.testing import CliRunner, Result
 from geotech_extract import compare_outputs, pipeline, sql
 from geotech_extract.cli import app
 from geotech_extract.compare_outputs import (
+    BATCH,
     KIND_OF,
     KINDS_IN_ORDER,
     LEFT_OUT_OF_STATEMENTS,
     SHOWN,
+    SHOWN_OF_SEVERAL_COLUMNS,
     VALUES_SHOWN,
     CompareError,
 )
@@ -79,6 +81,7 @@ def test_the_constants_are_those_of_the_plan() -> None:
         "package_version",
     )
     assert SHOWN == 20
+    assert SHOWN_OF_SEVERAL_COLUMNS == 5
     assert VALUES_SHOWN == 3
     assert KIND_OF == {
         "cpt_trace": "cpt",
@@ -1044,6 +1047,10 @@ def test_a_database_and_a_folder_cannot_be_compared(
     beside.parent.mkdir()
     shutil.copyfile(database, beside)
     (tmp_path / "beside" / "curated.db-wal").write_bytes(b"made up")
+    journal = tmp_path / "journal" / "curated.db"
+    journal.parent.mkdir()
+    shutil.copyfile(database, journal)
+    (tmp_path / "journal" / "curated.db-journal").write_bytes(b"made up")
     broken = tmp_path / "broken.db"
     broken.write_bytes(b"SQLite format 3\x00" + b"\xff" * 4080)
     give = "give two folders of results, or two databases"
@@ -1086,9 +1093,20 @@ def test_a_database_and_a_folder_cannot_be_compared(
             beside,
             other,
             (
-                f"{beside} cannot be read without writing: beside it is a log or a"
-                " journal with changes in it, of a command that writes the database now"
-                " or was cut off"
+                f"{beside} cannot be read without writing: {beside}-wal beside it holds"
+                " changes of a command that writes the database now or was cut off;"
+                " wait for that command to end, or, if none runs, ask the owner of the"
+                " database to open it once"
+            ),
+        ),
+        (
+            other,
+            journal,
+            (
+                f"{journal} cannot be read without writing: {journal}-journal beside it"
+                " holds changes of a command that writes the database now or was cut"
+                " off; wait for that command to end, or, if none runs, ask the owner of"
+                " the database to open it once"
             ),
         ),
     ]
@@ -1381,6 +1399,9 @@ TABLES = {
 }
 """The number of tables of each database of a build."""
 
+NOT_COMPARED = "columns not compared (they change in every build):"
+"""The words that begin the line of the columns left out."""
+
 LEFT_OUT = {
     "as_extracted.db": "build_info build_id, package_version, git_commit, built_at;"
     " curation_run started_at, finished_at, package_version, git_commit;"
@@ -1393,7 +1414,8 @@ LEFT_OUT = {
     " built_at, catalog; vs30_run made_at, package_version, git_commit,"
     " curated_build_id, curation_started_at, site_context_build_id",
 }
-"""What the line ``build rows, left out:`` of each database says after its colon."""
+"""What the line ``columns not compared (they change in every build):`` of each
+database says after its colon."""
 
 RULE_OF_THE_RECIPES = (
     "SELECT count(*), count(n.id) FROM last.id_registry AS l"
@@ -1519,7 +1541,7 @@ def test_two_builds_are_equal_but_for_the_build_rows(
         f"B (after): {after}",
         "schema: equal",
         f"tables: {TABLES[name]} in both; only in A: none; only in B: none",
-        f"build rows, left out: {LEFT_OUT[name]}",
+        f"{NOT_COMPARED} {LEFT_OUT[name]}",
         *ids,
         "Equal.",
     ]
@@ -1576,11 +1598,12 @@ def test_a_changed_value_is_named_by_its_key_and_column(
         "schema: equal",
         "tables: 26 in both; only in A: none; only in B: none",
         (
-            "  cpt_reading: 40 rows in A, 40 in B; rows by their key (cpt_id,"
-            " reading_number): 0 only in A, 0 only in B, 2 changed; changed:"
-            " (20000001, 3), (20000001, 7); columns changed: qc_mpa (2), fs_mpa (1)"
+            "  cpt_reading: 40 rows in A, 40 in B; rows paired by their key (cpt_id,"
+            " reading_number): 0 only in A, 0 only in B, 2 changed; keys changed:"
+            " (20000001, 3), (20000001, 7); columns changed: qc_mpa (in 2 rows),"
+            " fs_mpa (in 1 row)"
         ),
-        f"build rows, left out: {LEFT_OUT['curated.db']}",
+        f"{NOT_COMPARED} {LEFT_OUT['curated.db']}",
         "ids of A that B does not keep: 0 of 18",
         "Different: 1 table of 26 differs.",
     ]
@@ -1605,23 +1628,25 @@ def test_a_row_added_and_a_row_gone_are_counted(
     result = _compare(before, after)
 
     assert result.exit_code == 1, result.output
-    shown = ", ".join(f"(20000001, {number})" for number in range(1, SHOWN + 1))
+    shown = ", ".join(
+        f"(20000001, {number})" for number in range(1, SHOWN_OF_SEVERAL_COLUMNS + 1)
+    )
     assert _middle(result) == [
         "schema: equal",
         "tables: 26 in both; only in A: none; only in B: none",
         (
-            "  cpt_reading: 40 rows in A, 0 in B; rows by their key (cpt_id,"
-            f" reading_number): 40 only in A, 0 only in B, 0 changed; only in A: {shown}"
-            " and 20 more"
+            "  cpt_reading: 40 rows in A, 0 in B; rows paired by their key (cpt_id,"
+            " reading_number): 40 only in A, 0 only in B, 0 changed; keys only in A:"
+            f" {shown} and 35 more"
         ),
         (
-            "  record: 7 rows in A, 6 in B; rows by their key (record_id): 1 only in A,"
-            " 0 only in B, 0 changed; only in A: 10000007"
+            "  record: 7 rows in A, 6 in B; rows paired by their key (record_id): 1 only"
+            " in A, 0 only in B, 0 changed; keys only in A: 10000007"
         ),
         (
-            "  velocity_reading: 12 rows in A, 12 in B; rows by their key"
+            "  velocity_reading: 12 rows in A, 12 in B; rows paired by their key"
             " (velocity_profile_id, reading_number): 1 only in A, 1 only in B, 0"
-            " changed; only in A: (40000003, 2); only in B: (40000004, 9)"
+            " changed; keys only in A: (40000003, 2); keys only in B: (40000004, 9)"
         ),
     ]
     assert result.output.splitlines()[-1] == "Different: 3 tables of 26 differ."
@@ -1654,8 +1679,8 @@ def test_a_schema_change_is_named(two_builds: SimpleNamespace, tmp_path: Path) -
             "  user_version: 0 in A, 7 in B",
             "tables: 25 in both; only in A: emptied_channel; only in B: made_up",
             (
-                "  cpt: 1 row in A, 1 in B; columns only in B: made_up; rows by their key"
-                " (cpt_id): 0 only in A, 0 only in B, 0 changed"
+                "  cpt: 1 row in A, 1 in B; columns only in B: made_up; rows paired by"
+                " their key (cpt_id): 0 only in A, 0 only in B, 0 changed"
             ),
         ]
         assert result.output.splitlines()[-1] == (
@@ -1686,38 +1711,38 @@ def test_no_values_names_no_text_key(
         "schema: equal",
         "tables: 26 in both; only in A: none; only in B: none",
         (
-            "  id_registry: 18 rows in A, 18 in B; rows by their key (kind, id): 0 only"
-            " in A, 0 only in B, 1 changed; changed: ('cpt', 20000001); columns changed:"
-            " reading_key (1)"
+            "  id_registry: 18 rows in A, 18 in B; rows paired by their key (kind, id): 0"
+            " only in A, 0 only in B, 1 changed; keys changed: ('cpt', 20000001); columns"
+            " changed: reading_key (in 1 row)"
         ),
         (
-            "  record: 7 rows in A, 7 in B; rows by their key (record_id): 0 only in A,"
-            " 0 only in B, 1 changed; changed: 10000001; columns changed:"
-            " investigation_name (1)"
+            "  record: 7 rows in A, 7 in B; rows paired by their key (record_id): 0 only"
+            " in A, 0 only in B, 1 changed; keys changed: 10000001; columns changed:"
+            " investigation_name (in 1 row)"
         ),
         (
-            "  vocabulary: 130 rows in A, 131 in B; rows by their key (table_name,"
-            " column_name, word): 0 only in A, 1 only in B, 0 changed; only in B:"
-            " ('record', 'investigation_name', 'Ottoline Quibble')"
+            "  vocabulary: 130 rows in A, 131 in B; rows paired by their key"
+            " (table_name, column_name, word): 0 only in A, 1 only in B, 0 changed; keys"
+            " only in B: ('record', 'investigation_name', 'Ottoline Quibble')"
         ),
     ]
     assert _middle(result) == [
         "schema: equal",
         "tables: 26 in both; only in A: none; only in B: none",
         (
-            "  id_registry: 18 rows in A, 18 in B; rows by their key (kind, id): 0 only"
-            " in A, 0 only in B, 1 changed; the keys hold text, and are not shown;"
-            " columns changed: reading_key (1)"
+            "  id_registry: 18 rows in A, 18 in B; rows paired by their key (kind, id): 0"
+            " only in A, 0 only in B, 1 changed; the keys are not all whole numbers, and"
+            " are not shown; columns changed: reading_key (in 1 row)"
         ),
         (
-            "  record: 7 rows in A, 7 in B; rows by their key (record_id): 0 only in A,"
-            " 0 only in B, 1 changed; changed: 10000001; columns changed:"
-            " investigation_name (1)"
+            "  record: 7 rows in A, 7 in B; rows paired by their key (record_id): 0 only"
+            " in A, 0 only in B, 1 changed; keys changed: 10000001; columns changed:"
+            " investigation_name (in 1 row)"
         ),
         (
-            "  vocabulary: 130 rows in A, 131 in B; rows by their key (table_name,"
-            " column_name, word): 0 only in A, 1 only in B, 0 changed; the keys hold"
-            " text, and are not shown"
+            "  vocabulary: 130 rows in A, 131 in B; rows paired by their key"
+            " (table_name, column_name, word): 0 only in A, 1 only in B, 0 changed; the"
+            " keys are not all whole numbers, and are not shown"
         ),
     ]
     for made_up in ("Zebedee_Brown", "Ottoline", "Ōtiletta"):
@@ -1725,6 +1750,35 @@ def test_no_values_names_no_text_key(
     # The value of a cell is never printed, with or without --no-values.
     assert "Zebedee_Brown" not in with_values.output
     assert "Ōtiletta" not in with_values.output
+
+
+@pytest.mark.parametrize(
+    ("kind", "key_a", "key_b"),
+    [
+        ("REAL", "1.5", "2.5"),
+        ("BLOB", "x'01'", "x'02'"),
+        ("", "1.5", "NULL"),
+    ],
+)
+def test_no_values_names_no_key_but_whole_numbers(
+    kind: str, key_a: str, key_b: str, tmp_path: Path
+) -> None:
+    """A decimal, bytes or NULL in a key are not ids either: no value is shown."""
+    table = f"CREATE TABLE t (k {kind}, v INTEGER, PRIMARY KEY (k))"
+    before = _made_up_database(
+        tmp_path / "a.db", [table, f"INSERT INTO t VALUES ({key_a}, 1)"]
+    )
+    after = _made_up_database(
+        tmp_path / "b.db", [table, f"INSERT INTO t VALUES ({key_b}, 1)"]
+    )
+
+    result = _compare(before, after, "--no-values")
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[4] == (
+        "  t: 1 row in A, 1 in B; rows paired by their key (k): 1 only in A, 1 only in"
+        " B, 0 changed; the keys are not all whole numbers, and are not shown"
+    )
 
 
 def test_a_table_whose_rows_stand_in_another_order_is_said(
@@ -1747,8 +1801,8 @@ def test_a_table_whose_rows_stand_in_another_order_is_said(
         "schema: equal",
         "tables: 6 in both; only in A: none; only in B: none",
         (
-            "  model: 5 rows in A, 5 in B; rows by their key (model): 0 only in A, 0 only"
-            " in B, 0 changed; the same rows, in another order"
+            "  model: 5 rows in A, 5 in B; rows paired by their key (model): 0 only in A,"
+            " 0 only in B, 0 changed; the same rows, in another order"
         ),
     ]
     assert result.output.splitlines()[-1] == "Different: 1 table of 6 differs."
@@ -1784,18 +1838,18 @@ def test_keys_are_compared_as_sqlite_orders_them(tmp_path: Path) -> None:
         "schema: equal",
         "tables: 2 in both; only in A: none; only in B: none",
         (
-            "  number: 4 rows in A, 4 in B; rows by their key (number): 1 only in A, 1"
-            " only in B, 1 changed; only in A: 10; only in B: 11; changed: 100; columns"
-            " changed: value (1)"
+            "  number: 4 rows in A, 4 in B; rows paired by their key (number): 1 only in"
+            " A, 1 only in B, 1 changed; keys only in A: 10; keys only in B: 11; keys"
+            " changed: 100; columns changed: value (in 1 row)"
         ),
         (
-            "  word: 5 rows in A, 5 in B; rows by their key (word): 1 only in A, 1 only"
-            " in B, 1 changed; only in A: 'beta'; only in B: 'Beta'; changed: 'Ōtaki';"
-            " columns changed: value (1)"
+            "  word: 5 rows in A, 5 in B; rows paired by their key (word): 1 only in A, 1"
+            " only in B, 1 changed; keys only in A: 'beta'; keys only in B: 'Beta'; keys"
+            " changed: 'Ōtaki'; columns changed: value (in 1 row)"
         ),
     ]
     assert result.output.splitlines()[6:] == [
-        "build rows, left out: none",
+        f"{NOT_COMPARED} none",
         "Different: 2 tables of 2 differ.",
     ]
 
@@ -1817,9 +1871,9 @@ def test_a_table_without_a_key_is_compared_by_the_place_of_its_rows(
 
     assert result.exit_code == 1, result.output
     assert result.output.splitlines()[4] == (
-        "  note: 3 rows in A, 4 in B; rows by their place (it has no primary key): 0"
-        " only in A, 1 only in B, 1 changed; the first that differs is row 1; columns"
-        " changed: words (1)"
+        "  note: 3 rows in A, 4 in B; rows paired in their stored order (it has no"
+        " primary key): 0 only in A, 1 only in B, 1 changed; the first row that"
+        " differs is row 2; columns changed: words (in 1 row)"
     )
 
     # The key of build_info is a build's id, which is left out.
@@ -1831,9 +1885,9 @@ def test_a_table_without_a_key_is_compared_by_the_place_of_its_rows(
     assert result.exit_code == 1, result.output
     assert _middle(result)[2:] == [
         (
-            "  build_info: 1 row in A, 1 in B; rows by their place (its key build_id is"
-            " left out): 0 only in A, 0 only in B, 1 changed; the first that differs is"
-            " row 0; columns changed: settings (1)"
+            "  build_info: 1 row in A, 1 in B; rows paired in their stored order (its"
+            " key build_id is left out): 0 only in A, 0 only in B, 1 changed; the first"
+            " row that differs is row 1; columns changed: settings (in 1 row)"
         )
     ]
 
@@ -2169,6 +2223,97 @@ def test_a_database_in_utf_16_whose_keys_rise_alike_is_compared(tmp_path: Path) 
     assert result.output == "ids of A that B does not keep: 0 of 4\n"
 
 
+def test_keys_of_several_kinds_are_checked_as_sqlite_orders_them(
+    tmp_path: Path,
+) -> None:
+    """Python cannot compare a number with a text or NULL; SQLite orders them.
+
+    A key of a table with a rowid can hold NULL, and NULL twice.
+    """
+    table = "CREATE TABLE t (a, b, v INTEGER, PRIMARY KEY (a, b))"
+    before = _made_up_database(
+        tmp_path / "a.db",
+        [table, "INSERT INTO t VALUES (1, 2, 1), (1, 'a', 2), (2, x'01', 3)"],
+    )
+    after = _made_up_database(
+        tmp_path / "b.db",
+        [table, "INSERT INTO t VALUES (1, 2, 1), (1, 'a', 4), (2, x'01', 3)"],
+    )
+    twice = _made_up_database(
+        tmp_path / "twice.db",
+        [
+            table,
+            "INSERT INTO t VALUES (1, NULL, 1), (1, 2, 1), (2, NULL, 1), (2, NULL, 2)",
+        ],
+    )
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[4] == (
+        "  t: 3 rows in A, 3 in B; rows paired by their key (a, b): 0 only in A, 0"
+        " only in B, 1 changed; keys changed: (1, 'a'); columns changed: v (in 1 row)"
+    )
+    result = _compare(before, twice)
+    assert result.exit_code == 2, result.output
+    assert result.stderr == _out_of_order("t", twice)
+
+
+def test_keys_that_do_not_rise_from_one_batch_to_the_next_are_refused(
+    tmp_path: Path,
+) -> None:
+    """The last key of a batch is checked against the first of the next."""
+    table = "CREATE TABLE t (a INTEGER, b INTEGER, PRIMARY KEY (a, b))"
+    rows = "WITH RECURSIVE n(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM n"
+    before = _made_up_database(
+        tmp_path / "a.db",
+        [table, f"INSERT INTO t {rows} WHERE k < {BATCH}) SELECT k, 0 FROM n"],
+    )
+    # The key (BATCH, NULL) twice: the last row of the first batch, and the
+    # first row of the second.
+    after = _made_up_database(
+        tmp_path / "b.db",
+        [
+            table,
+            f"INSERT INTO t {rows} WHERE k < {BATCH}) SELECT k, 0 FROM n",
+            f"INSERT INTO t VALUES ({BATCH}, NULL), ({BATCH}, NULL)",
+        ],
+    )
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 2, result.output
+    assert result.stderr == _out_of_order("t", after)
+
+
+def test_a_key_not_the_same_in_a_and_b_pairs_rows_in_their_stored_order(
+    tmp_path: Path,
+) -> None:
+    before = _made_up_database(
+        tmp_path / "a.db",
+        [
+            "CREATE TABLE t (a INTEGER, b INTEGER, PRIMARY KEY (a))",
+            "INSERT INTO t VALUES (1, 1), (2, 2)",
+        ],
+    )
+    after = _made_up_database(
+        tmp_path / "b.db",
+        [
+            "CREATE TABLE t (a INTEGER, b INTEGER, PRIMARY KEY (a, b))",
+            "INSERT INTO t VALUES (1, 1), (2, 3)",
+        ],
+    )
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[-3] == (
+        "  t: 2 rows in A, 2 in B; rows paired in their stored order (its primary key"
+        " is not the same in A and B): 0 only in A, 0 only in B, 1 changed; the first"
+        " row that differs is row 2; columns changed: b (in 1 row)"
+    )
+
+
 BUILD_INFO = (
     "CREATE TABLE build_info (build_id TEXT PRIMARY KEY, package_version TEXT,"
     " git_commit TEXT, built_at TEXT, catalog TEXT, settings TEXT)"
@@ -2212,9 +2357,22 @@ def test_the_catalog_is_left_out_only_where_it_is_the_name_of_its_build(
     assert result.exit_code == (0 if equal else 1), result.output
     lines = result.output.splitlines()
     catalog = ", catalog" if catalog_left_out else ""
-    said = "build rows, left out: build_info build_id, package_version, git_commit,"
+    said = f"{NOT_COMPARED} build_info build_id, package_version, git_commit,"
     assert f"{said} built_at{catalog}" in lines
-    assert ("columns changed: catalog (1)" in result.output) is not equal
+    assert ("columns changed: catalog (in 1 row)" in result.output) is not equal
+
+
+def test_the_catalog_of_an_empty_build_info_is_compared(tmp_path: Path) -> None:
+    """No row names its build: nothing says that the catalog is a build's name."""
+    before = _made_up_database(tmp_path / "a.db", [BUILD_INFO])
+    after = _made_up_database(tmp_path / "b.db", [BUILD_INFO])
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[-2] == (
+        f"{NOT_COMPARED} build_info build_id, package_version, git_commit, built_at"
+    )
 
 
 MARKER = "MARKERQUIBBLE"
@@ -2419,8 +2577,32 @@ def test_an_id_not_kept_makes_two_databases_different(
     assert result.exit_code == 1, result.output
     assert result.output.splitlines()[-2:] == [
         "ids of A that B does not keep: 1 of 18",
-        "Different: 0 tables of 26 differ; 1 id of A is not kept in B.",
+        "Different: the tables are equal, but 1 id of A is not kept in B.",
     ]
+
+    _change(after, "CREATE INDEX made_up ON record (record_id)")
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[-1] == (
+        "Different: the tables are equal, but the schema differs and 1 id of A is not"
+        " kept in B."
+    )
+
+    _change(
+        after,
+        "UPDATE id_registry SET first_build_id = (SELECT first_build_id FROM"
+        " id_registry WHERE kind = 'record' AND id = 10000002)"
+        " WHERE kind = 'record' AND id = 10000001",
+    )
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[-1] == (
+        "Different: the tables are equal, but the schema differs."
+    )
 
 
 def test_every_table_is_read_in_the_order_of_its_key_without_a_temporary_table(

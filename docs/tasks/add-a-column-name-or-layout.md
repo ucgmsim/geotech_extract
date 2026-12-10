@@ -455,7 +455,7 @@ the copy first (A):
 gex compare my-workspace-before/databases/curated.db my-workspace/databases/curated.db
 ```
 
-For the example, it prints these lines. Three long lines are cut short
+For the example, it prints these lines. Two long lines are cut short
 here at `...`:
 
 ```text
@@ -463,13 +463,13 @@ A (before): my-workspace-before/databases/curated.db
 B (after): my-workspace/databases/curated.db
 schema: equal
 tables: 26 in both; only in A: none; only in B: none
-  build_info: 1 row in A, 1 in B; rows by their place (its key build_id is left out): ...; columns changed: settings (1)
-  cpt: 1 row in A, 2 in B; rows by their key (cpt_id): 0 only in A, 1 only in B, 0 changed; only in B: 20000003
-  cpt_reading: 40 rows in A, 80 in B; rows by their key (cpt_id, reading_number): 0 only in A, 40 only in B, 0 changed; only in B: ...
-  cpt_trace_source: 1 row in A, 2 in B; rows by their key (cpt_id): 0 only in A, 1 only in B, 0 changed; only in B: 20000003
-  id_registry: 18 rows in A, 20 in B; rows by their key (kind, id): 0 only in A, 2 only in B, 0 changed; only in B: ('cpt', 20000003), ('record', 10000008)
-  record: 7 rows in A, 8 in B; rows by their key (record_id): 0 only in A, 1 only in B, 0 changed; only in B: 10000008
-build rows, left out: build_info build_id, package_version, git_commit, built_at; curation_run ...
+  build_info: 1 row in A, 1 in B; rows paired in their stored order (its key build_id is left out): ...; columns changed: settings (in 1 row)
+  cpt: 1 row in A, 2 in B; rows paired by their key (cpt_id): 0 only in A, 1 only in B, 0 changed; keys only in B: 20000003
+  cpt_reading: 40 rows in A, 80 in B; rows paired by their key (cpt_id, reading_number): 0 only in A, 40 only in B, 0 changed; keys only in B: (20000003, 1), (20000003, 2), (20000003, 3), (20000003, 4), (20000003, 5) and 35 more
+  cpt_trace_source: 1 row in A, 2 in B; rows paired by their key (cpt_id): 0 only in A, 1 only in B, 0 changed; keys only in B: 20000003
+  id_registry: 18 rows in A, 20 in B; rows paired by their key (kind, id): 0 only in A, 2 only in B, 0 changed; keys only in B: ('cpt', 20000003), ('record', 10000008)
+  record: 7 rows in A, 8 in B; rows paired by their key (record_id): 0 only in A, 1 only in B, 0 changed; keys only in B: 10000008
+columns not compared (they change in every build): build_info build_id, package_version, git_commit, built_at; curation_run ...
 ids of A that B does not keep: 0 of 18
 Different: 6 tables of 26 differ.
 ```
@@ -480,11 +480,12 @@ What the lines say:
   with the same columns.
 - A line for each table that differs. The rows of a table are paired by
   their key, such as `cpt_id`: the keys only in A, the keys only in B, and
-  the keys whose row changed, with up to 20 keys of each. The values of
-  the cells are not printed.
+  the keys whose row changed, with the first keys of each: 20 of a key of
+  one column, 5 of a key of several columns. The values of the cells are
+  not printed.
 - `build_info`: the settings of the build now hold your combination. Its
   other columns say when and by which code the build was made, and are
-  left out: the line `build rows, left out:` names them.
+  left out: the line `columns not compared` names them.
 - `cpt`, `cpt_reading` and `cpt_trace_source`: the new sounding, its 40
   readings, and where its trace came from.
 - `record` and `id_registry`: record 9 had no test before, so the

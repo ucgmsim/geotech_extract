@@ -690,16 +690,20 @@ gex compare "$LAST/databases/as_extracted.db" "$NEW/databases/as_extracted.db" -
    copy (A) in the new build's copy (B): the same kind and number, for the
    same record of the same source, given by the same build
    (`first_build_id`). A file that NZGD renamed or changed keeps its id,
-   so its name and its content are not compared. The command only reads
-   the two databases. You see (practice workspace):
+   so its name and its content are not compared. An id that the new build
+   lists as retired counts as kept: its number still means the same test,
+   and is given to no other, but the test itself has left the databases.
+   The retired ids are in the table `retired_id`, and the whole comparison,
+   without `--ids-only`, shows its line. The command only reads the two
+   databases. You see (practice workspace):
 
 ```text
 ids of A that B does not keep: 0 of 18
 ```
 
    The second number, the ids of the last build, was about 166,000 in
-   December 2026. The first number is always 0, and the command then ends
-   with the exit status 0.
+   December 2026, and the command took a few seconds. The first number is
+   always 0, and the command then ends with the exit status 0.
 
    If the first number is not 0, the new build was numbered with the
    wrong registry. Hand nothing over, and do this:

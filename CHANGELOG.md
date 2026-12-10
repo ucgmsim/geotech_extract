@@ -2182,23 +2182,34 @@ Changes that alter what the package produces or how it is used.
   schema, by the names of what differs; the tables on one side only; and
   for each table that differs, its rows paired by their primary key (the
   keys only in A, only in B and whose rows changed, the first 20 of each,
-  and the columns changed with their counts), or by their place where the
-  table has no key of its own. It leaves out the columns that say when and
-  by which build a row was made (`compare_outputs.BUILD_COLUMNS`, which a
-  test holds to the databases of a build), and says which it left out. When
-  both hold `id_registry`, a line `ids of A that B does not keep: <n> of <n>`
-  counts the ids of A that B does not give to the same record of the same
-  source by the same build; any number but 0 makes the two different. With
-  `--ids-only` it compares that alone, in seconds. It opens each database
-  read-only and writes nothing anywhere, so it needs no right to write in
-  the folder of either: a researcher compares their build with the last
-  shared build, which another account owns. It reads both tables side by
-  side in the order of their key, 10,000 rows at a time, never by a query
-  that sorts or copies a table; on a made-up table of two million rows it
-  takes about 5 seconds and the memory of a small table. With `--no-values`
-  it prints no key that holds text. What it cannot compare (a file that is
-  not a database, the same database twice, a database and a folder, a
-  table that cannot be read) ends with the exit status 2, never `Equal.`.
+  or 5 for a key of several columns, and the columns changed with their
+  counts), or in their stored order where the table has no key of its own.
+  It leaves out the columns that say when and by which build a row was made
+  (`compare_outputs.BUILD_COLUMNS`, which a test holds to the databases of
+  a build), and says which it left out. When both hold `id_registry`, a
+  line `ids of A that B does not keep: <n> of <n>` counts the ids of A that
+  B does not give to the same record of the same source by the same build;
+  an id that B lists as retired counts as kept. Any number but 0 makes the
+  two different. With `--ids-only` it compares that alone, in seconds. It
+  opens each database read-only and writes nothing anywhere, so it needs
+  no right to write in the folder of either: a researcher compares their
+  build with the last shared build, which another account owns. It reads
+  both tables side by side, 10,000 rows at a time, never by a query that
+  copies a table. For the package's databases SQLite reads each key in
+  order from an index, so the memory does not grow with the table; a table
+  of another program whose key compares text otherwise (such as `COLLATE
+  NOCASE`) is sorted in memory, which took 1.7 GB for a made-up table of
+  ten million rows. On the real databases of December 2026, two builds of
+  the same data were `Equal.` in 187 s for `curated.db` (68 million rows)
+  and 211 s for `as_extracted.db` (78 million), with at most 152 MB of
+  memory; `--ids-only` took 1.5 s. With `--no-values` it prints no key
+  that holds anything but whole numbers. What it cannot compare ends with
+  the exit status 2, never `Equal.`: a file that is not a database, or is
+  cut short; the same database twice; a database and a folder; a log with
+  changes beside a database; a table that cannot be read; or a table whose
+  keys do not rise in the order the comparison needs (text stored in
+  UTF-16, or a key that is NULL or given twice). The words of an error of
+  SQLite are never printed, as they can quote a value of a row.
   The recipes no longer have their readers save and edit the scripts
   `compare_databases.py` and `kept_ids.py`: Add a column name or a layout,
   Run a sync and a build, and A workspace of your own on the shared data

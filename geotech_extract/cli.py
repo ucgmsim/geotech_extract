@@ -646,7 +646,7 @@ def restore_registry(workspace: WorkspaceArgument) -> None:
     "tables, and for each table that differs, the keys of the rows only in A, only "
     "in B and changed, and the columns changed. Left out: the columns that say "
     "when and by which build a row was made. When both hold the table "
-    "id_registry, a line says how many ids of A that B does not keep. Exit status "
+    "id_registry, a line counts the ids of A that B does not keep. Exit status "
     "0 if they are equal, 1 if they differ, 2 if they cannot be compared: what it "
     "cannot read or did not compare is never equal.",
 )
@@ -671,7 +671,7 @@ def compare_command(
             "record ids and other ids, the names of result files, of tables and of "
             "columns. A column of a CSV file is named only if the package writes "
             "that name, else by its place; a column that one side only has is "
-            "counted. A key of a table that holds text is not shown. Give it "
+            "counted. A key that holds anything but whole numbers is not shown. Give it "
             "whenever what is printed will leave the computer or be read by an "
             "assistant: a value can be a file name or a sheet name, which can hold "
             "a person's name.",
@@ -682,7 +682,7 @@ def compare_command(
         typer.Option(
             "--ids-only",
             help="For two databases of builds, such as their as_extracted.db: "
-            "compare only their tables id_registry, and print one line, ids of A "
+            "compare only the table id_registry of each, and print one line, ids of A "
             "that B does not keep: <n> of <n>. Exit status 0 if B keeps every id of "
             "A, 1 if not, 2 if a database has no such table.",
         ),

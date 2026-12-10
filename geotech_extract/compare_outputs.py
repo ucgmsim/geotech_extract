@@ -42,7 +42,8 @@ header. No key of a JSON file of the results is taken from a source file:
 the keys are those of the code (a record's own file), of the settings and of
 the files of the context that the workspace names (a statement).
 
-How two databases are compared (:func:`compare_databases`):
+How two databases are compared (:func:`compare_databases`; its code is the
+second half of this module, after the line ``# Two databases``):
 
 - Each is opened read-only, so that nothing is written beside it
   (``sql.connect_writing_nothing``).
@@ -98,7 +99,13 @@ Only the keys at the top of a statement are left out."""
 
 SHOWN = 20
 """The most files of a kind that are described, and the most record ids or
-names of files that a line lists. The others are counted."""
+names of files that a line lists. The others are counted. Also the most keys
+that the line of a table of a database lists, where its key has one column."""
+
+SHOWN_OF_SEVERAL_COLUMNS = 5
+"""The most keys that the line of a table of a database lists, where its key
+has several columns, such as (cpt_id, reading_number): twenty of them would
+make a line of some 400 characters. The others are counted."""
 
 VALUES_SHOWN = 3
 """The most differences (cells, or values of a JSON file) shown for one file.
@@ -1738,8 +1745,9 @@ def compare_databases(
     ``schema: equal``, or ``schema: differs`` and a line for each difference
     (:func:`_schema_lines`); ``tables:``, how many tables are in both and
     which are on one side only; a line for each table of both that differs
-    (:func:`_compare_table`); ``build rows, left out:``, the columns of
-    ``BUILD_COLUMNS`` that were not compared; when both hold the table
+    (:func:`_compare_table`); ``columns not compared (they change in every
+    build):``, the columns of ``BUILD_COLUMNS`` that were not compared; when
+    both hold the table
     ``id_registry``, ``ids of A that B does not keep: <n> of <n>``; last,
     ``Equal.`` or ``Different: ...``.
 
@@ -1750,7 +1758,7 @@ def compare_databases(
     after : Path
         B: a database, to compare with A.
     values : bool
-        False to print no key of a table that holds text.
+        False to print no key that holds anything but whole numbers.
 
     Returns
     -------
@@ -1764,7 +1772,8 @@ def compare_databases(
     CompareError
         If the two are one database, a file is not a database or cannot be
         read without writing beside it (:func:`_open_both`), neither holds a
-        table, or a table cannot be read.
+        table, a table cannot be read, or the keys of a table do not rise
+        (:func:`_rows_with_keys`).
     """
     connections = _open_both(before, after)
     try:
@@ -1794,7 +1803,8 @@ def compare_ids(before: Path, after: Path) -> tuple[bool, list[str]]:
     ------
     CompareError
         If the two cannot be opened (:func:`_open_both`), or a database
-        holds no table ``id_registry``, or it cannot be read.
+        holds no table ``id_registry``, or it cannot be read, or its keys do
+        not rise (:func:`_rows_with_keys`).
     """
     connections = _open_both(before, after)
     try:
@@ -1868,9 +1878,10 @@ def _open_database(path: Path) -> sqlite3.Connection:
     Raises
     ------
     CompareError
-        If the file cannot be read, is not a SQLite database, or has beside
-        it a log or a journal with changes in it: SQLite could read those
-        only by writing beside the database.
+        If the file cannot be read, is not a SQLite database, is cut short
+        (:func:`_cut_short`), or has beside it a log or a journal with
+        changes in it (``sql.beside_with_changes``), which the message
+        names: SQLite could read those only by writing beside the database.
     """
     try:
         with path.open("rb") as file:
@@ -1886,11 +1897,13 @@ def _open_database(path: Path) -> sqlite3.Connection:
     cut_short = _cut_short(header, length)
     if cut_short:
         raise CompareError(f"{path} {cut_short}")
-    if sql.left_by_a_command_cut_off(path):
+    beside = sql.beside_with_changes(path)
+    if beside is not None:
         raise CompareError(
-            f"{path} cannot be read without writing: beside it is a log or a journal"
-            " with changes in it, of a command that writes the database now or was"
-            " cut off"
+            f"{path} cannot be read without writing: {beside} beside it holds changes"
+            " of a command that writes the database now or was cut off; wait for that"
+            " command to end, or, if none runs, ask the owner of the database to open"
+            " it once"
         )
     try:
         connection = sql.connect_writing_nothing(path, timeout=5.0)
@@ -2380,7 +2393,7 @@ def _compare_open_databases(
     connections : list of sqlite3.Connection
         A and B, open.
     values : bool
-        False to print no key of a table that holds text.
+        False to print no key that holds anything but whole numbers.
 
     Returns
     -------
@@ -2391,7 +2404,8 @@ def _compare_open_databases(
     Raises
     ------
     CompareError
-        If neither holds a table, or a table cannot be read.
+        If neither holds a table, a table cannot be read, or the keys of a
+        table do not rise (:func:`_rows_with_keys`).
     """
     paths = (before, after)
     schema_a = _schema(connections[0], before)
@@ -2430,7 +2444,10 @@ def _compare_open_databases(
         if line is not None:
             lines.append(line)
             differ += 1
-    lines.append(f"build rows, left out: {'; '.join(left_out_words) or 'none'}")
+    lines.append(
+        "columns not compared (they change in every build):"
+        f" {'; '.join(left_out_words) or 'none'}"
+    )
 
     not_kept = 0
     if "id_registry" in both:
@@ -2440,13 +2457,17 @@ def _compare_open_databases(
     if differ == 0 and not schema_lines and not_kept == 0:
         lines.append("Equal.")
         return True, lines
-    tables = len(set(tables_a) | set(tables_b))
-    verb = "differs" if differ == 1 else "differ"
-    words = [f"{_count(differ, 'table', 'tables')} of {tables} {verb}"]
+    words = []
     if schema_lines:
         words.append("the schema differs")
     if not_kept:
         words.append(f"{_count(not_kept, 'id of A is', 'ids of A are')} not kept in B")
+    if differ == 0:
+        lines.append(f"Different: the tables are equal, but {' and '.join(words)}.")
+        return False, lines
+    tables = len(set(tables_a) | set(tables_b))
+    verb = "differs" if differ == 1 else "differ"
+    words.insert(0, f"{_count(differ, 'table', 'tables')} of {tables} {verb}")
     lines.append(f"Different: {'; '.join(words)}.")
     return False, lines
 
@@ -2551,7 +2572,7 @@ def _compare_table(
     paths : tuple of Path
         A and B, for the words of an error.
     values : bool
-        False to print no key that holds text.
+        False to print no key that holds anything but whole numbers.
 
     Returns
     -------
@@ -2577,11 +2598,11 @@ def _compare_table(
     if why is None:
         others = [name for name in compared if name not in key]
         found = _walk_by_key(table, key, others, connections, paths)
-        how = f"rows by their key ({', '.join(key)})"
+        how = f"rows paired by their key ({', '.join(key)})"
     else:
         others = compared
         found = _walk_by_place(table, compared, connections, paths)
-        how = f"rows by their place ({why})"
+        how = f"rows paired in their stored order ({why})"
 
     parts = [_rows_on_each_side(found["rows_a"], found["rows_b"])]
     parts += _column_parts(names_a, names_b, True)
@@ -2590,23 +2611,25 @@ def _compare_table(
         f" {found['changed']} changed"
     )
     hidden = False
+    shown = SHOWN if len(key) == 1 else SHOWN_OF_SEVERAL_COLUMNS
     for words, count, keys in (
-        ("only in A", found["only_a"], found["keys_only_a"]),
-        ("only in B", found["only_b"], found["keys_only_b"]),
-        ("changed", found["changed"], found["keys_changed"]),
+        ("keys only in A", found["only_a"], found["keys_only_a"]),
+        ("keys only in B", found["only_b"], found["keys_only_b"]),
+        ("keys changed", found["changed"], found["keys_changed"]),
     ):
         if not keys:
             continue
         if values or all(_is_an_id(each) for each in keys):
-            parts.append(f"{words}: {_keys_listed(keys, count)}")
+            parts.append(f"{words}: {_keys_listed(keys[:shown], count)}")
         else:
             hidden = True
     if hidden:
-        parts.append("the keys hold text, and are not shown")
+        parts.append("the keys are not all whole numbers, and are not shown")
     if found["first"] is not None:
-        parts.append(f"the first that differs is row {found['first']}")
+        # found["first"] counts from 0; a person counts from 1.
+        parts.append(f"the first row that differs is row {found['first'] + 1}")
     changed = [
-        f"{name} ({found['columns'][name]})"
+        f"{name} (in {_count(found['columns'][name], 'row', 'rows')})"
         for name in others
         if found["columns"][name]
     ]

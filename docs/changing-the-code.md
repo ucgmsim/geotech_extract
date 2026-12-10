@@ -913,7 +913,7 @@ run. The reports differ in nothing. After `gex build-db` and
 `gex curate`, `gex compare` of `curated.db`, `as_extracted.db` and
 `site_context.db` each ends with `Equal.` too: it leaves out the columns
 that say when and by which build a row was made, and names them in its
-line `build rows, left out:`. Any
+line `columns not compared (they change in every build):`. Any
 other line is a change: find out why before you go on. When you show the
 lines of `gex compare` to anyone, or to an assistant, give it
 `--no-values` (see [Ask an assistant for help](#ask-an-assistant-for-help)).
@@ -999,8 +999,9 @@ reads it by itself, through `CLAUDE.md`.
   assistant, into an issue, or into any service outside your computer,
   such as a search or a paste site. They hold names and addresses of
   people. Paste the words of an error, NZGD's id of a record, counts, and
-  the names of columns. To show what a change did to the results, paste
-  what `gex compare --no-values` prints: no value of a file.
+  the names of columns. To show what a change did to the results or to
+  the databases, paste what `gex compare --no-values` prints: no value of
+  a file or of a database.
 - Read each change that it proposes, and run the tests and the gates
   yourself.
 - It must not run `gex sync run` or `gex sync verify`, nor give a
@@ -1037,7 +1038,8 @@ what to run and check after.
 - Tests: `tests/files`, and the folder of tests of each stage that reads
   it.
 - Then: `gex extract` of those stages, then compare the results with
-  `gex compare`.
+  `gex compare`. A file read anew can give new tests: run `gex build-db`
+  and `gex curate` too, and compare each database with `gex compare`.
 
 **A rule of curation**
 

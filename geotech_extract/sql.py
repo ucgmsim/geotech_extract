@@ -118,15 +118,33 @@ def left_by_a_command_cut_off(path: Path) -> bool:
     Returns
     -------
     bool
-        True if ``<database>-wal`` or ``<database>-journal`` holds a byte.
+        True if ``<database>-wal`` or ``<database>-journal`` holds a byte
+        (:func:`beside_with_changes`).
+    """
+    return beside_with_changes(path) is not None
+
+
+def beside_with_changes(path: Path) -> Path | None:
+    """Give the log or the journal with something in it that is beside a database.
+
+    Parameters
+    ----------
+    path : Path
+        The database.
+
+    Returns
+    -------
+    Path or None
+        ``<database>-wal``, or else ``<database>-journal``, beside the real
+        path of the database, if it holds a byte; None if neither does.
     """
     real = path.resolve()
     for suffix in ("-wal", "-journal"):
         beside = real.with_name(real.name + suffix)
         with contextlib.suppress(FileNotFoundError):
             if beside.stat().st_size > 0:
-                return True
-    return False
+                return beside
+    return None
 
 
 def cannot_be_read_without_writing(path: Path, error: sqlite3.Error) -> bool:
