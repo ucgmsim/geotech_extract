@@ -476,13 +476,19 @@ Also written as: `sounding_match` (tables `velocity_profile` and
 
 ### supplemental value
 
-A value that a file gives beside the readings of a test, and not as one of
-them. A sounding has six: the groundwater level, the assumed groundwater
-level, the collapse depth, the predrill depth, the cone area ratio and the
-termination reason. A dilatometer test has the first four. A borehole has
-its groundwater level and its hammer efficiency.
+A value that a file states beside the readings of a test, and not as one
+of them, whichever kind the test is: a sounding, a borehole or a
+dilatometer test. The supplemental values are exactly the values that the
+table [`value_source`](#value-source) covers: the groundwater level (with
+the assumed groundwater level), the collapse depth, the predrill depth,
+the cone area ratio, the termination reason and the hammer efficiency. A
+sounding has the first six of these. A dilatometer test has the
+groundwater level, the assumed groundwater level, the collapse depth and
+the predrill depth. A borehole has its groundwater level and its hammer
+efficiency.
 
-Also called: the values beside the trace (in the README).
+Also called: a value beside a test. The README calls those of a sounding
+the values beside the trace.
 
 Also written as: the folder `results/supplemental_values/` (those of
 soundings); the columns of these values in the tables `cpt`,
@@ -633,6 +639,10 @@ One command of a [build](#build): `gex index`, `gex extract`,
 `gex build-db` or `gex curate`. The optional `gex combine`, `gex summary`
 and `gex vs30` are steps after a build. Each step reads what the step
 before it wrote.
+
+The recipes, the guides that each do one task, number their own steps:
+there, a step is a numbered step of the page, and `gex index` and the
+others are called commands.
 
 ### record index
 
