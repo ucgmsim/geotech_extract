@@ -2197,17 +2197,15 @@ def _assemble_as_extracted(
         # Only where there is neither a registry nor a database may the
         # build be the first; only where the registry is missing or behind
         # is making it again a remedy.
-        first = (
-            " For the first build ever: `gex build-db --first-build`."
-            if isinstance(error, assemble.NoRegistryYetError)
-            else ""
-        )
-        restore = (
-            " To make the registry again from the as-extracted database of the "
-            "last build: `gex restore-registry`."
-            if isinstance(error, assemble.RestorableRegistryError)
-            else ""
-        )
+        first = ""
+        if isinstance(error, assemble.NoRegistryYetError):
+            first = " For the first build ever: `gex build-db --first-build`."
+        restore = ""
+        if isinstance(error, assemble.RestorableRegistryError):
+            restore = (
+                " To make the registry again from the as-extracted database of the "
+                "last build: `gex restore-registry`."
+            )
         raise PipelineError(f"{error}.{first}{restore}") from error
     except assemble.MassRetirementError as error:
         raise PipelineError(
