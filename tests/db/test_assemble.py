@@ -932,15 +932,22 @@ def test_a_build_refuses_to_number_afresh_beside_an_existing_database(
     workspace.build("b1")
     workspace.registry.unlink()
 
-    with pytest.raises(RegistryError, match="restore") as raised:
+    with pytest.raises(RegistryError, match="made again") as raised:
         workspace.build("b2")
-    # Followed in a workspace whose database is not the last build's, the
-    # advice would give the ids given since a second time.
-    assert (
-        "Make the registry again from the as-extracted database of the last "
+    # It says first to stop and ask, as the registry may be lost or the
+    # configuration name the wrong place. Followed in a workspace whose
+    # database is not the last build's, the advice would give the ids given
+    # since a second time. It names no name of Python.
+    assert str(raised.value) == (
+        f"a database is at {workspace.database} and no registry of ids at "
+        f"{workspace.registry}: a build would number every reading afresh. "
+        "Stop, and tell the person who looks after the data: the registry is "
+        "lost, or the configuration names the wrong place (read The registry "
+        "of ids is missing, in docs/tasks/run-a-sync-and-a-build.md). The "
+        "registry is made again from the as-extracted database of the last "
         "build made with it, which is this one unless a build in another "
         "workspace came after it"
-    ) in str(raised.value)
+    )
     assert not isinstance(raised.value, assemble.NoRegistryYetError)
     assert isinstance(raised.value, assemble.RestorableRegistryError)
 

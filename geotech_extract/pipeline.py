@@ -2258,9 +2258,8 @@ def _assemble_as_extracted(
         # registry is made again in the workspace of the last build, as the
         # recipe says. Only there may the build be the first: that is named
         # last.
-        words = f"{error}."
         if isinstance(error, assemble.NoRegistryYetError):
-            words += (
+            words = f"{error}." + (
                 " To make the registry again from the as-extracted database of "
                 "the last build: `gex restore-registry <workspace of the last "
                 "build>`, the last workspace where `gex build-db` ended with "
@@ -2270,10 +2269,9 @@ def _assemble_as_extracted(
                 "`gex build-db <workspace> --first-build`."
             )
         elif isinstance(error, assemble.RestorableRegistryError):
-            words += (
-                " To make the registry again from the as-extracted database of the "
-                "last build: `gex restore-registry <workspace>`."
-            )
+            words = f"{error}: `gex restore-registry <workspace>`."
+        else:
+            words = f"{error}."
         raise PipelineError(words) from error
     except assemble.MassRetirementError as error:
         raise PipelineError(

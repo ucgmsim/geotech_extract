@@ -340,10 +340,14 @@ def refuse_first_results_of_an_earlier_version(inputs: Inputs) -> None:
         )
 
 
+_LOST = (
+    "the registry is lost, or the configuration names the wrong place (read "
+    "The registry of ids is missing, in docs/tasks/run-a-sync-and-a-build.md)"
+)
 _REMEDY = (
-    "Make the registry again from the as-extracted database of the last build "
-    "made with it, which is this one unless a build in another workspace came "
-    "after it (geotech_extract.db.registry.Registry.restore)"
+    "The registry is made again from the as-extracted database of the last "
+    "build made with it, which is this one unless a build in another workspace "
+    "came after it"
 )
 _NOTHING_SAFE = (
     "Nothing safe can be advised: a build with this registry could give ids of "
@@ -386,6 +390,7 @@ def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> 
             raise RestorableRegistryError(
                 f"a database is at {database} and no registry of ids at "
                 f"{registry_path}: a build would number every reading afresh. "
+                f"Stop, and tell the person who looks after the data: {_LOST}. "
                 f"{_REMEDY}"
             )
         if not first_build:
@@ -394,9 +399,7 @@ def refuse_to_number(database: Path, registry_path: Path, first_build: bool) -> 
                 "every record and reading afresh, and the ids of every earlier "
                 "database would mean something else. Unless this is the first "
                 "build that gives ids with this registry, stop and tell the "
-                "person who looks after the data: the registry is lost, or the "
-                "configuration names the wrong place (read The registry of ids "
-                "is missing, in docs/tasks/run-a-sync-and-a-build.md)"
+                f"person who looks after the data: {_LOST}"
             )
     elif first_build:
         raise RegistryError(

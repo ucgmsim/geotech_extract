@@ -90,6 +90,14 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   - The refusal of `gex build-db` of a velocity profile without all its
     readings ends `The two files are not of one run: run gex extract --only
     velocity again.`, as the same refusal of a dilatometer test does.
+  - The refusal of `gex build-db` where a database is there and no registry
+    of ids says first `Stop, and tell the person who looks after the data:
+    the registry is lost, or the configuration names the wrong place`, and
+    where to read; then how the registry is made again, which ends `:
+    gex restore-registry <workspace>`. It and the refusal of a registry
+    behind its database no longer name the Python function
+    `geotech_extract.db.registry.Registry.restore`, nor say twice how the
+    registry is made again.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of

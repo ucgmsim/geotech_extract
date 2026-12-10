@@ -2879,6 +2879,31 @@ def test_no_build_passes_by_the_registry_of_the_workspace(
     assert _under(tmp_path) == before
 
 
+def test_a_database_without_a_registry_is_refused_with_what_to_do_in_its_order(
+    workspace: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """First to stop and ask, then how the registry is made again: no Python name."""
+    layout = _with_the_results_in_place(workspace)
+    layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+    layout.as_extracted_db.write_bytes(b"")
+    place = tmp_path / "ids.db"
+    _stop_the_build(monkeypatch)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(workspace, config({"id_registry": str(place)}))
+
+    assert str(raised.value) == (
+        f"a database is at {layout.as_extracted_db} and no registry of ids at "
+        f"{place}: a build would number every reading afresh. Stop, and tell the "
+        "person who looks after the data: the registry is lost, or the "
+        "configuration names the wrong place (read The registry of ids is "
+        "missing, in docs/tasks/run-a-sync-and-a-build.md). The registry is made "
+        "again from the as-extracted database of the last build made with it, "
+        "which is this one unless a build in another workspace came after it: "
+        "`gex restore-registry <workspace>`."
+    )
+
+
 # A build refused before it numbers makes nothing, its lock among it.
 
 
