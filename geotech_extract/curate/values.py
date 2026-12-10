@@ -750,12 +750,16 @@ def of_the_cluster(
         _in_source_order(state, cluster), state.values_of, state.labels_of, trace
     ).items():
         if chosen.why:
+            # The record that holds the sounding now. A sheet of values has
+            # no sounding: its own record holds it.
+            if stands.cpt_id is None:
+                record_id = stands.record_id
+            else:
+                record_id = state.holder((CPT, stands.cpt_id))
             state.conflicts.append(
                 conflict(
                     state,
-                    stands.record_id
-                    if stands.cpt_id is None
-                    else state.holder((CPT, stands.cpt_id)),
+                    record_id,
                     stands.cpt_id,
                     column,
                     chosen.candidates,
