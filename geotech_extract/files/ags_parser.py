@@ -35,6 +35,7 @@ their name too.
 from __future__ import annotations
 
 import csv
+import dataclasses
 import io
 import logging
 from collections.abc import Iterable
@@ -142,9 +143,10 @@ def _parse_nonstandard_ags(
     Each line of the file is one of three kinds: a line that starts a group
     (``**ISPT`` or ``"GROUP","ISPT"``), a line of headings (``*ISPT_TOP``
     or ``"HEADING",...``), or a row (of units, of types, of data, or a
-    continuation line of AGS 3). The group being read is kept until the
-    next group starts or the file ends; it is then given as a frame, or as
-    a group that is not read (see :func:`load_ags_tables`).
+    continuation line of AGS 3). The group being read (a
+    :class:`_GroupBeingRead`) is kept until the next group starts or the
+    file ends; :func:`_finish_group` then gives it as a frame, or as a group
+    that is not read (see :func:`load_ags_tables`).
 
     Parameters
     ----------
@@ -161,79 +163,8 @@ def _parse_nonstandard_ags(
     """
     detected_encoding = _detect_encoding(filepath, data)
     tables: dict[str, pd.DataFrame] = {}
-
-    current_group: str | None = None
-    current_headings: list[str] = []
-    current_rows: list[list[str]] = []
-    collecting_headings = False
-    # Whether the group's headings are of version 3 (each marked ``*``): the
-    # first cell of each of its rows is then the cell of its first heading,
-    # or a mark such as ``<CONT>`` in its place; in a group of version 4 it
-    # says what the row is.
-    marks_in_place = False
-    # The cells of the group's row of units as the file writes it.
-    units_as_written: int | None = None
-    # Whether a row of data of the group has a value beyond its headings.
-    too_long = False
-    # Whether a row of the group is split otherwise at its commas than at its
-    # quotes (a bare quote inside a cell).
-    split_otherwise = False
-
-    def flush_group() -> None:
-        nonlocal current_group, current_headings, current_rows, collecting_headings
-        nonlocal marks_in_place, units_as_written, too_long, split_otherwise
-        # A group is kept if it has a name, headings and rows.
-        if current_group and current_headings and any(row for row in current_rows):
-            # Insert placeholder TYPE row if it is missing so downstream logic
-            # that slices off UNIT/TYPE continues to operate.
-            if not any(row[0] == "TYPE" for row in current_rows):
-                current_rows.insert(1, ["TYPE"] + [""] * len(current_headings))
-
-            columns = ["HEADING"] + current_headings
-            # The first heading that the group writes a second time, if any.
-            twice = None
-            for place, heading in enumerate(current_headings):
-                if heading in current_headings[:place]:
-                    twice = heading
-                    break
-            if twice is not None:
-                group = _not_read(
-                    f"the heading {twice} is written twice in the group {current_group}"
-                )
-            elif too_long:
-                group = _not_read(
-                    f"a row of the group {current_group} has more cells than "
-                    "its headings"
-                )
-            elif split_otherwise:
-                group = _not_read(
-                    f"a row of the group {current_group} is split otherwise at its "
-                    "commas than at its quotes"
-                )
-            else:
-                normalized_rows = [_fit(row, len(columns)) for row in current_rows]
-                group = pd.DataFrame(normalized_rows, columns=columns)
-                if units_as_written is not None:
-                    group.attrs[UNITS_AS_WRITTEN] = units_as_written
-            earlier = tables.get(current_group)
-            tables[current_group] = (
-                group if earlier is None else _as_one(earlier, group, current_group)
-            )
-
-        current_group = None
-        current_headings = []
-        current_rows = []
-        collecting_headings = False
-        marks_in_place = False
-        units_as_written = None
-        too_long = False
-        split_otherwise = False
-
-    def start(group: str) -> None:
-        nonlocal current_group, collecting_headings
-        flush_group()
-        current_group = group
-        collecting_headings = True
+    # Nothing is read before the first group starts.
+    group = _GroupBeingRead()
 
     with (
         filepath.open(encoding=detected_encoding, errors="replace", newline="")
@@ -258,35 +189,39 @@ def _parse_nonstandard_ags(
 
         # Handle both **GROUP and GROUP formats
         if first_cell.startswith("**"):
-            start(first_cell.lstrip("*"))
+            _finish_group(group, tables)
+            group = _GroupBeingRead(
+                name=first_cell.lstrip("*"), collecting_headings=True
+            )
             continue
 
         # Handle GROUP format (without asterisks) - common in CSV files
         if first_cell == "GROUP" and len(row) > 1:
-            start(row[1].strip())
+            _finish_group(group, tables)
+            group = _GroupBeingRead(name=row[1].strip(), collecting_headings=True)
             continue
 
         # Handle HEADING format (without asterisks) - common in CSV files
-        if first_cell == "HEADING" and collecting_headings:
+        if first_cell == "HEADING" and group.collecting_headings:
             # Skip the first cell (HEADING) and collect the rest as column names
             cleaned = [cell.strip() for cell in row[1:] if cell and cell.strip()]
-            current_headings.extend(cleaned)
-            marks_in_place = False
-            split_otherwise = split_otherwise or otherwise
+            group.headings.extend(cleaned)
+            group.marks_in_place = False
+            group.split_otherwise = group.split_otherwise or otherwise
             continue
 
-        if first_cell.startswith("*") and collecting_headings:
+        if first_cell.startswith("*") and group.collecting_headings:
             cleaned = [
                 cell.lstrip("*").strip() for cell in row if cell and cell.strip()
             ]
-            current_headings.extend(cleaned)
-            marks_in_place = True
-            split_otherwise = split_otherwise or otherwise
+            group.headings.extend(cleaned)
+            group.marks_in_place = True
+            group.split_otherwise = group.split_otherwise or otherwise
             continue
 
-        collecting_headings = False
+        group.collecting_headings = False
 
-        if current_group is None or not current_headings:
+        if group.name is None or not group.headings:
             logger.debug(
                 "Encountered data row before headings in %s: %s",
                 filepath,
@@ -294,38 +229,136 @@ def _parse_nonstandard_ags(
             )
             continue
 
-        split_otherwise = split_otherwise or otherwise
-        heading, values = _extract_row_heading_and_values(row, marks_in_place)
+        group.split_otherwise = group.split_otherwise or otherwise
+        heading, values = _extract_row_heading_and_values(row, group.marks_in_place)
         if heading in ("DATA", "CONT") and any(
-            cell.strip() for cell in values[len(current_headings) :]
+            cell.strip() for cell in values[len(group.headings) :]
         ):
             # A cell too many anywhere in the row would put every later
             # cell under the heading on its left; blank cells at its end
             # are cut.
-            too_long = True
-        values = _fit(values, len(current_headings))
-        if heading == "CONT" and current_rows and current_rows[-1][0] == "DATA":
+            group.too_long = True
+        values = _fit(values, len(group.headings))
+        if heading == "CONT" and group.rows and group.rows[-1][0] == "DATA":
             # A continuation line of version 3 goes on with the cells of
             # the row above, each of its cells under the heading whose
             # cell it continues; the text is joined as it is written,
             # since a line may break inside a word.
-            continued = current_rows[-1]
+            continued = group.rows[-1]
             continued[1:] = [
                 kept + more for kept, more in zip(continued[1:], values, strict=True)
             ]
             continue
         if (
             heading == "UNIT"
-            and marks_in_place
-            and not any(kept[0] == "UNIT" for kept in current_rows)
+            and group.marks_in_place
+            and not any(kept[0] == "UNIT" for kept in group.rows)
         ):
             # Counted before the empty cells at its end are dropped.
-            units_as_written = len(raw_row)
-        current_rows.append([heading] + values)
+            group.units_as_written = len(raw_row)
+        group.rows.append([heading] + values)
 
-    flush_group()
+    _finish_group(group, tables)
 
     return tables
+
+
+@dataclasses.dataclass
+class _GroupBeingRead:
+    """A group of an AGS file as the tolerant reader reads it, line by line.
+
+    See :func:`_parse_nonstandard_ags`; :func:`_finish_group` puts it into
+    the groups of the file once the next group starts or the file ends.
+    """
+
+    name: str | None = None
+    """The name of the group, such as ``ISPT``; None before the first group."""
+
+    headings: list[str] = dataclasses.field(default_factory=list)
+    """The headings of the group, in their order."""
+
+    rows: list[list[str]] = dataclasses.field(default_factory=list)
+    """Its rows: the kind of each row (``UNIT``, ``TYPE``, ``DATA``), then its
+    cells, one under each heading."""
+
+    collecting_headings: bool = False
+    """Whether a line of headings may still come: until the first row."""
+
+    marks_in_place: bool = False
+    """Whether the group's headings are of version 3 (each marked ``*``): the
+    first cell of each of its rows is then the cell of its first heading,
+    or a mark such as ``<CONT>`` in its place; in a group of version 4 it
+    says what the row is."""
+
+    units_as_written: int | None = None
+    """The cells of the group's row of units as the file writes it."""
+
+    too_long: bool = False
+    """Whether a row of data of the group has a value beyond its headings."""
+
+    split_otherwise: bool = False
+    """Whether a row of the group is split otherwise at its commas than at its
+    quotes (a bare quote inside a cell)."""
+
+
+def _finish_group(group: _GroupBeingRead, tables: dict[str, pd.DataFrame]) -> None:
+    """Put a group that has been read into the groups of the file.
+
+    Parameters
+    ----------
+    group : _GroupBeingRead
+        The group, read whole. A row of types is added to its rows if it
+        has none.
+    tables : dict[str, pd.DataFrame]
+        The groups of the file read so far, by their names; changed in
+        place.
+
+    Notes
+    -----
+    A group is kept only if it has a name, headings and rows. It is given
+    as a group that is not read (see :func:`load_ags_tables`) if it writes a
+    heading twice, if a row has more cells than its headings, or if a row
+    is split otherwise at its commas than at its quotes. A group whose name
+    is already among ``tables`` is made one with the earlier copy (see
+    :func:`_as_one`).
+    """
+    # A group is kept if it has a name, headings and rows.
+    if not (group.name and group.headings and any(row for row in group.rows)):
+        return
+    # Insert placeholder TYPE row if it is missing so downstream logic
+    # that slices off UNIT/TYPE continues to operate.
+    if not any(row[0] == "TYPE" for row in group.rows):
+        group.rows.insert(1, ["TYPE"] + [""] * len(group.headings))
+
+    columns = ["HEADING"] + group.headings
+    # The first heading that the group writes a second time, if any.
+    twice = None
+    for place, heading in enumerate(group.headings):
+        if heading in group.headings[:place]:
+            twice = heading
+            break
+    if twice is not None:
+        frame = _not_read(
+            f"the heading {twice} is written twice in the group {group.name}"
+        )
+    elif group.too_long:
+        frame = _not_read(
+            f"a row of the group {group.name} has more cells than its headings"
+        )
+    elif group.split_otherwise:
+        frame = _not_read(
+            f"a row of the group {group.name} is split otherwise at its "
+            "commas than at its quotes"
+        )
+    else:
+        normalized_rows = [_fit(row, len(columns)) for row in group.rows]
+        frame = pd.DataFrame(normalized_rows, columns=columns)
+        if group.units_as_written is not None:
+            frame.attrs[UNITS_AS_WRITTEN] = group.units_as_written
+    earlier = tables.get(group.name)
+    tables[group.name] = (
+        frame if earlier is None else _as_one(earlier, frame, group.name)
+    )
 
 
 def _split_otherwise(written: str, cells: list[str]) -> bool:
