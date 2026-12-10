@@ -90,12 +90,22 @@ The tests in `tests/test_docs.py` read the guides, the README and
 - each command that runs a module of the tests, such as the command that
   makes the practice workspace: the module must be there, and must take
   the words of the command;
-- the queries of the SQL blocks, which run on a practice build;
+- the queries of the SQL blocks, which run on the practice workspace,
+  built: a query whose result the page shows must give a row there;
 - the steps of [Getting started](getting-started.md), which run on a new
-  practice workspace and must print what the page shows.
+  practice workspace and must print what the page shows;
+- what steps 1, 3 and 12 of
+  [Run a sync and a build](tasks/run-a-sync-and-a-build.md) and step 6 of
+  [Add a column name or a layout](tasks/add-a-column-name-or-layout.md)
+  show: it must be what the same commands print on the practice workspace.
 
-They do not check a word with capitals, a number, or a label as a file
-writes it, nor a command of another program such as uv or git, nor what a
-script does when it runs, nor that a name is the right one where it
-stands, nor whether a sentence is true. If you rename a function, a table
-or an option that a guide names, a test fails: change the guide too.
+Where these pages show what a command or a script prints, each line
+shown must be a whole line of what it printed; `...` stands for any text
+inside the line.
+
+Apart from those outputs, the tests do not check a word with capitals, a
+number, or a label as a file writes it, nor a command of another program
+such as uv or git, nor what a script does when it runs, nor that a name
+is the right one where it stands, nor whether a sentence is true. If you
+rename a function, a table or an option that a guide names, a test
+fails: change the guide too.

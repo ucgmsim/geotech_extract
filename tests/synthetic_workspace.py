@@ -217,6 +217,19 @@ def write_unlisted_header_file(workspace: Workspace) -> None:
     )
 
 
+PRACTICE_BUILD = (
+    ("index", "--new-location-assignments"),
+    ("extract",),
+    ("build-db", "--first-build"),
+    ("curate",),
+)
+"""The commands of the first build of the practice workspace, as the guides give them.
+
+Each is a command and its options; the workspace comes after the command.
+``tests/conftest.py::practice_built`` runs them.
+"""
+
+
 def make_practice(folder: Path) -> Workspace:
     """Make the practice workspace of the guides.
 

@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import pytest
 
 from geotech_extract import credentials, logs
-from geotech_extract.workspace import Workspace
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -88,7 +87,7 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
 
 
 @pytest.fixture(scope="session")
-def practice_built(tmp_path_factory: pytest.TempPathFactory) -> Workspace:
+def practice_built(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
     """Build the practice workspace of the guides, once for the session.
 
     ``make_practice`` makes it, as ``python -m tests.synthetic_workspace``
@@ -98,8 +97,9 @@ def practice_built(tmp_path_factory: pytest.TempPathFactory) -> Workspace:
 
     Returns
     -------
-    Workspace
-        The practice workspace, built.
+    SimpleNamespace
+        ``workspace``: the practice workspace, built. ``printed``: what each
+        command printed, by the name of the command (``build-db``).
     """
     from typer.testing import CliRunner
 
@@ -107,13 +107,10 @@ def practice_built(tmp_path_factory: pytest.TempPathFactory) -> Workspace:
     from tests import synthetic_workspace
 
     workspace = synthetic_workspace.make_practice(tmp_path_factory.mktemp("practice"))
-    for arguments in (
-        ["index", "--new-location-assignments"],
-        ["extract"],
-        ["build-db", "--first-build"],
-        ["curate"],
-    ):
+    printed = {}
+    for arguments in synthetic_workspace.PRACTICE_BUILD:
         command = [arguments[0], str(workspace.root), *arguments[1:]]
         result = CliRunner().invoke(app, command)
         assert result.exit_code == 0, result.output
-    return workspace
+        printed[arguments[0]] = result.output
+    return SimpleNamespace(workspace=workspace, printed=printed)

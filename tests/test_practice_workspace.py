@@ -9,6 +9,7 @@ found.
 """
 
 import contextlib
+import itertools
 import os
 import re
 import shutil
@@ -17,6 +18,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -35,6 +37,7 @@ from tests.synthetic_workspace import (
     DILATOMETER_AGS,
     NO_FILES,
     PDF_BOREHOLE,
+    PRACTICE_BUILD,
     SEISMIC_ONLY,
     UNLISTED_COMBINATION,
     UNLISTED_HEADER,
@@ -48,6 +51,7 @@ from tests.test_docs import (
     _command_lines,
     _fenced_blocks,
     _gex_words,
+    _not_printed,
     _practice_words,
     _prose,
 )
@@ -57,12 +61,33 @@ pytestmark = pytest.mark.filterwarnings(
 )
 
 RECIPE = ROOT / "docs" / "tasks" / "add-a-column-name-or-layout.md"
+RUN_RECIPE = ROOT / "docs" / "tasks" / "run-a-sync-and-a-build.md"
+
+
+def _shown_after(document: Path) -> list[tuple[Block, list[str], Block]]:
+    """Give each shell block of one ``gex`` command that a ``text`` block follows.
+
+    Returns
+    -------
+    list of tuple
+        The shell block, the words of its command after ``gex``, and the
+        ``text`` block right after it.
+    """
+    blocks = _fenced_blocks(document)
+    found = []
+    for block, following in itertools.pairwise(blocks):
+        if block.language not in _SHELL_LANGUAGES or following.language != "text":
+            continue
+        commands = [_gex_words(command) for _, command in _command_lines(block)]
+        if len(commands) == 1 and commands[0]:
+            found.append((block, commands[0], following))
+    return found
 
 
 def test_the_practice_workspace_has_a_record_with_files_for_every_kind(
-    practice_built: Workspace,
+    practice_built: SimpleNamespace,
 ) -> None:
-    layout = Layout(practice_built)
+    layout = Layout(practice_built.workspace)
 
     traces = sorted(path.name for path in layout.cpt_trace_dir.iterdir())
     assert traces == [f"{CPT}.parquet", f"{CPT_COPY}.parquet"]
@@ -72,14 +97,14 @@ def test_the_practice_workspace_has_a_record_with_files_for_every_kind(
     assert {CPT, CPT_COPY, SEISMIC_ONLY} <= set(profiles["nzgd_id"])
     dilatometers = pd.read_csv(layout.dilatometer_tests)
     assert set(dilatometers["nzgd_id"]) == {DILATOMETER, DILATOMETER_AGS}
-    assert not (practice_built.files_dir / str(NO_FILES)).exists()
+    assert not (practice_built.workspace.files_dir / str(NO_FILES)).exists()
 
 
 def test_the_ninth_record_has_a_sheet_without_a_trace_and_a_label_not_read(
-    practice_built: Workspace,
+    practice_built: SimpleNamespace,
 ) -> None:
     """Record 9 holds what the recipe on column names and labels starts from."""
-    layout = Layout(practice_built)
+    layout = Layout(practice_built.workspace)
 
     sheets = pd.read_csv(layout.cpt_sheets)
     of_the_record = sheets[sheets["nzgd_id"] == UNLISTED_HEADER]
@@ -92,16 +117,17 @@ def test_the_ninth_record_has_a_sheet_without_a_trace_and_a_label_not_read(
 
 
 def test_the_combination_of_the_recipe_gives_the_sheet_of_the_ninth_record_a_trace(
-    practice_built: Workspace, tmp_path: Path
+    practice_built: SimpleNamespace, tmp_path: Path
 ) -> None:
     """The steps of the recipe, on a copy: the sheet then gives a trace.
 
     The combination is the one the recipe adds to the workspace's
     ``config.toml``, read from the page. Each name is read for the
-    quantity of its place.
+    quantity of its place, and ``gex build-db`` prints what step 6 of the
+    page shows.
     """
     workspace = Workspace(tmp_path / "workspace")
-    shutil.copytree(practice_built.root, workspace.root)
+    shutil.copytree(practice_built.workspace.root, workspace.root)
     added = next(
         block.text
         for block in _fenced_blocks(RECIPE)
@@ -129,6 +155,13 @@ def test_the_combination_of_the_recipe_gives_the_sheet_of_the_ninth_record_a_tra
     assert headers == list(UNLISTED_COMBINATION)
     # No id is retired, and the new sounding stands after curation.
     assert "retired=0" in printed["build-db"]
+    (shown,) = [
+        following
+        for _, words, following in _shown_after(RECIPE)
+        if words[0] == "build-db"
+    ]
+    missing = _not_printed(shown.text, printed["build-db"])
+    assert not missing, f"{RECIPE.name}, line {shown.line}: not printed: {missing}"
     with contextlib.closing(
         sqlite3.connect(f"file:{layout.curated_db}?mode=ro", uri=True)
     ) as con:
@@ -267,22 +300,41 @@ def _heading_above(block: Block) -> str:
     return ""
 
 
+_ASSIGNMENT = re.compile(r"([A-Za-z_]\w*)=(\S*)")
+"""A line of the shell that gives a name a value, such as ``PRACTICE=~/gex-practice``."""
+_NAME_GIVEN = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
+"""A name that the shell puts a value in place of, such as ``$PRACTICE``."""
+
+
 def test_the_getting_started_steps_run_on_a_new_practice_workspace(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The commands of docs/getting-started.md run, and print what the page shows.
 
-    A folder of the test takes the place of ``$PRACTICE``. The page's
-    command makes the practice workspace in it, and each ``gex`` command of
-    the page runs on it and succeeds: those under the heading "Build it"
-    make its first build. Each line of a ``text`` block that follows a
-    command is in what the command printed: ``...`` in such a line stands
-    for any text. This is the page's protection against rot.
+    A folder of the test takes the place of the home folder, ``~``. A line
+    such as ``PRACTICE=~/gex-practice`` gives a name its value, as the
+    shell does; a command that names ``$PRACTICE`` with no such line above
+    it fails. The page's command that makes the practice workspace runs as
+    a program, in the folder of the repository, as a reader runs it. Each
+    ``gex`` command of the page runs on what it made and succeeds: those
+    under the heading "Build it" make its first build. Each line of a
+    ``text`` block that follows a command is a whole line of what the
+    command printed (see ``_not_printed``). This is the page's protection
+    against rot.
     """
     monkeypatch.setenv("HOME", str(tmp_path))
-    practice = str(tmp_path / "gex-practice")
+    given: dict[str, str] = {}
+
+    def as_the_shell_reads(word: str, line: int) -> str:
+        """Put the value of each name given above in place of the name, and expand ~."""
+
+        def value(name: re.Match) -> str:
+            if name.group(1) not in given:
+                pytest.fail(f"line {line}: no line of the page above gives {name[0]}")
+            return given[name.group(1)]
+
+        return os.path.expanduser(_NAME_GIVEN.sub(value, word))
+
     built_by_the_page = []
     printed = None
     command = ""
@@ -290,18 +342,29 @@ def test_the_getting_started_steps_run_on_a_new_practice_workspace(
     for block in _fenced_blocks(GETTING_STARTED):
         if block.language in _SHELL_LANGUAGES:
             for line, command in _command_lines(block):
+                assignment = _ASSIGNMENT.fullmatch(command.strip())
                 to_make = _practice_words(command)
                 to_gex = _gex_words(command)
-                if to_make is not None:
+                if assignment is not None:
+                    name, value = assignment.groups()
+                    given[name] = as_the_shell_reads(value, line)
+                elif to_make is not None:
                     module, words = to_make
                     assert module == "tests.synthetic_workspace", command
-                    words = [word.replace("$PRACTICE", practice) for word in words]
-                    capsys.readouterr()
-                    assert synthetic_workspace.main(words) == 0, f"line {line}"
-                    printed = capsys.readouterr().out
+                    words = [as_the_shell_reads(word, line) for word in words]
+                    finished = subprocess.run(
+                        [sys.executable, "-m", module, *words],
+                        cwd=ROOT,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    assert finished.returncode == 0, (
+                        f"line {line}: {command}\n{finished.stderr}"
+                    )
+                    printed = finished.stdout
                 elif to_gex is not None:
-                    words = [word.replace("$PRACTICE", practice) for word in to_gex]
-                    words = [os.path.expanduser(word) for word in words]
+                    words = [as_the_shell_reads(word, line) for word in to_gex]
                     result = CliRunner().invoke(app, words)
                     assert result.exit_code == 0, (
                         f"line {line}: {command}\n{result.output}"
@@ -310,12 +373,36 @@ def test_the_getting_started_steps_run_on_a_new_practice_workspace(
                     if _heading_above(block).endswith("Build it"):
                         built_by_the_page.append(words[0])
         elif block.language == "text" and printed is not None:
-            for shown in block.text.splitlines():
-                pattern = ".*".join(re.escape(part) for part in shown.split("..."))
-                if not re.search(pattern, printed):
-                    problems.append(
-                        f"line {block.line}: {command} does not print {shown!r}"
-                    )
+            problems += [
+                f"line {block.line}: {command} does not print {shown!r}"
+                for shown in _not_printed(block.text, printed)
+            ]
             printed = None
     assert not problems, "\n".join(problems)
     assert built_by_the_page[:4] == ["index", "extract", "build-db", "curate"]
+
+
+def test_the_run_recipe_shows_what_the_practice_build_prints(
+    practice_built: SimpleNamespace,
+) -> None:
+    """Steps 1 and 3 of Practise first, and step 12, show what the practice build printed.
+
+    They are the blocks after ``gex index``, ``gex build-db`` and ``gex
+    curate`` given ``"$NEW"`` and the options of the practice build. Each
+    line of such a block is a whole line of what the command printed, with
+    ``<NEW>`` standing for the workspace.
+    """
+    root = str(practice_built.workspace.root)
+    checked = []
+    problems = []
+    for _, words, shown in _shown_after(RUN_RECIPE):
+        if words[1:2] != ["$NEW"] or tuple(words[:1] + words[2:]) not in PRACTICE_BUILD:
+            continue
+        checked.append(words[0])
+        printed = practice_built.printed[words[0]]
+        problems += [
+            f"line {shown.line}: gex {words[0]} does not print {line!r}"
+            for line in _not_printed(shown.text.replace("<NEW>", root), printed)
+        ]
+    assert not problems, "\n".join(problems)
+    assert sorted(checked) == ["build-db", "curate", "index"]

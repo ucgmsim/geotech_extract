@@ -8,7 +8,8 @@ renamed and split over time, and a guide that names what is gone misleads
 its reader. The tests here check, in every document:
 
 - each query of an ``sql`` block runs on the practice build, and names only
-  its tables;
+  its tables; a query followed by the result that the page shows gives at
+  least one row there;
 - each ``python`` block compiles; each module it imports is there, and each
   name it takes from a module of the package or of its tests
   (``from geotech_extract.sync.common import read_key``) is in that module;
@@ -870,13 +871,14 @@ def _unknown(
 
 @pytest.fixture(scope="module")
 def practice(
-    built: SimpleNamespace, tmp_path_factory: pytest.TempPathFactory
+    practice_built: SimpleNamespace, tmp_path_factory: pytest.TempPathFactory
 ) -> SimpleNamespace:
     """Give every name that the practice build, the settings and the code have.
 
-    The practice build of the session is copied, and ``gex vs30`` and ``gex
-    combine --with-vs30`` run on the copy, so that the files of the session
-    stay as they are and the databases of Vs30 are read too.
+    The practice workspace of the guides, built once for the session, is
+    copied, and ``gex vs30`` and ``gex combine --with-vs30`` run on the
+    copy, so that the files of the session stay as they are and the
+    databases of Vs30 are read too.
 
     Returns
     -------
@@ -890,7 +892,7 @@ def practice(
         layouts name.
     """
     workspace = tmp_path_factory.mktemp("practice") / "workspace"
-    shutil.copytree(built.workspace.root, workspace)
+    shutil.copytree(practice_built.workspace.root, workspace)
     for arguments in (["vs30"], ["combine", "--with-vs30"]):
         command = [arguments[0], str(workspace), *arguments[1:]]
         result = CliRunner().invoke(app, command)
@@ -948,18 +950,35 @@ def test_the_documents_show_queries() -> None:
     assert shown.count("README.md") >= 2
 
 
+def _open_the_practice_build(practice_built: SimpleNamespace) -> sqlite3.Connection:
+    """Open the curated database of the practice build, with its site context."""
+    layout = Layout(practice_built.workspace)
+    return read.open_database(layout.curated_db, layout.site_context_db)
+
+
 @pytest.mark.parametrize(("document", "line", "sql"), _blocks("sql"))
 def test_an_sql_example_runs(
-    built: SimpleNamespace, document: Path, line: int, sql: str
+    practice_built: SimpleNamespace, document: Path, line: int, sql: str
 ) -> None:
-    """Each query runs on the curated database with the site context attached."""
-    con = read.open_database(built.curated, built.site_context)
+    """Each query runs on the practice build, the curated database with its site context.
+
+    A query whose next block is a ``text`` block, the result that the page
+    shows, gives at least one row there.
+    """
+    con = _open_the_practice_build(practice_built)
     try:
-        con.execute(sql).fetchall()
+        rows = con.execute(sql).fetchall()
     except sqlite3.Error as error:
         pytest.fail(f"{document.name}, line {line}: {error}")
     finally:
         con.close()
+    blocks = _fenced_blocks(document)
+    (number,) = [n for n, block in enumerate(blocks) if block.line == line]
+    shows_a_result = number + 1 < len(blocks) and blocks[number + 1].language == "text"
+    assert rows or not shows_a_result, (
+        f"{document.name}, line {line}: the page shows a result, but the query"
+        " gives no row on the practice build"
+    )
 
 
 @pytest.mark.parametrize(("document", "line", "code"), _blocks("python"))
@@ -995,10 +1014,10 @@ def test_a_python_block_imports_what_is_there(
 
 
 def test_the_note_names_no_command_or_table_that_is_not_there(
-    built: SimpleNamespace,
+    practice_built: SimpleNamespace,
 ) -> None:
-    """A table named in the SQL of the documents is a table of the build."""
-    con = read.open_database(built.curated, built.site_context)
+    """A table named in the SQL of the documents is a table of the practice build."""
+    con = _open_the_practice_build(practice_built)
     try:
         tables = {
             name
@@ -1235,29 +1254,68 @@ def test_a_practice_command_of_a_guide_is_known() -> None:
     assert not problems, "\n".join(problems)
 
 
+def _line_pattern(shown: str) -> re.Pattern:
+    """Give the pattern of a line that a page shows: ``...`` in it stands for any text."""
+    return re.compile(
+        ".*".join(re.escape(part) for part in shown.rstrip().split("..."))
+    )
+
+
+def _not_printed(shown: str, printed: str) -> list[str]:
+    """Give each line of a shown block that is not a whole line of what was printed.
+
+    A line of the block must match a line of the printed text from its
+    start to its end, so that a line cut short is not taken for it. ``...``
+    stands for any text inside the line. Spaces at the end of a line are
+    not compared.
+    """
+    lines = [line.rstrip() for line in printed.splitlines()]
+    return [
+        line
+        for line in shown.splitlines()
+        if not any(_line_pattern(line).fullmatch(other) for other in lines)
+    ]
+
+
+def _printed_together(shown: str, printed: str) -> bool:
+    """Say whether the lines of a shown block are whole lines of what was printed, together.
+
+    As ``_not_printed``, and the lines follow each other in the printed
+    text, in the order of the block.
+    """
+    patterns = [_line_pattern(line) for line in shown.rstrip("\n").split("\n")]
+    lines = [line.rstrip() for line in printed.splitlines()]
+    return any(
+        all(
+            pattern.fullmatch(line)
+            for pattern, line in zip(patterns, lines[start:], strict=False)
+        )
+        for start in range(len(lines) - len(patterns) + 1)
+    )
+
+
 @pytest.mark.parametrize("recipe", RUN_FIRST_SCRIPT, ids=lambda recipe: recipe.name)
 def test_the_first_script_of_a_recipe_prints_what_the_page_shows(
-    recipe: Path, practice_built: Workspace, capsys: pytest.CaptureFixture[str]
+    recipe: Path, practice_built: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The first script of a recipe runs on the practice workspace, as the page shows.
 
     The script names its workspace ``my-workspace``: the practice
     workspace, built as docs/getting-started.md builds it, takes that
     place. The first ``text`` block after the script is what the page says
-    it prints, and must stand in what it printed, its lines together;
-    ``...`` in it stands for any text.
+    it prints. Its lines must be whole lines of what it printed, together
+    and in order (see ``_printed_together``).
     """
     blocks = _fenced_blocks(recipe)
     first = next(
         number for number, block in enumerate(blocks) if block.language == "python"
     )
     shown = next(block for block in blocks[first + 1 :] if block.language == "text")
-    script = blocks[first].text.replace("my-workspace", str(practice_built.root))
+    root = str(practice_built.workspace.root)
+    script = blocks[first].text.replace("my-workspace", root)
     exec(compile(script, str(recipe), "exec"), {})  # noqa: S102
     printed = capsys.readouterr().out
-    parts = shown.text.rstrip("\n").split("...")
-    pattern = ".*".join(re.escape(part) for part in parts)
-    assert re.search(pattern, printed, flags=re.DOTALL), (
+    assert _printed_together(shown.text, printed), (
         f"{_name(recipe)}, line {shown.line}: the script printed\n{printed}"
     )
 
