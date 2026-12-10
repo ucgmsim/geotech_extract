@@ -411,7 +411,7 @@ def test_a_better_kind_of_the_same_value_names_the_sheet_that_gives_it() -> None
 
 
 def test_a_value_filled_record_wide_names_the_sheet_that_states_it() -> None:
-    """Found by the review on the whole mirror: 250 values had no finding.
+    """Found by a review on the whole mirror: 250 values had no finding.
 
     A sounding that was given its level by a header sheet passes it on
     to a copy of it that stands beside it: the header states it, not the

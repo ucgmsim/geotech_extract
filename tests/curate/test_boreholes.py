@@ -131,7 +131,7 @@ def test_a_gap_of_half_a_metre_is_not_over_half_a_metre() -> None:
 
 
 def test_the_level_and_each_diameter_come_from_the_first_reading_that_has_one() -> None:
-    """Found by the review: the first AGS reading was taken, with a level or without."""
+    """Found by a review: the first AGS reading was taken, with a level or without."""
     state = State(
         a_picture(
             [a_record(A, name="BH04"), a_record(B, name="BH04")],

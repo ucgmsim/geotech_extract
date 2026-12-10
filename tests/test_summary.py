@@ -611,7 +611,7 @@ def test_the_summary_and_curation_differ_also_where_records_were_merged(
 ) -> None:
     """Three more cases in which the summary gives another value than curation.
 
-    The same two rules as in the test above, and the same ruling: this test
+    The same two rules as in the test above, held the same way: this test
     holds the behaviour as it is today, and section 11 of
     ``docs/tasks/trace-a-value.md`` describes it. If the owner changes either
     rule, change this test with it: a failure here is no reason to keep the

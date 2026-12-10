@@ -1128,7 +1128,7 @@ def test_rows_below_the_end_of_the_borehole_are_kept_and_counted() -> None:
     assert [page.below_the_end for page in unknown.pages] == [None]
 
 
-# What the independent review found (2026-11-25), each on real files.
+# What an independent review found on real files (25 November 2026).
 
 
 @pytest.mark.parametrize(
