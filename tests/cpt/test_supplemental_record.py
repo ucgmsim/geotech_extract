@@ -451,18 +451,22 @@ def _ends_in(report: Path) -> dict[str, list[float]]:
 
 
 def _rows_of_one_record() -> list[dict[str, object]]:
-    """Give rows of the report of the sheets of one record, as the trace reader gives them."""
+    """Give rows of the report of the sheets of one record.
+
+    The rows of a trace are as the trace reader gives them.
+    """
 
     def row(file_name: str, outcome: str, depth: object) -> dict[str, object]:
         made: dict[str, object] = dict.fromkeys(record.REPORT_COLUMNS, "")
         made.update(nzgd_id="1", file_name=file_name, outcome=outcome, depth_to_m=depth)
         return made
 
-    # A row of a trace gives a depth; a row of anything else gives none.
+    # A row of a trace gives a depth. So does the row that is no trace here,
+    # so that a depth taken from a row that is not a trace shows as a value.
     return [
         row("a.csv", TRACE, 9.4),
         row("b.xlsx", TRACE, 0.0),
-        row("b.xlsx", NO_TRACE, ""),
+        row("b.xlsx", NO_TRACE, 3.1),
         row("b.xlsx", TRACE, -0.0),
         row("c.xlsx", TRACE, 0.1 + 0.2),
         row("d.ags", NOT_USED, ""),
