@@ -545,7 +545,7 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
         "reason": None,
     }
 
-    def holder(of: int) -> int | None:
+    def _record_of_test(of: int) -> int | None:
         """Give the record of a test that has a row.
 
         Parameters
@@ -563,7 +563,7 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
         ).fetchone()
         return None if row is None else row[0]
 
-    record_id = holder(test_id)
+    record_id = _record_of_test(test_id)
     if record_id is not None:
         return _status(answer, "row", record_id=record_id)
     merged = _merged_into(con, kind, test_id)
@@ -572,7 +572,7 @@ def resolve(con: sqlite3.Connection, kind: str, test_id: int) -> dict[str, objec
         # to the test that has a row.
         into, rule = merged
         for _ in range(_MOST_HOPS):
-            record_id = holder(into)
+            record_id = _record_of_test(into)
             if record_id is not None:
                 return _status(
                     answer, "merged", record_id=record_id, into_id=into, rule=rule
@@ -731,7 +731,9 @@ def resolve_record(
     return answer
 
 
-def _holder(con: sqlite3.Connection, source_record_id: str | float) -> int | None:
+def _record_holding(
+    con: sqlite3.Connection, source_record_id: str | float
+) -> int | None:
     """Give the record that holds the data of a record of a source now.
 
     Parameters
@@ -796,7 +798,7 @@ def _tests(
         if found["status"] == "merged":
             return [found["into_id"]]  # ty: ignore[invalid-return-type]
         return []
-    record_id = _holder(con, source_record_id)  # ty: ignore[invalid-argument-type]
+    record_id = _record_holding(con, source_record_id)  # ty: ignore[invalid-argument-type]
     if record_id is None:
         return []
     return [
@@ -1144,7 +1146,7 @@ def findings(
         )
     kind, test_id = of_a_test.get(given[0], (None, None))
     if kind is None:
-        record_id = _holder(con, source_record_id)  # ty: ignore[invalid-argument-type]
+        record_id = _record_holding(con, source_record_id)  # ty: ignore[invalid-argument-type]
         of_the_test, arguments = "", (record_id, record_id)
     else:
         found = resolve(con, kind, test_id)  # ty: ignore[invalid-argument-type]
