@@ -114,6 +114,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NOTE = ROOT / "docs" / "migrating-from-the-old-shape.md"
 MAP = ROOT / "docs" / "README.md"
 GETTING_STARTED = ROOT / "docs" / "getting-started.md"
+CHANGING_THE_CODE = ROOT / "docs" / "changing-the-code.md"
 DOCUMENTS = [
     ROOT / "README.md",
     # What a coding assistant reads before it works here: its links,
@@ -125,9 +126,7 @@ DOCUMENTS = [
         if path.relative_to(ROOT / "docs").parts[0] != "superpowers"
     ),
 ]
-PAGES_NOT_YET_WRITTEN = {
-    "docs/changing-the-code.md",
-}
+PAGES_NOT_YET_WRITTEN: set[str] = set()
 """Pages that the map already links but nobody has written yet, as paths from
 the root of the repository. A link to one of them is not a dead link. Whoever
 writes one of these pages takes it out of this set."""
@@ -1068,6 +1067,12 @@ def test_an_excerpt_of_the_code_is_in_the_definition_it_points_to() -> None:
             if problem is not None:
                 problems.append(f"{_name(document)}, line {block.line}: {problem}")
     assert not problems, "\n".join(problems)
+
+
+def test_changing_the_code_shows_excerpts_of_the_code() -> None:
+    """The page on changing the code shows the Python it explains, from the code."""
+    blocks = _fenced_blocks(CHANGING_THE_CODE) if CHANGING_THE_CODE.exists() else []
+    assert sum(block.language == EXCERPT for block in blocks) >= 15
 
 
 def test_a_path_named_in_a_guide_exists() -> None:

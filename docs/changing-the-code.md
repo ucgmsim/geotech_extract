@@ -1,0 +1,910 @@
+# Changing the code
+
+- **What this page is for:** it shows how to change the code of the
+  package safely. It covers the set-up, the tests, the checks of a commit,
+  the Python you will meet in the code, how to show what a change did, and
+  where to change what.
+- **When you need it:** before you change a line of the package, or when a
+  recipe sends you here because it cannot mend your case.
+- **Before you start:** a clone of the repository with its environment, as
+  [Getting started](getting-started.md) makes it, and the programs git and
+  uv. If you work with a coding assistant, read [AGENTS.md](../AGENTS.md)
+  too.
+
+Run every command on this page in the folder of your clone. The words in
+the [glossary](glossary.md) mean the same here.
+
+## 1. Set up
+
+Make the clone and its environment as
+[Getting started](getting-started.md#1-install-the-package) says. Always
+make the environment with both options:
+
+```bash
+uv sync --all-extras --dev
+```
+
+It installs the package, the tool of the tests (pytest), the libraries
+that read maps, and the tools of the checks (ruff, ty, npdlint and
+deptry). Without its options, uv sync takes pytest and the libraries of
+the maps out of `.venv` again.
+
+Then set up the checks that run when you commit and when you push. You do
+this once for each clone:
+
+```bash
+uvx lefthook install
+```
+
+```text
+› sync hooks: pre-push · pre-commit
+```
+
+Now run one file of tests:
+
+```bash
+uv run pytest tests/cpt/test_names.py
+```
+
+```text
+tests/cpt/test_names.py ................................................ [ 43%]
+..............................................................           [100%]
+
+============================= 110 passed in 0.10s ==============================
+```
+
+Each dot is a test that passed. If you see this, your clone is ready.
+
+## 2. Run the tests
+
+```bash
+uv run pytest                                  # every test
+uv run pytest tests/cpt                        # the tests of one folder
+uv run pytest tests/cpt/test_names.py          # the tests of one file
+uv run pytest tests/cpt -k unit                # those whose name holds the word unit
+```
+
+To run one test, write two colons and its name after the file, as below.
+Every test, about 7,200 of them, takes several minutes. Run them all
+before each commit. While you work, run the file or the folder of the
+part you change: that takes seconds.
+
+For example, this runs the test
+`tests/cpt/test_names.py::test_a_raised_2_written_in_a_broken_encoding_is_a_raised_2`
+alone:
+
+```bash
+uv run pytest tests/cpt/test_names.py::test_a_raised_2_written_in_a_broken_encoding_is_a_raised_2
+```
+
+```text
+tests/cpt/test_names.py ...                                              [100%]
+
+============================== 3 passed in 0.03s ===============================
+```
+
+One test function gave three tests: it runs once for each row of its
+list (see [pytest fixtures and parametrize](#pytest-fixtures-and-parametrize)).
+
+### What a failure looks like
+
+This is what that test printed before the change that it was written for
+(see [A test first](#a-test-first)). The lines are cut where you see `...`:
+
+```text
+_ test_a_raised_2_written_in_a_broken_encoding_is_a_raised_2[qc (MN/m\xc2\xb2)-qc-mn/m2] _
+...
+        read = names.read_cell(cell, LEXICON)
+
+>       assert (read.quantity, read.unit) == (quantity, unit)
+E       AssertionError: assert (None, None) == ('qc', 'mn/m2')
+E
+E         At index 0 diff: None != 'qc'
+E         Use -v to get more diff
+
+tests/cpt/test_names.py:155: AssertionError
+...
+=========================== short test summary info ============================
+FAILED tests/cpt/test_names.py::test_a_raised_2_written_in_a_broken_encoding_is_a_raised_2[u2 (kN/m\xc2\xb2)-u-kn/m2]
+FAILED tests/cpt/test_names.py::test_a_raised_2_written_in_a_broken_encoding_is_a_raised_2[qc (MN/m\xc2\xb2)-qc-mn/m2]
+FAILED tests/cpt/test_names.py::test_a_raised_2_written_in_a_broken_encoding_is_a_raised_2[kN/m\xc2\xb2-None-kn/m2]
+======================== 3 failed, 107 passed in 0.15s =========================
+```
+
+Read it from the bottom up:
+
+1. The last line counts the tests that failed and passed.
+2. Each line `FAILED` names a test that failed. The words in square
+   brackets are the row of its list that it ran with.
+3. Above them, each failed test has a block. Its first line names it. The
+   line marked `>` is the line of the test that failed.
+4. The lines marked `E` say why. Here the test expected the quantity `qc`
+   and the unit `mn/m2`, and the package gave None for both.
+5. The line before the summary gives the file and the line number:
+   line 155 of `tests/cpt/test_names.py`.
+
+If the code raised an error, and no assertion failed, the block ends with
+the error, such as `KeyError: 'depth'`. Above it is the traceback: the
+calls that led to the error. Find the lowest line that names a file of
+`geotech_extract/`: the error happened there.
+
+### How the tests are laid out
+
+| Tests | What they test |
+| --- | --- |
+| a folder of `tests/`, such as `tests/cpt/` | the folder of the same name in `geotech_extract/`, such as `geotech_extract/cpt/` |
+| a file `test_<name>.py` at the top of `tests/`, such as `tests/test_locks.py` | the file of the same name at the top of `geotech_extract/`, such as `geotech_extract/locks.py` |
+| `tests/test_end_to_end.py` | the whole build, run with the `gex` commands on made-up records |
+| `tests/test_docs.py` | the guides and the README (see [How the guides are written](README.md#how-the-guides-are-written)) |
+| `tests/test_repo_hygiene.py` | that no data, path, address, key or session link is committed |
+
+Some files in `tests/` hold no tests. They make what the tests need:
+
+- `tests/synthetic_workspace.py` makes the practice workspace: eight
+  made-up records (see [Getting started](getting-started.md)).
+- A file synthetic.py in a folder, such as `tests/cpt/synthetic.py`,
+  writes made-up source files of that kind.
+- `tests/sync/fake_api.py` and `tests/sync/fake_blobs.py` answer as NZGD's
+  API and file store answer, so that no test of the sync asks NZGD.
+- A file conftest.py in a folder holds the fixtures of the tests of that
+  folder. `tests/conftest.py` holds those of every test.
+
+The name of a test says the rule it checks, as a sentence:
+`tests/cpt/test_names.py::test_a_cell_that_is_not_exactly_a_name_names_nothing`.
+
+### The fixture built
+
+A fixture is a function that makes something that tests need (see
+[pytest fixtures and parametrize](#pytest-fixtures-and-parametrize)). The
+one you meet first is `tests/conftest.py::built`. It makes the practice
+workspace, runs `gex index` and `gex extract` on it, makes the databases
+as a first build, curates them, and makes `combined.db`. It does this once
+for the whole run of pytest, and gives each test that asks for it the
+same result: the workspace, and the paths of the record index and of the
+four databases.
+
+So the first test that asks for `built` takes some seconds, and the others
+take none. A test must never write to these files: the other tests read
+them. To change them, copy the workspace first, as
+`tests/test_docs.py::practice` does.
+
+Two other fixtures of `tests/conftest.py` run for every test without being
+asked: one sets the permissions of new folders, and one clears the
+secrets and the logging that a test set up.
+
+## 3. The checks a commit runs
+
+### When you type git commit
+
+The hook that lefthook installed runs three checks on the Python files
+you staged. They mend what they can and report the rest. They never stop a
+commit:
+
+1. **ruff check, with mending:** finds faults in the code, by the rules
+   under "[tool.ruff.lint]" in [pyproject.toml](../pyproject.toml). It
+   mends some, such as an import that nothing uses.
+2. **ruff format:** writes the layout of the code (spaces, line ends,
+   quotes) in the one form the package uses.
+3. **ty check:** checks the types that the code states (see
+   [Type hints](#type-hints)), in the whole package.
+
+What ruff mended is put into the commit. So read what it printed: a fault
+it could not mend is in your commit now. These checks are set in
+[lefthook.yml](../lefthook.yml), which brings in the file lefthook/ci.yml
+of the repository ucgmsim/meta-ci-action: lefthook fetches it when you
+install the hooks.
+
+### When you push, and on GitHub
+
+When you type git push, the hook runs the gates, and stops the push if
+one fails: ruff check, ruff format --check, ty check, npdlint, deptry,
+every test, and yamllint for a changed YAML file. Each gate runs only if
+the push changes a file of its kind: the tests run only when a Python file
+changed. So a push that changes only a guide runs no test: run
+uv run pytest tests/test_docs.py yourself. GitHub runs the same checks
+again for a pull request and for the branch main. It also checks that
+the tests run 95% of the lines of the package (the files listed under
+"[tool.coverage.run]" in [pyproject.toml](../pyproject.toml) aside), and
+that no commit message holds a link to an assistant's session.
+
+Run the gates yourself before each commit, so that a push finds nothing:
+
+```bash
+uv run ruff check
+uv run ruff format --check
+uv run ty check
+uvx npdlint check --statistics
+uv run deptry .
+uv run pytest
+```
+
+Each must end without a complaint. Never skip a check, and never commit
+with git's option that turns the hooks off. If you cannot mend a
+complaint, ask for help (see [Ask an assistant](#ask-an-assistant-for-help)).
+
+### What each check says, and what to do
+
+The examples come from a file made up to show each complaint,
+geotech_extract/planted.py. Your file and line numbers will differ.
+
+**ruff check.** The complaint you meet most often:
+
+```text
+D103 Missing docstring in public function
+ --> geotech_extract/planted.py:4:5
+```
+
+`D103`: a function has no docstring. Write one, in the form of the
+functions around it. `ANN001`: a parameter has no type hint; add one. The
+line under the code gives the file, the line and the column. The rules are
+explained at https://docs.astral.sh/ruff/rules/.
+
+**ruff format --check.** It says `1 file would be reformatted` and shows
+the lines it would change. Run uv run ruff format, read what it changed,
+and commit that. The check of a commit does it for you, but only in the
+Python files you staged. Run on the whole repository, as above, ruff
+format also reads the blocks of Python in the guides: write a script of
+a guide as ruff formats it.
+
+**ty check.** For example:
+
+```text
+error[invalid-return-type]: Return type does not match returned value
+  --> geotech_extract/planted.py:17:12
+   |
+17 |     return names[0]
+   |            ^^^^^^^^ expected `int`, found `str`
+```
+
+The type hint says one thing, and the code gives another. Mend the one
+that is wrong. ty does not check the files listed under "[tool.ty.src]"
+in [pyproject.toml](../pyproject.toml); that list may only grow shorter.
+
+**npdlint.** It checks the docstrings of the files that "[tool.npdlint]"
+in [pyproject.toml](../pyproject.toml) includes:
+
+```text
+geotech_extract/planted.py:9:1: RT01 No Returns section found
+```
+
+`RT01`: the function gives back a value, and its docstring has no
+section `Returns`. `PR01`: a parameter is missing from the section
+`Parameters`. `GL08`: there is no docstring. Write the sections as the
+functions around yours do: Parameters, Returns (or Yields), Raises.
+
+**deptry.** It checks that the libraries the code imports are those that
+[pyproject.toml](../pyproject.toml) lists:
+
+```text
+geotech_extract/planted.py:18:8: DEP001 'requests' imported but missing from the dependency definitions
+```
+
+Use a library that is listed. A new library is a decision for the
+people who keep the package: every library must be kept up. If it is
+agreed, add it under "dependencies" in [pyproject.toml](../pyproject.toml),
+run uv sync --all-extras --dev (it also writes [uv.lock](../uv.lock)),
+and commit the two files together.
+
+**A link to a session in a commit message.** Nothing stops it when you
+commit. Then the test
+`tests/test_repo_hygiene.py::test_commit_messages_have_no_session_links`
+fails the next time the tests run, and the check on GitHub fails too. If
+it is your last commit, run git commit --amend: the message opens in your
+editor. Take the line out, save and close. For an older commit, ask for
+help before you change the history.
+
+**Data or a private path in a commit.**
+`tests/test_repo_hygiene.py::test_tracked_files_are_clean` fails when a
+file that git keeps holds a path of a home folder, an e-mail address, an
+API key or a link to a session. It also fails for a data file (`.csv`,
+`.db`, `.parquet`, `.xlsx`, `.pdf`, `.ags` and others). Take the file out
+of the commit. Tests make their files themselves, from made-up records.
+
+<!-- The py blocks from here on are excerpts of the code, held to it by the
+test of excerpts in tests/test_docs.py: ruff format must leave them as they are. -->
+<!-- fmt: off -->
+
+## 4. Python you will meet here
+
+Each part below names where the package uses a piece of Python, shows a
+few lines of it, and says what they do. Open the pointer, such as
+`geotech_extract/locks.py::LockHeldError`, and search for the name: you
+will see the same lines. A test fails when the code no longer holds them:
+`tests/test_docs.py::test_an_excerpt_of_the_code_is_in_the_definition_it_points_to`.
+Each part ends with a link to a fuller explanation.
+
+### Classes
+
+A class can be made from another class, which is named in brackets after
+it. `geotech_extract/locks.py::LockHeldError`:
+
+```py
+class LockHeldError(RuntimeError):
+    """Raised when a lock cannot be taken at once because others hold it."""
+```
+
+A `LockHeldError` is a kind of `RuntimeError`: `except RuntimeError` also
+catches it. The package names each of its errors in this way. Code
+raises one with `raise LockHeldError(...)`, and the command that ran the
+step catches it and prints one line that begins `Error:`.
+
+A function inside a class is a method. Its first parameter, self, is the
+object it is called on. With `@property` above it, you read it as a value,
+without brackets. In `geotech_extract/sync/layout.py::SourceLayout`:
+
+```py
+    root: Path
+
+    @property
+    def mirror(self) -> Path:
+```
+
+So `SourceLayout(root).mirror` gives the folder of the mirror: the method
+returns `self.root / "mirror"`.
+
+More: https://docs.python.org/3/tutorial/classes.html
+
+### Dataclasses
+
+A dataclass is a class that holds named values, its fields. Python writes
+the method that makes one for you. `geotech_extract/sync/plan.py::Limits`
+begins so:
+
+```py
+@dataclass(frozen=True)
+class Limits:
+```
+
+Below its docstring are its three fields, each with its type and its
+default:
+
+```py
+    max_archived_files: int = 100
+    max_records_gone: int = 20
+    max_fetched_files: int = 1000
+```
+
+`Limits(max_fetched_files=5000)` makes one with that value and the
+defaults for the other two. `frozen=True` means that a field cannot be
+changed once the object is made: `limits.max_fetched_files = 5` raises
+`FrozenInstanceError`. To have other values, make a new object, or a
+copy with `dataclasses.replace(limits, max_fetched_files=5)`. About half
+of the package's classes are frozen dataclasses: a value that cannot
+change cannot be changed by mistake in another part of the code.
+
+More: https://docs.python.org/3/library/dataclasses.html
+
+### Type hints
+
+After a name, `: int` says what kind of value it holds. After a function,
+`-> Path` says what it gives back. In
+`geotech_extract/sync/model.py::Action`:
+
+```py
+    kind: str
+    record_id: int
+    file_id: str | None
+    source: str | None
+    target: str | None
+    reason: str
+```
+
+`str | None` means a text, or None. An action on a whole record has no
+file, so its `file_id` is None. Other hints you will see:
+`list[str]` (a list of texts), `dict[str, int]` (a dictionary from text
+to whole numbers), `tuple[str, ...]` (a tuple of texts of any length).
+
+Python does not check the hints when the code runs. ty checks them before
+you commit and push (see [The checks a commit runs](#3-the-checks-a-commit-runs)).
+Read them as notes that a program has checked.
+
+More: https://docs.python.org/3/library/typing.html
+
+### Generators and yield
+
+A function with `yield` in it gives its values one at a time, as a loop
+asks for them, and not all at once in a list. In
+`geotech_extract/sync/store.py::Store._known_records`:
+
+```py
+for record_id, record_type, fields, *rest in self._connection.execute(
+    f"SELECT {_KNOWN_RECORD_COLUMNS} FROM record ORDER BY record_id"
+):
+    yield KnownRecord(record_id, record_type, json.loads(fields), *rest)
+```
+
+Each record of the sync's store is read when the loop of the caller asks
+for the next one, so the records are never all in memory at once.
+Written as yield from, it gives, one at a time, every value of another
+generator.
+
+More: https://docs.python.org/3/tutorial/classes.html#generators
+
+### Context managers and with
+
+A block `with ... as name:` does some work before the block and some
+after it, also when the block ends with an error. The package uses it for
+files, locks, databases and pools of processes.
+
+The decorator `@contextmanager` makes such a thing from a generator. The
+code before `yield` runs before the block; the value after `yield` is the
+one `as` names; the code after `yield` runs after the block.
+`geotech_extract/fileio.py::writing_text` begins so:
+
+```py
+@contextmanager
+def writing_text(final_path: Path) -> Generator[TextIO, None, None]:
+```
+
+and its body is:
+
+```py
+    with (
+        atomic_path(final_path) as temporary,
+        temporary.open("w", newline="", encoding="utf-8") as stream,
+    ):
+        yield stream
+```
+
+The caller writes to the file that `as` names. The text goes to a
+temporary file. When the block ends without an error, the file takes its
+final name. When it ends with an error, the temporary file is deleted,
+and the file that was there before stays as it was. So no reader ever
+sees half a file.
+
+A class can be used with `with` too, if it has the methods `__enter__`
+and `__exit__`: `geotech_extract/sync/store.py::Store.__enter__` lets you
+write `with Store(path) as store:`, and the store is closed after the
+block.
+
+More: https://docs.python.org/3/library/contextlib.html#contextlib.contextmanager
+
+### Decorators
+
+A line that begins with `@` above a `def` or a `class` is a decorator. It
+hands the function or class to another function, which changes it or
+records it. `@property`, `@dataclass` and `@contextmanager` above are
+decorators. Three more are common here.
+
+**The commands of gex.** The command-line library typer makes a command
+of each function marked `@app.command`. In
+`geotech_extract/cli.py::summary`:
+
+```py
+@app.command(help="Write the summary: one row for each record of the record index.")
+def summary(workspace: WorkspaceArgument) -> None:
+```
+
+The name of the function, `summary`, becomes the command `gex summary`,
+and `help` is the text that `gex summary --help` prints. Each parameter
+becomes an argument or an option. Its type hint says how typer reads it,
+in `geotech_extract/cli.py::WorkspaceArgument`:
+
+```py
+WorkspaceArgument = Annotated[
+    Path, typer.Argument(help="The workspace directory, as made by `gex init`.")
+]
+```
+
+`Annotated` adds to the type `Path` what typer must know: an argument,
+and its help. The commands of `gex sync` are marked `@sync_app.command`
+in the same file.
+
+**A store of answers.** `functools.lru_cache`, in
+`geotech_extract/cpt/names.py::_unit`:
+
+```py
+@lru_cache(maxsize=4096)
+def _unit(text: str) -> tuple[str, str, float] | None:
+```
+
+It keeps the answers for up to 4096 texts, those used last. When the
+same text comes again, the answer is given without the function being
+run. This is right only for a function whose answer depends on its
+arguments alone.
+
+**pytest.** `@pytest.fixture` and `@pytest.mark.parametrize` mark the
+fixtures and the lists of cases of the tests: see
+[pytest fixtures and parametrize](#pytest-fixtures-and-parametrize).
+
+More: https://docs.python.org/3/glossary.html#term-decorator and
+https://typer.tiangolo.com/
+
+### Functions passed as arguments
+
+A function can be given to another function, as any value can: without
+brackets, so that it is not called yet. The command `gex curate` hands
+the step to run, `geotech_extract/pipeline.py::curate`, to a helper that
+first takes the lock of the workspace. In `geotech_extract/cli.py::curate`:
+
+```py
+    _run_step(workspace, pipeline.curate)
+```
+
+`geotech_extract/cli.py::_run_step` calls it, once the lock is held:
+
+```py
+            step(target, config)
+```
+
+`functools.partial` makes a new function from a function and some of its
+arguments. In `geotech_extract/cpt/run.py::extract_cpt_soundings`:
+
+```py
+    read = functools.partial(
+        record_soundings,
+        parameters=parameters,
+        trace_dir=trace_dir,
+        failed_dir=failed_dir,
+    )
+```
+
+`read(folder)` is then `record_soundings(folder, parameters=..., ...)`:
+the workers of the stage call it with the folder of each record.
+
+**The sync's clock and transport.** The sync asks for the time, for a
+pause and for each request of the network through functions and objects
+that it is given. In `geotech_extract/sync/run.py::run`:
+
+```py
+    transport: Transport | None = None,
+    clock: Callable[[], float] = time.time,
+    sleep: Callable[[float], None] = time.sleep,
+```
+
+`Callable[[], float]` is a function that takes nothing and gives a
+number. In a real run these are the clock and the pause of Python, and
+the transport sends real requests. The tests give their own. In
+`tests/sync/test_client.py::test_the_251st_request_within_300_s_waits_until_the_first_is_300_s_old`:
+
+```py
+    time = FakeTime()
+    limiter = Limiter(store, clock=time.clock, sleep=time.sleep)
+```
+
+`FakeTime`, in `tests/sync/fake_api.py`, is a clock that moves only when
+something pauses, and a pause that does not wait. So a test of a limit of
+300 seconds runs in a moment.
+
+The transport is an object, not a function.
+`geotech_extract/sync/transport.py::Transport` says what it must have: a
+method open that sends a request and gives the answer. The real one is
+`geotech_extract/sync/transport.py::UrllibTransport`. The tests give
+`FakeNzgd`, of `tests/sync/fake_api.py`, which answers as NZGD does, so
+no test asks NZGD. This is what makes the sync testable: keep it so when
+you change the sync.
+
+More: https://docs.python.org/3/library/functools.html#functools.partial
+
+### SQL beyond SELECT
+
+The databases are SQLite files. Besides `SELECT`, the code uses these.
+
+**ATTACH.** It opens a second database on the same connection, under a
+name. In `geotech_extract/curate/combine.py::_attached`:
+
+```py
+    connection.execute("ATTACH DATABASE ? AS source", (read_only_uri(path),))
+    yield
+    connection.execute("DETACH DATABASE source")
+```
+
+While it is attached, the tables of the second file are
+`source.<table>`, and those of the first are `main.<table>`. The `?`
+stands for a value given beside the SQL, here the path, read-only. Give
+every value so. Only the names of tables and columns are written into the
+text of the SQL, as below.
+
+**INSERT ... SELECT.** It copies rows from one table into another. In
+`geotech_extract/curate/combine.py::_copy`:
+
+```py
+        copied[table.name] = connection.execute(
+            f"INSERT INTO main.{table.name} ({columns})"
+            f" SELECT {columns} FROM source.{table.name} {where}"
+        ).rowcount
+```
+
+**A transaction.** Writes between `BEGIN` and `COMMIT` are kept all
+together, or not at all. In
+`geotech_extract/sync/store.py::Store._transaction`:
+
+```py
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            yield connection
+            connection.execute("COMMIT")
+        except BaseException as error:
+```
+
+On an error, the lines below these undo every write of the block
+(`ROLLBACK`). So the store never keeps a part of a write. A connection
+of Python used with `with connection:` commits at the end of the block,
+or undoes the block's writes on an error. It does not close the
+connection.
+
+The script compare_databases.py, in step 8 of the recipe
+[Add a column name or a layout](tasks/add-a-column-name-or-layout.md#steps),
+uses ATTACH and `EXCEPT` to compare two databases.
+
+More: https://www.sqlite.org/lang_attach.html and
+https://www.sqlite.org/lang_transaction.html
+
+### File locks
+
+A [lock](glossary.md#lock) keeps two commands from changing the same
+files at once. In `geotech_extract/locks.py::hold`:
+
+```py
+        operation = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+        try:
+            fcntl.flock(descriptor, operation | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise LockHeldError(_refusal(path, shared=shared)) from error
+```
+
+`fcntl.flock` asks the operating system for a lock on a file. `LOCK_SH`
+is a shared lock: many commands that only read may hold it at once. `LOCK_EX`
+is a lock held alone, by a command that writes. `LOCK_NB` means: do not
+wait. If another command holds the lock, the command is refused at once,
+and its words name the holder. The operating system frees the lock when
+the process that held it ends, also by a crash. The lock of a workspace,
+`geotech_extract/workspace.py::Workspace.lock`, uses the library
+filelock in the same way.
+
+More: https://docs.python.org/3/library/fcntl.html#fcntl.flock
+
+### HTTP
+
+The sync asks NZGD's [API](glossary.md#api) over HTTP. A request names
+an address and carries headers, one of them the API key. The answer has
+a status (200 means that all went well) and a body, here in JSON. In
+`geotech_extract/sync/client.py::NzgdApi.count`:
+
+```py
+        request, body = self._ask_found("/Investigation/$count")
+        value = _json(request, body)
+        if not is_whole(value) or value < 0:
+            raise UnexpectedAnswer(
+                f"{request}: 200, but the body is not a whole number of 0 or more"
+            )
+```
+
+It asks how many records NZGD has. If the answer is not a whole number of
+0 or more, it does not guess: it raises `UnexpectedAnswer`, and the run
+stops. The requests themselves are sent by
+`geotech_extract/sync/transport.py::UrllibTransport`, with the library
+urllib of Python. Never send a request to NZGD to see what happens: read
+[Adapt to an API change](tasks/adapt-to-an-api-change.md) first.
+
+More: https://docs.python.org/3/library/urllib.request.html
+
+### Work in several processes
+
+`gex extract` reads many files. It starts several worker processes, one
+for each processor unless `--workers` says how many, and each reads one
+record at a time. In `geotech_extract/cpt/run.py::extract_cpt_soundings`:
+
+```py
+        imap_with_progress(
+            read,
+            record_dirs,
+            processes=os.cpu_count() if workers is None else workers,
+        ) as results,
+```
+
+`geotech_extract/pools.py::imap_with_progress` hands the folder of each
+record to a worker, which runs `read` on it, and gives the results back in
+the order of the folders, under a progress bar. Each worker is a Python
+of its own. It cannot change a variable of the main process: it can only
+give back a result. An error that a worker does not catch reaches the
+main process when its result is asked for, and the stage stops.
+
+More: https://docs.python.org/3/library/multiprocessing.html
+
+### pytest fixtures and parametrize
+
+A test asks for a fixture by naming it as a parameter. pytest runs the
+fixture first, and gives the test what the fixture gave. In
+`tests/conftest.py::built`:
+
+```py
+@pytest.fixture(scope="session")
+def built(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
+```
+
+`scope="session"` makes it once for the whole run of pytest (see
+[The fixture built](#the-fixture-built)). Its parameter, tmp_path_factory,
+is a fixture of pytest itself: it makes new folders that pytest deletes
+later. A test that needs one empty folder asks for tmp_path, another
+fixture of pytest.
+
+`@pytest.mark.parametrize` runs one test once for each case of a list.
+In `tests/test_repo_hygiene.py::test_path_violations_accepts`:
+
+```py
+@pytest.mark.parametrize(
+    "path",
+    ["geotech_extract/cli.py", "README.md", ".github/workflows/ci.yml", "uv.lock"],
+)
+def test_path_violations_accepts(path: str) -> None:
+    assert path_violations(path, 100) == []
+```
+
+This is four tests, one for each path. When one fails, its name shows
+the case in square brackets.
+
+More: https://docs.pytest.org/en/stable/how-to/fixtures.html and
+https://docs.pytest.org/en/stable/how-to/parametrize.html
+
+### Virtual environments and uv
+
+The package and the libraries it needs live in `.venv`, a folder of the
+clone: a virtual environment. It is apart from the rest of your computer,
+so its versions of the libraries are its own.
+
+- uv sync --all-extras --dev makes `.venv`, or brings it up to date, from
+  [pyproject.toml](../pyproject.toml) (the libraries the package needs)
+  and [uv.lock](../uv.lock) (the exact version of each).
+- uv run runs a command in `.venv`, such as uv run pytest or uv run gex.
+- uvx runs a tool that is not in `.venv`, such as npdlint or lefthook,
+  from uv's own store.
+
+There is no Python code to show here.
+
+More: https://docs.astral.sh/uv/
+
+## 5. Make a change safely
+
+### A test first
+
+Write a test that shows what the code should do. Run it, and see it fail.
+Then change the code until it passes. The test then keeps the change
+from being undone later.
+
+An example from the history of the package: commit 1229bfc. A unit of a
+CPT header written `kN/mÂ²` was read as no unit. The two bytes of "²" in
+UTF-8 had been read as two characters, "Â²". First, a test of three
+cases was added in
+`tests/cpt/test_names.py::test_a_raised_2_written_in_a_broken_encoding_is_a_raised_2`:
+
+```py
+        ("u2 (kN/m\u00c2\u00b2)", "u", "kn/m2"),
+        ("qc (MN/m\u00c2\u00b2)", "qc", "mn/m2"),
+        ("kN/m\u00c2\u00b2", None, "kn/m2"),
+```
+
+Each case is a cell, the quantity it names and its unit. Run without the
+change, the test failed three times, as
+[What a failure looks like](#what-a-failure-looks-like) shows. Then one line
+of `geotech_extract/cpt/names.py::_unit` changed, with a comment that says
+why:
+
+```py
+    # "²" written in UTF-8 and read a byte a character is "Â²" ("â²" in
+    # lower case).
+    unit = text.replace(" ", "").replace("â²", "2").replace("²", "2").replace("^", "")
+```
+
+The test passed, and so did the other tests of `tests/cpt`. The commit
+holds the test, the change and an entry in the CHANGELOG. To see it whole:
+
+```bash
+git show 1229bfc
+```
+
+### Show that nothing stored changed
+
+"Stored" means every file that a build leaves to keep or to hand over:
+the results under `results/` with their statements, the databases, and
+the reports under `reports/`. A change that is not meant to change them
+must leave them as they were. The tests do not show this: only a
+comparison of a build before and after the change shows it.
+
+The [steps](tasks/add-a-column-name-or-layout.md#steps) of the recipe
+Add a column name or a layout show how. In short:
+
+1. Try your change on the practice workspace first (see
+   [Getting started](getting-started.md)), then on a workspace of the
+   real data.
+2. Before you change the code, keep a copy of `results/`, `databases/`
+   and `reports/` of the workspace (step 3 of the recipe).
+3. Change the code. Run again the step that your change touches, and
+   each step after it up to `gex curate`. For a change of a stage, that is
+   `gex extract --only <stage>`, then `gex build-db` and `gex curate`. For
+   a change of curation, it is `gex curate` alone.
+4. Compare with the copy (step 8 of the recipe): diff -rq for the
+   folders, and the recipe's script compare_databases.py for the
+   databases.
+
+Know what to expect when nothing changed. On the practice workspace,
+with no change of the code, diff -rq still lists the statement of each
+stage that ran again, such as `results/statements/cpt.json`: a statement
+holds the time of its run. It lists each database too: each holds the id
+and the time of its build. The reports differ in nothing, and
+compare_databases.py prints nothing, for `curated.db`,
+`as_extracted.db` and `site_context.db`. Any other line is a change:
+find out why before you go on.
+
+### A change that is meant to change what is stored
+
+Such a change needs three things:
+
+- **A decision of a person** who is responsible for the databases. Write
+  down what changes, and why.
+- **An entry in [CHANGELOG.md](../CHANGELOG.md)**, under "Unreleased",
+  in "Changed", "Fixed", "Added" or "Removed": what the package now does,
+  and how many records or tests it changes, from your comparison. Name a
+  record by NZGD's id only, and only where it helps. Never write a file
+  name, a sheet name, a person's name or an address from a source file.
+- **A proof:** the comparison above, with every difference explained.
+
+Then build again from `gex index` to `gex curate` with the new code. The
+results of one build must all come from one commit of the code: never
+hand over a build of mixed results. The recipe says how to check this,
+in [Before you hand the databases
+over](tasks/add-a-column-name-or-layout.md#before-you-hand-the-databases-over).
+
+### What never to do to find out
+
+- **Never ask NZGD to see what happens:** no `gex sync run`, no
+  `gex sync verify` and no script that sends a request to the API,
+  without the word of the person who is responsible for the sync. NZGD
+  limits the requests that a client may send, and a listing of all of
+  NZGD takes about 90 minutes of requests. Never run two of these at
+  once. The tests answer every request of the sync with the fake API.
+- **Never give a dangerous option to see what it does.** Each is right
+  only in one case, which the glossary and the recipes name:
+  - the option that begins a new registry of ids, which gives every
+    record and test new ids, and is right only for the very first build
+    of a set of data ([first build](glossary.md#first-build)):
+    `--first-build`;
+  - the option that lets a build retire, for ever, the ids of every test
+    it does not find, which is right only when those tests have truly
+    left the source ([mass retirement](glossary.md#mass-retirement)):
+    `--allow-mass-retirement`;
+  - the option that carries out a plan that a safeguard stopped, and
+    fetches, archives and renames every file the plan names, which is
+    right only once a person has found every action of the plan right
+    ([safeguard](glossary.md#safeguard)): `--allow-large-plan`;
+  - the option that ends an unfinished run of the sync by hand, after
+    which the next run lists NZGD again from the start, which is right
+    only when the plan no longer fits the folder
+    ([abandon](glossary.md#abandon)): `--abandon`.
+- **Never move, delete or change by hand** a file of the mirror, the
+  archive, the sync's store or the registry of ids. The package keeps
+  them in step with each other; a change by hand breaks that.
+
+### Ask an assistant for help
+
+A coding assistant can help you read and change the code. Before it does,
+have it read [AGENTS.md](../AGENTS.md) at the top of the repository: it
+holds the rules of this page in short. Claude Code, one such assistant,
+reads it by itself, through `CLAUDE.md`.
+
+- Never paste a source file, a sheet, a row of a result, a log of a run
+  or an answer of NZGD's API into a chat with an assistant, or into an
+  issue. They hold names and addresses of people. Paste the words of an
+  error, NZGD's id of a record, counts, and the names of columns.
+- Read each change that it proposes, and run the tests and the gates
+  yourself.
+- It must not run `gex sync run` or `gex sync verify`, nor give a
+  dangerous option, unless you decided so yourself, as above.
+
+## 6. Where to change what
+
+| To change | Where | The tests that guard it | Then |
+| --- | --- | --- | --- |
+| a column name of a CPT table, or a label of a supplemental value | the recipe [Add a column name or a layout](tasks/add-a-column-name-or-layout.md) | `tests/cpt`, `tests/test_parameters.py`, `tests/test_config.py` | the recipe's step 8 |
+| how a header cell of a CPT table is read, or a unit in it | `geotech_extract/cpt/names.py::read_cell`; the units are `geotech_extract/cpt/names.py::_UNITS`, read by `geotech_extract/cpt/names.py::_unit` | `tests/cpt/test_names.py`, then `tests/cpt` | `gex extract --only cpt`; then the recipe's step 8: the report of the sheets, and the columns |
+| a new kind of file | the endings of the names of files that the stages read: `geotech_extract/files/suffixes.py`; how a workbook or a text file is read into cells: `geotech_extract/files/sheets.py::read_grids`; which files a stage reads: the code of the stage, from [How the package works](how-it-works.md#4-the-results-gex-extract) | `tests/files`, and the folder of tests of each stage that reads it | `gex extract` of those stages, then compare |
+| a rule of curation | `geotech_extract/curate/`: the text at the top of `geotech_extract/curate/run.py` lists the passes; the rules in words are in the README, [What curation decides](../README.md#what-curation-decides) | `tests/curate` | `gex curate` alone; compare `curated.db` and `reports/curation/` |
+| a table or a column of the databases | `geotech_extract/db/shape.py`, where each is declared once; those of the Vs30 estimates in `geotech_extract/vs30/shape.py`; the version of the shape is `geotech_extract/db/schema.py::SCHEMA_VERSION` | `tests/db`, `tests/vs30/test_shape.py`, `tests/test_docs.py` | this changes what is stored: see [A change that is meant to change what is stored](#a-change-that-is-meant-to-change-what-is-stored), and the README's section [The databases](../README.md#the-databases) |
+| how the sync asks NZGD, or reads its answers | the recipe [Adapt to an API change](tasks/adapt-to-an-api-change.md); `geotech_extract/sync/client.py::NzgdApi` and `geotech_extract/sync/listing.py::parse_record` | `tests/sync` (on the fake API), `tests/test_catalog_columns.py` | the recipe's step 6; its step 7 asks NZGD, so only with the word of the person responsible for the sync |
+| a setting under `[parameters]` | `geotech_extract/resources/defaults.toml` (each with a comment), checked by `geotech_extract/parameters.py` | `tests/test_parameters.py`, `tests/test_config.py` | extract again with the stage that reads it: `gex build-db` refuses results made with other settings |
+| a command or an option of gex | `geotech_extract/cli.py` | `tests/test_cli.py`, `tests/test_docs.py` (the commands of the guides) | the README's section [Usage](../README.md#usage), and the recipe that uses it |
+
+The other files of `geotech_extract/sync/` keep the mirror, the archive
+and the store safe when a run stops at any point. Read the text at the top
+of a file before you change it. Change them only to mend a fault that a
+test of `tests/sync` shows, and run every test of `tests/sync` after.
