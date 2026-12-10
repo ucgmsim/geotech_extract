@@ -634,14 +634,14 @@ def standing_rows(state: State, conflicts: Sequence[Conflict]) -> list[dict]:
                 given_by = _given_by(state)
             cpt_id = given_by.get((decided.of_sheet, decided.column))
         if cpt_id is not None:
-            stands = (
+            standing_cpt_id = (
                 cpt_id
                 if state.standing((CPT, cpt_id))
                 else state.folded[CPT, cpt_id].into
             )
-            record_id = state.holder((CPT, stands))
-            kept = state.values_of(state.sounding(stands))[decided.column]
-            if (stands, record_id, kept) != (
+            record_id = state.holder((CPT, standing_cpt_id))
+            kept = state.values_of(state.sounding(standing_cpt_id))[decided.column]
+            if (standing_cpt_id, record_id, kept) != (
                 decided.cpt_id,
                 decided.record_id,
                 decided.kept,
@@ -651,7 +651,11 @@ def standing_rows(state: State, conflicts: Sequence[Conflict]) -> list[dict]:
                 else:
                     why = KEPT_BY_THE_SOUNDING
                 decided = replace(
-                    decided, record_id=record_id, cpt_id=stands, kept=kept, why=why
+                    decided,
+                    record_id=record_id,
+                    cpt_id=standing_cpt_id,
+                    kept=kept,
+                    why=why,
                 )
         made.append(_row(state, decided))
     return made
