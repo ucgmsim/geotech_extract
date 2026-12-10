@@ -19,6 +19,7 @@ import pytest
 import geotech_extract
 from geotech_extract import locks, pipeline, registry_place, source_places
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
+from geotech_extract.db import schema
 from geotech_extract.db.registry import Registry, Standing
 from geotech_extract.errors import PipelineError
 from geotech_extract.inputs import InputError
@@ -3884,21 +3885,40 @@ def test_a_build_lets_a_mass_retirement_through_only_where_asked_and_names_the_o
 
 
 def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
-    built: SimpleNamespace, workspace: Workspace
+    built: SimpleNamespace, workspace: Workspace, capsys: pytest.CaptureFixture[str]
 ) -> None:
     layout = Layout(workspace)
-    with pytest.raises(
-        PipelineError, match="the as-extracted database not found.*gex build-db"
-    ):
+    # A workspace with no build: the words lead to the workspace of the last
+    # build, and away from gex build-db, which would begin no registry here.
+    with pytest.raises(PipelineError) as raised:
         pipeline.restore_registry(workspace, config())
+    assert str(raised.value) == (
+        f"there is no as-extracted database at {layout.as_extracted_db} to make "
+        "the registry from. Give the workspace of the last build made with this "
+        "registry: `gex restore-registry <workspace of the last build>`. Do not "
+        "run `gex build-db` here first (read The registry of ids is missing, in "
+        "docs/tasks/run-a-sync-and-a-build.md)."
+    )
     layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(built.as_extracted, layout.as_extracted_db)
+    capsys.readouterr()
 
     pipeline.restore_registry(workspace, config())
 
     registry = workspace.root / "state" / "id_registry.db"
     assert Registry(registry).standing(layout.as_extracted_db) == Standing(
         behind=[], ahead=[], disagreeing=[]
+    )
+    # The line says which build the registry was made from, and that the ids
+    # of a later build are not in it.
+    build_id = schema.read_build_info(layout.as_extracted_db).build_id
+    ids = len(Registry(registry).rows())
+    assert ids > 0
+    assert capsys.readouterr().out == (
+        f"{registry.resolve()}: made again from as_extracted.db, the database of "
+        f"build {build_id}, with its {ids} ids. It lacks the ids of any later "
+        "build made with this registry: if there was one, read The registry of "
+        "ids is missing, in docs/tasks/run-a-sync-and-a-build.md.\n"
     )
     before = registry.read_bytes()
     # A registry is never written over, and nothing is asked of the reader
@@ -4128,6 +4148,7 @@ def test_restore_registry_names_the_registry_by_its_full_path(
     pipeline.restore_registry(workspace, config())
 
     registry = (workspace.root / "state" / "id_registry.db").resolve()
-    assert capsys.readouterr().out == (
-        f"{registry}: made again from {layout.as_extracted_db.name}\n"
+    assert capsys.readouterr().out.startswith(
+        f"{registry}: made again from {layout.as_extracted_db.name}, the database "
+        "of build "
     )

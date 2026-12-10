@@ -921,7 +921,9 @@ gex restore-registry "$NEW"
 gex restore-registry "$LAST"
 ```
 
-   You see `<path>: made again from as_extracted.db`. The path must be
+   You see
+   `<path>: made again from as_extracted.db, the database of build <build id>, with its <n> ids ...`.
+   The path must be
    `<root>/nzgd/state/id_registry.db`.
 
 3. Run `gex build-db "$NEW"` again.
@@ -936,7 +938,7 @@ If the workspace of the last build is gone but you have its
 workspace before its build, then give `gex restore-registry "$NEW"`.
 
 If you give a workspace that has no build, `gex restore-registry` answers
-`the as-extracted database not found at <path>; run gex build-db first`.
+`there is no as-extracted database at <path> to make the registry from ...`.
 Do not run `gex build-db` there: with no registry and no database, it
 names the option that begins a new registry, and you are back at the
 start. Give the workspace of the last build.
@@ -1238,7 +1240,7 @@ a sync until `gex build-db` has ended.
 
 ### `gex restore-registry`
 
-#### `the as-extracted database not found at <path>; run gex build-db first`
+#### `there is no as-extracted database at <path> to make the registry from`
 
 Usual cause: you gave a workspace with no build, such as a new one.
 

@@ -2661,7 +2661,8 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
         its rows are looked for until it is written; what is at its place is
         looked at before the lock too (a folder, or a file that is not a
         registry, is refused). One line names the registry made, by its full
-        path.
+        path, the build whose database it was made from and how many ids it
+        holds, and says that the ids of a later build are not in it.
 
     Raises
     ------
@@ -2679,9 +2680,19 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
         is written.
     """
     layout = Layout(workspace)
-    _require(layout.as_extracted_db, "the as-extracted database", "gex build-db")
+    if not layout.as_extracted_db.is_file():
+        # Not the words of _require: gex build-db, run here first, would
+        # number afresh or lead to --first-build.
+        raise PipelineError(
+            f"there is no as-extracted database at {layout.as_extracted_db} to "
+            "make the registry from. Give the workspace of the last build made "
+            f"with this registry: `{RESTORE_COMMAND} <workspace of the last "
+            "build>`. Do not run `gex build-db` here first (read The registry "
+            "of ids is missing, in docs/tasks/run-a-sync-and-a-build.md)."
+        )
     registry = checked_registry(workspace, config, RESTORE_COMMAND)
 
+    from geotech_extract.db import schema
     from geotech_extract.db.registry import Registry
 
     with holding_the_registry(workspace, config, registry, RESTORE_COMMAND):
@@ -2694,8 +2705,14 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
                 "nothing to make again"
             )
         registry.parent.mkdir(parents=True, exist_ok=True)
-        Registry.restore(registry, layout.as_extracted_db)
-    say(f"{registry.resolve()}: made again from {layout.as_extracted_db.name}")
+        ids = len(Registry.restore(registry, layout.as_extracted_db).rows())
+    build = schema.read_build_info(layout.as_extracted_db).build_id
+    say(
+        f"{registry.resolve()}: made again from {layout.as_extracted_db.name}, the "
+        f"database of build {build}, with its {ids} ids. It lacks the ids of any "
+        "later build made with this registry: if there was one, read The registry "
+        "of ids is missing, in docs/tasks/run-a-sync-and-a-build.md."
+    )
 
 
 def summarise(workspace: Workspace, config: RunConfig) -> None:

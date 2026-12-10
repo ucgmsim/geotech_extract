@@ -98,6 +98,15 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     behind its database no longer name the Python function
     `geotech_extract.db.registry.Registry.restore`, nor say twice how the
     registry is made again.
+  - `gex restore-registry`, in a workspace with no as-extracted database,
+    said `the as-extracted database not found at <path>; run gex build-db
+    first`, which leads to the option that begins a new registry. It now
+    says `there is no as-extracted database at <path> to make the registry
+    from`, asks for the workspace of the last build made with the registry,
+    and says not to run `gex build-db` there first. Its line of success,
+    `<path>: made again from as_extracted.db`, now goes on `, the database
+    of build <build id>, with its <n> ids`, and says that the ids of any
+    later build made with the registry are not in it.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of
