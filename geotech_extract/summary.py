@@ -23,6 +23,7 @@ change them.
 
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -168,6 +169,342 @@ def _chosen(sheets: Sequence[Sheet]) -> dict[str, object]:
     return chosen
 
 
+@dataclass(frozen=True)
+class _Curated:
+    """What the summary reads of the curated database and its site context.
+
+    Attributes
+    ----------
+    records : list[dict[str, object]]
+        Every record, as :func:`geotech_extract.read.records` gives it.
+    soundings : dict[int, list[dict[str, object]]]
+        The soundings of each record.
+    boreholes : dict[int, list[dict[str, object]]]
+        The boreholes of each record.
+    profiles : dict[int, list[dict[str, object]]]
+        The velocity profiles of each record.
+    dilatometers : dict[int, list[dict[str, object]]]
+        The dilatometer tests of each record.
+    names : dict[object, dict[str, object]]
+        The place names of each record, by its ``record_id``.
+    models : dict[object, dict[str, object]]
+        The model values of each record, by its ``record_id``.
+    sheets : dict[int, list[Sheet]]
+        The sheets of each record, but those of a sounding that curation
+        left out.
+    rejected : dict[object, object]
+        The ``record_id`` of each rejected record, by its NZGD id.
+    """
+
+    records: list[dict[str, object]]
+    soundings: dict[int, list[dict[str, object]]]
+    boreholes: dict[int, list[dict[str, object]]]
+    profiles: dict[int, list[dict[str, object]]]
+    dilatometers: dict[int, list[dict[str, object]]]
+    names: dict[object, dict[str, object]]
+    models: dict[object, dict[str, object]]
+    sheets: dict[int, list[Sheet]]
+    rejected: dict[object, object]
+
+
+def _read_curated(curated: Path, site_context: Path) -> _Curated:
+    """Read what the summary needs of the curated database and its site context.
+
+    Parameters
+    ----------
+    curated : Path
+        The curated database.
+    site_context : Path
+        The site context of the same build.
+
+    Returns
+    -------
+    _Curated
+        What was read. The database is closed again.
+
+    Raises
+    ------
+    SummaryError
+        If the databases cannot be opened (:func:`geotech_extract.read.open_database`).
+    """
+    try:
+        con = read.open_database(curated, site_context)
+    except read.ReadError as error:
+        raise SummaryError(str(error)) from error
+    try:
+        records = _plain(read.records(con))
+        soundings = _by_record(_plain(read.soundings(con)))
+        boreholes = _by_record(_plain(read.boreholes(con)))
+        profiles = _by_record(_plain(read.velocity_profiles(con)))
+        dilatometers = _by_record(_plain(read.dilatometer_tests(con)))
+        names = {row["record_id"]: row for row in _plain(read.place_names(con))}
+        models = {row["record_id"]: row for row in _plain(read.model_values(con))}
+        # A sounding that curation left out has no row, and its findings
+        # would read as those of a sheet that gave no trace: what such a
+        # sheet states is let go of with it, as curation does.
+        # reading_key is what the registry of ids knows a reading by: for a
+        # sounding, the JSON list [file, sheet, ""]. Its first two items
+        # are the file and the sheet of the sounding.
+        left_out = {
+            (record_id, *json.loads(key)[:2])
+            for record_id, key in con.execute(
+                "SELECT j.record_id, g.reading_key FROM rejected_test j"
+                " JOIN id_registry g ON g.kind = j.test_kind AND g.id = j.test_id"
+                " WHERE j.test_kind = ?",
+                (shape.CPT,),
+            )
+        }
+        sheets: dict[int, list[Sheet]] = {}
+        for sheet in picture.read_sheets(con):
+            place = (sheet.record_id, sheet.source_file, sheet.source_sheet or "")
+            if sheet.cpt_id is None and place in left_out:
+                continue
+            sheets.setdefault(sheet.record_id, []).append(sheet)
+        rejected = {
+            number: record_id
+            for number, record_id in con.execute(
+                "SELECT g.source_record_id, j.record_id FROM rejected_record j"
+                " JOIN id_registry g ON g.kind = 'record' AND g.id = j.record_id"
+            )
+        }
+    finally:
+        con.close()
+    return _Curated(
+        records=records,
+        soundings=soundings,
+        boreholes=boreholes,
+        profiles=profiles,
+        dilatometers=dilatometers,
+        names=names,
+        models=models,
+        sheets=sheets,
+        rejected=rejected,
+    )
+
+
+def _refuse_another_index(
+    curated: Path,
+    index: Path,
+    by_number: dict[str, dict[str, object]],
+    listed: pd.DataFrame,
+) -> None:
+    """Refuse a record index that is not the one the database was built from.
+
+    Parameters
+    ----------
+    curated : Path
+        The curated database.
+    index : Path
+        The record index given.
+    by_number : dict[str, dict[str, object]]
+        The records of the database, by their NZGD id.
+    listed : pd.DataFrame
+        The rows of the index.
+
+    Raises
+    ------
+    SummaryError
+        If the index lacks a record that the database holds, or is not, by
+        its SHA-256, the index that ``build_info.catalog`` of the database
+        names.
+    """
+    missing = sorted(
+        set(by_number) - {str(int(number)) for number in listed["nzgd_id"]}, key=natural
+    )
+    if missing:
+        raise SummaryError(
+            f"{index} lacks records that {curated} holds, so it is not the index "
+            f"the database was built from: {', '.join(missing[:20])}"
+        )
+    # One made again since lists the records of the database and more, or
+    # the same records otherwise: each row would mix the two catalogs.
+    _, _, built_from = schema.read_build_info(curated).catalog.rpartition(" sha256:")
+    if sha256_file(index) != built_from:
+        raise SummaryError(
+            f"{index} is not the record index that {curated} was built from (its"
+            " build_info.catalog names that one by its SHA-256): build the"
+            " databases again from this index (gex extract, gex build-db, gex"
+            " curate)"
+        )
+
+
+def _depths(of_the_soundings: list[dict[str, object]]) -> tuple[object, object]:
+    """Give the shallowest and the deepest depth of a record's soundings.
+
+    Parameters
+    ----------
+    of_the_soundings : list[dict[str, object]]
+        The soundings of a record.
+
+    Returns
+    -------
+    tuple[object, object]
+        The smallest ``min_depth_m`` and the largest ``max_depth_m`` of
+        the soundings that have one; None where none has.
+    """
+    shallowest = min(
+        (  # ty: ignore[invalid-argument-type]
+            sounding["min_depth_m"]
+            for sounding in of_the_soundings
+            if sounding["min_depth_m"] is not None
+        ),
+        default=None,
+    )
+    deepest = max(
+        (  # ty: ignore[invalid-argument-type]
+            sounding["max_depth_m"]
+            for sounding in of_the_soundings
+            if sounding["max_depth_m"] is not None
+        ),
+        default=None,
+    )
+    return shallowest, deepest
+
+
+def _source_files(
+    tests: Sequence[dict[str, object]], sheets: Sequence[Sheet]
+) -> str | None:
+    """Name the files of a record's tests and sheets, each once.
+
+    Parameters
+    ----------
+    tests : Sequence[dict[str, object]]
+        The record's soundings, boreholes, velocity profiles and dilatometer
+        tests, in that order.
+    sheets : Sequence[Sheet]
+        The record's sheets; none for a merged record.
+
+    Returns
+    -------
+    str or None
+        The files joined by ``"; "``, in the order first met; None where
+        there is none.
+    """
+    # A borehole names, besides the file of its reading, the files
+    # its tests and its layers were taken from: another of the
+    # record's, or one of a record merged into it.
+    files = [
+        str(file)
+        for test in tests
+        for file in (
+            test["source_file"],
+            test.get("spt_source_file"),
+            test.get("soil_source_file"),
+        )
+        if file is not None
+    ]
+    files.extend(sheet.source_file for sheet in sheets)
+    return "; ".join(dict.fromkeys(files)) or None
+
+
+def _row_of_record(
+    of_the_index: pd.Series,
+    by_number: dict[str, dict[str, object]],
+    held: _Curated,
+    carried: list[str],
+) -> dict[str, object]:
+    """Make the row of the summary of one record of the index.
+
+    Parameters
+    ----------
+    of_the_index : pd.Series
+        The row of the record in the record index.
+    by_number : dict[str, dict[str, object]]
+        The records of the database, by their NZGD id.
+    held : _Curated
+        What the databases hold.
+    carried : list[str]
+        The columns of ``CARRIED`` that the index has.
+
+    Returns
+    -------
+    dict[str, object]
+        The row, by ``COLUMNS``.
+    """
+    number = str(int(of_the_index["nzgd_id"]))
+    # What the index says, of a record the database may hold nothing of:
+    # the build never read it, and nothing of it is refused here. The
+    # summary shows no time of a record, and a state that is not known
+    # gives no status.
+    described = index_records.listed(of_the_index)
+    row: dict[str, object] = dict.fromkeys(COLUMNS)
+    row["source_record_id"] = number
+    row["availability"] = NO_DATA
+    row["source_status"] = index_records.status_of(of_the_index)
+    row.update({column: described[column] for column in _OF_THE_RECORD})
+    row.update(dict.fromkeys(_COUNTS, 0))
+    row.update({column: of_the_index[column] for column in carried})
+    record = by_number.get(number)
+    if record is None and number in held.rejected:
+        row["record_id"] = held.rejected[number]
+        row["availability"] = REJECTED
+    if record is not None:
+        record_id = int(record["record_id"])  # ty: ignore[invalid-argument-type]
+        row["record_id"] = record_id
+        row["source_status"] = record["source_status"]
+        row.update({column: record[column] for column in _OF_THE_RECORD})
+        into = record["merged_into_source_record_id"]
+        row["availability"] = HAS_DATA if into is None else MERGED
+        row["merged_into_source_record_id"] = into
+        of_the_soundings = held.soundings.get(record_id, [])
+        of_the_boreholes = held.boreholes.get(record_id, [])
+        of_the_profiles = held.profiles.get(record_id, [])
+        of_the_dilatometers = held.dilatometers.get(record_id, [])
+        row["sounding_count"] = len(of_the_soundings)
+        row["borehole_count"] = len(of_the_boreholes)
+        row["vs_profile_count"] = sum(
+            profile["wave_type"] == "S" for profile in of_the_profiles
+        )
+        row["vp_profile_count"] = sum(
+            profile["wave_type"] == "P" for profile in of_the_profiles
+        )
+        row["dilatometer_test_count"] = len(of_the_dilatometers)
+        if of_the_soundings:
+            # Of the soundings that have a depth; where none has, the
+            # record has none, as a record without a sounding.
+            shallowest, deepest = _depths(of_the_soundings)
+            row["min_depth_m"] = shallowest
+            row["max_depth_m"] = deepest
+        if into is None:
+            row.update(_chosen(held.sheets.get(record_id, [])))
+        if of_the_boreholes:
+            row.update(
+                {
+                    column: of_the_boreholes[0][of]
+                    for column, of in _OF_THE_BOREHOLE.items()
+                }
+            )
+        # The files of the sheets are named only for a record that was not
+        # merged, as its values are chosen only then (above).
+        of_the_sheets = []
+        if into is None:
+            of_the_sheets = held.sheets.get(record_id, [])
+        row["source_files"] = _source_files(
+            [
+                *of_the_soundings,
+                *of_the_boreholes,
+                *of_the_profiles,
+                *of_the_dilatometers,
+            ],
+            of_the_sheets,
+        )
+        if record_id in held.names:
+            row.update(
+                {
+                    column: held.names[record_id][column]
+                    for column in shape.PLACE_COLUMNS
+                }
+            )
+        if record_id in held.models:
+            row.update(
+                {
+                    model.name: held.models[record_id][model.name]
+                    for model in shape.MODELS
+                }
+            )
+    return row
+
+
 def write_summary(curated: Path, site_context: Path, index: Path, summary: Path) -> int:
     """Write the summary of a build.
 
@@ -228,176 +565,20 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         needed_for="the summary is of the curated database",
         error=SummaryError,
     )
-    try:
-        con = read.open_database(curated, site_context)
-    except read.ReadError as error:
-        raise SummaryError(str(error)) from error
-    try:
-        records = _plain(read.records(con))
-        soundings = _by_record(_plain(read.soundings(con)))
-        boreholes = _by_record(_plain(read.boreholes(con)))
-        profiles = _by_record(_plain(read.velocity_profiles(con)))
-        dilatometers = _by_record(_plain(read.dilatometer_tests(con)))
-        names = {row["record_id"]: row for row in _plain(read.place_names(con))}
-        models = {row["record_id"]: row for row in _plain(read.model_values(con))}
-        # A sounding that curation left out has no row, and its findings
-        # would read as those of a sheet that gave no trace: what such a
-        # sheet states is let go of with it, as curation does.
-        # reading_key is what the registry of ids knows a reading by: for a
-        # sounding, the JSON list [file, sheet, ""]. Its first two items
-        # are the file and the sheet of the sounding.
-        left_out = {
-            (record_id, *json.loads(key)[:2])
-            for record_id, key in con.execute(
-                "SELECT j.record_id, g.reading_key FROM rejected_test j"
-                " JOIN id_registry g ON g.kind = j.test_kind AND g.id = j.test_id"
-                " WHERE j.test_kind = ?",
-                (shape.CPT,),
-            )
-        }
-        sheets: dict[int, list[Sheet]] = {}
-        for sheet in picture.read_sheets(con):
-            place = (sheet.record_id, sheet.source_file, sheet.source_sheet or "")
-            if sheet.cpt_id is None and place in left_out:
-                continue
-            sheets.setdefault(sheet.record_id, []).append(sheet)
-        rejected = {
-            number: record_id
-            for number, record_id in con.execute(
-                "SELECT g.source_record_id, j.record_id FROM rejected_record j"
-                " JOIN id_registry g ON g.kind = 'record' AND g.id = j.record_id"
-            )
-        }
-    finally:
-        con.close()
-    sources = sorted({str(record["source"]) for record in records})
+    held = _read_curated(curated, site_context)
+    sources = sorted({str(record["source"]) for record in held.records})
     if len(sources) > 1:
         raise SummaryError(
             f"{curated} holds records of the sources {', '.join(sources)}; the "
             "summary is of the index of one source"
         )
-    by_number = {str(record["source_record_id"]): record for record in records}
+    by_number = {str(record["source_record_id"]): record for record in held.records}
     listed = read_index(index, empty_only=True)
-    missing = sorted(
-        set(by_number) - {str(int(number)) for number in listed["nzgd_id"]}, key=natural
-    )
-    if missing:
-        raise SummaryError(
-            f"{index} lacks records that {curated} holds, so it is not the index "
-            f"the database was built from: {', '.join(missing[:20])}"
-        )
-    # One made again since lists the records of the database and more, or
-    # the same records otherwise: each row would mix the two catalogs.
-    _, _, built_from = schema.read_build_info(curated).catalog.rpartition(" sha256:")
-    if sha256_file(index) != built_from:
-        raise SummaryError(
-            f"{index} is not the record index that {curated} was built from (its"
-            " build_info.catalog names that one by its SHA-256): build the"
-            " databases again from this index (gex extract, gex build-db, gex"
-            " curate)"
-        )
+    _refuse_another_index(curated, index, by_number, listed)
     carried = [column for column in CARRIED if column in listed.columns]
     rows = []
     for _, of_the_index in listed.iterrows():
-        number = str(int(of_the_index["nzgd_id"]))
-        # What the index says, of a record the database may hold nothing of:
-        # the build never read it, and nothing of it is refused here. The
-        # summary shows no time of a record, and a state that is not known
-        # gives no status.
-        described = index_records.listed(of_the_index)
-        row: dict[str, object] = dict.fromkeys(COLUMNS)
-        row["source_record_id"] = number
-        row["availability"] = NO_DATA
-        row["source_status"] = index_records.status_of(of_the_index)
-        row.update({column: described[column] for column in _OF_THE_RECORD})
-        row.update(dict.fromkeys(_COUNTS, 0))
-        row.update({column: of_the_index[column] for column in carried})
-        record = by_number.get(number)
-        if record is None and number in rejected:
-            row["record_id"] = rejected[number]
-            row["availability"] = REJECTED
-        if record is not None:
-            record_id = int(record["record_id"])  # ty: ignore[invalid-argument-type]
-            row["record_id"] = record_id
-            row["source_status"] = record["source_status"]
-            row.update({column: record[column] for column in _OF_THE_RECORD})
-            into = record["merged_into_source_record_id"]
-            row["availability"] = HAS_DATA if into is None else MERGED
-            row["merged_into_source_record_id"] = into
-            of_the_soundings = soundings.get(record_id, [])
-            of_the_boreholes = boreholes.get(record_id, [])
-            of_the_profiles = profiles.get(record_id, [])
-            of_the_dilatometers = dilatometers.get(record_id, [])
-            row["sounding_count"] = len(of_the_soundings)
-            row["borehole_count"] = len(of_the_boreholes)
-            row["vs_profile_count"] = sum(
-                profile["wave_type"] == "S" for profile in of_the_profiles
-            )
-            row["vp_profile_count"] = sum(
-                profile["wave_type"] == "P" for profile in of_the_profiles
-            )
-            row["dilatometer_test_count"] = len(of_the_dilatometers)
-            if of_the_soundings:
-                # Of the soundings that have a depth; where none has, the
-                # record has none, as a record without a sounding.
-                row["min_depth_m"] = min(
-                    (  # ty: ignore[invalid-argument-type]
-                        sounding["min_depth_m"]
-                        for sounding in of_the_soundings
-                        if sounding["min_depth_m"] is not None
-                    ),
-                    default=None,
-                )
-                row["max_depth_m"] = max(
-                    (  # ty: ignore[invalid-argument-type]
-                        sounding["max_depth_m"]
-                        for sounding in of_the_soundings
-                        if sounding["max_depth_m"] is not None
-                    ),
-                    default=None,
-                )
-            if into is None:
-                row.update(_chosen(sheets.get(record_id, [])))
-            if of_the_boreholes:
-                row.update(
-                    {
-                        column: of_the_boreholes[0][of]
-                        for column, of in _OF_THE_BOREHOLE.items()
-                    }
-                )
-            # A borehole names, besides the file of its reading, the files
-            # its tests and its layers were taken from: another of the
-            # record's, or one of a record merged into it.
-            files = [
-                str(file)
-                for test in (
-                    *of_the_soundings,
-                    *of_the_boreholes,
-                    *of_the_profiles,
-                    *of_the_dilatometers,
-                )
-                for file in (
-                    test["source_file"],
-                    test.get("spt_source_file"),
-                    test.get("soil_source_file"),
-                )
-                if file is not None
-            ]
-            if into is None:
-                files.extend(sheet.source_file for sheet in sheets.get(record_id, []))
-            row["source_files"] = "; ".join(dict.fromkeys(files)) or None
-            if record_id in names:
-                row.update(
-                    {column: names[record_id][column] for column in shape.PLACE_COLUMNS}
-                )
-            if record_id in models:
-                row.update(
-                    {
-                        model.name: models[record_id][model.name]
-                        for model in shape.MODELS
-                    }
-                )
-        rows.append(row)
+        rows.append(_row_of_record(of_the_index, by_number, held, carried))
     summary.parent.mkdir(parents=True, exist_ok=True)
     table = pd.DataFrame(rows, columns=pd.Index(COLUMNS))
     for column in ("record_id", *_COUNTS):
