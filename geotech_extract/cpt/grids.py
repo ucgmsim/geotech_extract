@@ -363,11 +363,7 @@ def in_the_units_its_values_bear_out(
         return sheet.grid, (), None
     grid = sheet.grid
     built = grid[pairs.header_row]
-    logger = {
-        place: cell
-        for place in range(min(len(built), len(pairs.value_columns)))
-        if (cell := names.read_cell(built[place], lexicon)).quantity
-    }
+    logger = _logger_names(built, pairs, lexicon)
     found = _own_header(grid, pairs, logger, lexicon)
     if found is None:
         return grid, (), None
@@ -384,58 +380,201 @@ def in_the_units_its_values_bear_out(
     if stated is None or stated.unit is None or stated.factor == logger[fs].factor:
         return without_it, (), None
 
-    def factor(place: int, of_the_header: bool) -> float:
-        # The factor of a pair's unit, as the file's header or the logger
-        # gives it. It reads own and logger from the function around it.
-        cell = own.get(place) if of_the_header else None
-        if cell is not None and cell.unit is not None:
-            return cell.factor or 1.0
-        return logger[place].factor or 1.0
-
-    def borne_out(qc_factor: float, fs_factor: float) -> tuple[bool, int]:
-        # Whether the friction ratio bears out two factors, and on how many
-        # rows. It reads grid, pairs, qc, fs and placeholders from the
-        # function around it.
-        ratios = []
-        for cells in grid[pairs.header_row + 1 :]:
-            read = [number(cell_at(cells, p)) for p in (qc, fs)]
-            if None in read or any(value in placeholders for value in read):
-                continue
-            cone, friction = read[0] * qc_factor, read[1] * fs_factor
-            if cone > _LEAST_QC_FOR_A_RATIO:
-                ratios.append(friction / cone)
-        least, most = _FRICTION_RATIOS_OF_A_SOIL
-        if len(ratios) < _FEWEST_ROWS_FOR_A_RATIO:
-            return False, len(ratios)
-        return least <= float(np.median(ratios)) <= most, len(ratios)
-
-    by_the_header, rows_of_the_header = borne_out(factor(qc, True), factor(fs, True))
-    by_the_logger, rows_of_the_logger = borne_out(factor(qc, False), factor(fs, False))
+    values = grid[pairs.header_row + 1 :]
+    by_the_header, rows_of_the_header = _borne_out(
+        values,
+        (qc, fs),
+        (_factor(own, logger, qc, True), _factor(own, logger, fs, True)),
+        placeholders,
+    )
+    by_the_logger, rows_of_the_logger = _borne_out(
+        values,
+        (qc, fs),
+        (_factor(own, logger, qc, False), _factor(own, logger, fs, False)),
+        placeholders,
+    )
     if by_the_header == by_the_logger:
-        stand = (
-            "the workbook's own header gives the sleeve friction of the logger's "
-            f"pairs in {stated.unit}, where the logger writes it in "
-            f"{logger[fs].unit}, and "
+        why = _why_neither_unit(
+            stated,
+            logger[fs],
+            by_the_header,
+            min(rows_of_the_header, rows_of_the_logger),
         )
-        if by_the_header:
-            why = "the friction ratio of its values bears out both"
-        elif min(rows_of_the_header, rows_of_the_logger) < _FEWEST_ROWS_FOR_A_RATIO:
-            why = (
-                f"fewer than {_FEWEST_ROWS_FOR_A_RATIO} of its rows give a friction "
-                f"ratio (a cone resistance above {_LEAST_QC_FOR_A_RATIO} MPa)"
-            )
-        else:
-            why = "the friction ratio of its values bears out neither"
-        return grid, (), ("no_trace", stand + why)
-    grid = without_it
+        return grid, (), ("no_trace", why)
     if by_the_logger:
-        return grid, (), None
+        return without_it, (), None
+    without_it[pairs.header_row] = _with_the_units_of_the_file(built, own)
+    return without_it, (HEADER_BORNE_OUT,), None
+
+
+def _logger_names(
+    built: list[Any], pairs: Pairs, lexicon: names.Lexicon
+) -> dict[int, names.HeaderCell]:
+    """Read the names put in above the values of a logger's pairs.
+
+    Parameters
+    ----------
+    built : list[Any]
+        The row of the names put in above the values.
+    pairs : Pairs
+        Where the values of the pairs stand.
+    lexicon : names.Lexicon
+        The names of the quantities.
+
+    Returns
+    -------
+    dict[int, names.HeaderCell]
+        What each name says, by its place from the left, for the names that
+        name a quantity.
+    """
+    logger = {}
+    for place in range(min(len(built), len(pairs.value_columns))):
+        cell = names.read_cell(built[place], lexicon)
+        if cell.quantity:
+            logger[place] = cell
+    return logger
+
+
+def _factor(
+    own: dict[int, names.HeaderCell],
+    logger: dict[int, names.HeaderCell],
+    place: int,
+    of_the_header: bool,
+) -> float:
+    """Give the factor of the unit of a pair, as the file's header or the logger gives it.
+
+    Parameters
+    ----------
+    own : dict[int, names.HeaderCell]
+        What the header of the file's own names over the values, by place.
+    logger : dict[int, names.HeaderCell]
+        What the names put in above the values name, by place.
+    place : int
+        The place of the pair.
+    of_the_header : bool
+        True for the unit of the file's header, where it states one; False
+        for the unit of the logger.
+
+    Returns
+    -------
+    float
+        What brings a value in that unit to megapascals; 1.0 where the unit
+        has no factor.
+    """
+    cell = own.get(place) if of_the_header else None
+    if cell is not None and cell.unit is not None:
+        return cell.factor or 1.0
+    return logger[place].factor or 1.0
+
+
+def _borne_out(
+    values: list[list[Any]],
+    places: tuple[int, int],
+    factors: tuple[float, float],
+    placeholders: set[float],
+) -> tuple[bool, int]:
+    """Say whether the friction ratio of the values bears out two units.
+
+    Parameters
+    ----------
+    values : list[list[Any]]
+        The rows of the values of the pairs.
+    places : tuple[int, int]
+        The columns of the cone resistance and of the sleeve friction.
+    factors : tuple[float, float]
+        The factors of their units.
+    placeholders : set[float]
+        The values that stand for no reading, which give no ratio.
+
+    Returns
+    -------
+    tuple[bool, int]
+        Whether the median ratio of the friction to the cone resistance,
+        over the rows whose cone resistance is above
+        ``_LEAST_QC_FOR_A_RATIO`` MPa, lies in ``_FRICTION_RATIOS_OF_A_SOIL``;
+        False where fewer than ``_FEWEST_ROWS_FOR_A_RATIO`` rows give a
+        ratio. And how many rows give one.
+    """
+    qc, fs = places
+    qc_factor, fs_factor = factors
+    ratios = []
+    for cells in values:
+        read = [number(cell_at(cells, p)) for p in (qc, fs)]
+        if None in read or any(value in placeholders for value in read):
+            continue
+        cone, friction = read[0] * qc_factor, read[1] * fs_factor
+        if cone > _LEAST_QC_FOR_A_RATIO:
+            ratios.append(friction / cone)
+    least, most = _FRICTION_RATIOS_OF_A_SOIL
+    if len(ratios) < _FEWEST_ROWS_FOR_A_RATIO:
+        return False, len(ratios)
+    return least <= float(np.median(ratios)) <= most, len(ratios)
+
+
+def _why_neither_unit(
+    stated: names.HeaderCell,
+    logger_fs: names.HeaderCell,
+    both: bool,
+    fewest_rows: int,
+) -> str:
+    """Say why a sheet of pairs is not read where the values bear out both units or neither.
+
+    Parameters
+    ----------
+    stated : names.HeaderCell
+        The cell of the file's header over the sleeve friction.
+    logger_fs : names.HeaderCell
+        The name put in above the sleeve friction for the logger.
+    both : bool
+        Whether the values bear out both units; else they bear out neither.
+    fewest_rows : int
+        The fewer of the rows that gave a ratio in the two units.
+
+    Returns
+    -------
+    str
+        The reason, as the report of the sheets stores it.
+    """
+    stand = (
+        "the workbook's own header gives the sleeve friction of the logger's "
+        f"pairs in {stated.unit}, where the logger writes it in "
+        f"{logger_fs.unit}, and "
+    )
+    if both:
+        why = "the friction ratio of its values bears out both"
+    elif fewest_rows < _FEWEST_ROWS_FOR_A_RATIO:
+        why = (
+            f"fewer than {_FEWEST_ROWS_FOR_A_RATIO} of its rows give a friction "
+            f"ratio (a cone resistance above {_LEAST_QC_FOR_A_RATIO} MPa)"
+        )
+    else:
+        why = "the friction ratio of its values bears out neither"
+    return stand + why
+
+
+def _with_the_units_of_the_file(
+    built: list[Any], own: dict[int, names.HeaderCell]
+) -> list[Any]:
+    """Give the row of the logger's names with the file's header cells over the values.
+
+    Parameters
+    ----------
+    built : list[Any]
+        The row of the names put in above the values.
+    own : dict[int, names.HeaderCell]
+        What the header of the file's own names over the values, by place.
+
+    Returns
+    -------
+    list[Any]
+        A copy of the row, with each cell of the file's header that states a
+        unit in the place of the logger's name.
+    """
     header = list(built)
     for place, cell in own.items():
         if cell.unit is not None:
             header[place] = cell.text
-    grid[pairs.header_row] = header
-    return grid, (HEADER_BORNE_OUT,), None
+    return header
 
 
 def _another_quantity(
