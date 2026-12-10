@@ -58,23 +58,31 @@ How two databases are compared (:func:`compare_databases`):
   primary key, and walked side by side (:func:`_walk_by_key`): the keys only
   in A, only in B, and those whose rows changed, and the columns changed.
   No query builds a temporary table: on a table of tens of millions of
-  rows, that would be gigabytes of the disk. A table without a key of its
-  own is walked by the place of its rows (:func:`_walk_by_place`).
+  rows, that would be gigabytes of the disk. The keys must rise strictly on
+  each side: a table whose keys do not is refused (:func:`_rows_with_keys`).
+  A table without a key of its own is walked by the place of its rows
+  (:func:`_walk_by_place`).
 - When both hold the table ``id_registry``, the line ``ids of A that B does
   not keep`` (:func:`_ids_not_kept`). ``gex compare --ids-only`` compares
   that alone (:func:`compare_ids`).
 
-With ``values=False`` no value of a row is printed: no key of a table that
-holds text, only keys that are whole numbers (ids). Names of tables and
-columns are printed: in the package's databases they come from the code.
+With ``values=False`` no value of a row is printed: no key that holds
+anything but whole numbers, only keys that are whole numbers (ids). Names
+of tables and columns are printed: in the package's databases they come from
+the code. With or without it, no message holds the words of an error that
+SQLite or Python raised while a database was read, which can quote a value
+(:func:`_cannot_be_read`).
 """
 
 import filecmp
 import gzip
+import itertools
 import json
+import operator
 import os
 import sqlite3
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 
 import pandas as pd
@@ -2745,6 +2753,114 @@ def _as_sqlite_orders(key: tuple) -> tuple:
     return tuple(parts)
 
 
+def _comes_before(key_a: tuple, key_b: tuple) -> bool:
+    """Say whether a key comes before another, in the order SQLite gives them.
+
+    Python compares two numbers, two texts or two runs of bytes as SQLite
+    does, for a database whose text is UTF-8: a text by its letters, which
+    is the order of its UTF-8 bytes. Only values of two kinds, such as a
+    number and a text, or NULL and anything, cannot be compared by Python:
+    then the ranks of :func:`_as_sqlite_orders` decide. So the quick way is
+    taken for nearly every key.
+
+    Parameters
+    ----------
+    key_a, key_b : tuple
+        The values of two keys, as SQLite gives them.
+
+    Returns
+    -------
+    bool
+        True if ``key_a`` comes before ``key_b``.
+    """
+    try:
+        return key_a < key_b
+    except TypeError:
+        return _as_sqlite_orders(key_a) < _as_sqlite_orders(key_b)
+
+
+def _rows_with_keys(reader: dict, size: int) -> Iterator[tuple[tuple, tuple]]:
+    """Give each row of a reader with its key, one at a time, and check that the keys rise.
+
+    The merge of two tables by their key holds only if each key comes after
+    the one before it, in the order of :func:`_comes_before`. It does not
+    where SQLite stores text in UTF-16, which it orders by the bytes of
+    UTF-16, nor where a key is NULL or given twice, as a table with a rowid
+    allows. Then the counts would be made up: the table is refused instead,
+    before its batch is given.
+
+    This gives the rows as Python's own ``zip`` does, and takes and compares
+    the keys of a batch all at once, by ``map``, ``operator.itemgetter``
+    and ``operator.lt``, which loop in C. So the walk is no slower than it
+    was without the check: a call of a function of Python for each row
+    would make it about a fifth slower.
+
+    Parameters
+    ----------
+    reader : dict
+        What :func:`_reader` gave, for a statement that reads in the order of
+        a key (:func:`_in_key_order`). Its ``count`` grows by each batch.
+    size : int
+        How many columns the key has: the first of each row.
+
+    Yields
+    ------
+    tuple
+        The key of a row, and the row.
+
+    Raises
+    ------
+    CompareError
+        If a key does not come after the key before it.
+    """
+    take_key = operator.itemgetter(slice(size))
+    last = None
+    while True:
+        rows = _next_batch(reader)
+        if not rows:
+            return
+        keys = list(map(take_key, rows))
+        if not _rising(last, keys):
+            raise CompareError(
+                f"the keys of the table {reader['table']} of {reader['path']} do not"
+                " come in the order that the comparison needs (a text stored in another"
+                " encoding than UTF-8, or a key that is empty or given twice), so this"
+                " table cannot be compared by its key: compare copies of the two"
+                " databases written in UTF-8, with each key given once"
+            )
+        last = keys[-1]
+        reader["count"] += len(rows)
+        yield from zip(keys, rows, strict=True)
+
+
+def _rising(last: tuple | None, keys: list[tuple]) -> bool:
+    """Say whether each key comes after the one before it, the first after ``last``.
+
+    Parameters
+    ----------
+    last : tuple or None
+        The key of the row before the first; None for none.
+    keys : list of tuple
+        The keys of a batch, in the order read.
+
+    Returns
+    -------
+    bool
+        True if each comes after the one before it (:func:`_comes_before`).
+    """
+    if last is not None and not _comes_before(last, keys[0]):
+        return False
+    try:
+        # A loop in C; Python cannot compare values of two kinds, such as
+        # NULL and a text, and then says so with a TypeError.
+        return all(map(operator.lt, keys, itertools.islice(keys, 1, None)))
+    except TypeError:
+        for key, after in itertools.pairwise(keys):
+            if not _comes_before(key, after):
+                return False
+        return True
+
+
 def _walk_by_key(
     table: str,
     key: list[str],
@@ -2783,28 +2899,31 @@ def _walk_by_key(
     reader_b = _reader(connections[1], paths[1], statement, table)
     found = _found(others)
     size = len(key)
-    row_a = _next_row(reader_a)
-    row_b = _next_row(reader_b)
-    while row_a is not None or row_b is not None:
-        if row_a is not None and row_b is not None and row_a[:size] == row_b[:size]:
+    # Each side gives pairs: the key of a row, and the row.
+    pairs_a = _rows_with_keys(reader_a, size)
+    pairs_b = _rows_with_keys(reader_b, size)
+    pair_a = next(pairs_a, None)
+    pair_b = next(pairs_b, None)
+    while pair_a is not None or pair_b is not None:
+        if pair_a is not None and pair_b is not None and pair_a[0] == pair_b[0]:
             # The same key on both sides: compare the rows.
-            if row_a != row_b:
-                _add_changed(found, row_a[:size], row_a[size:], row_b[size:], others)
-            row_a = _next_row(reader_a)
-            row_b = _next_row(reader_b)
-        elif row_a is not None and (
-            row_b is None
-            or _as_sqlite_orders(row_a[:size]) < _as_sqlite_orders(row_b[:size])
+            if pair_a[1] != pair_b[1]:
+                row_a, row_b = pair_a[1], pair_b[1]
+                _add_changed(found, pair_a[0], row_a[size:], row_b[size:], others)
+            pair_a = next(pairs_a, None)
+            pair_b = next(pairs_b, None)
+        elif pair_a is not None and (
+            pair_b is None or _comes_before(pair_a[0], pair_b[0])
         ):
             # The key of A comes first: B has no row of that key.
             found["only_a"] += 1
-            _add_key(found["keys_only_a"], row_a[:size])
-            row_a = _next_row(reader_a)
-        elif row_b is not None:
+            _add_key(found["keys_only_a"], pair_a[0])
+            pair_a = next(pairs_a, None)
+        elif pair_b is not None:
             # The key of B comes first: A has no row of that key.
             found["only_b"] += 1
-            _add_key(found["keys_only_b"], row_b[:size])
-            row_b = _next_row(reader_b)
+            _add_key(found["keys_only_b"], pair_b[0])
+            pair_b = next(pairs_b, None)
     found["rows_a"] = reader_a["count"]
     found["rows_b"] = reader_b["count"]
     return found
@@ -2931,24 +3050,33 @@ def _ids_not_kept(
     -------
     tuple[int, int]
         The ids of A that B does not keep, and all the ids of A.
+
+    Raises
+    ------
+    CompareError
+        If a table cannot be read, or its keys do not rise, as a registry
+        without its key can hold an id twice (:func:`_rows_with_keys`).
     """
     key = ["kind", "id"]
     statement = _in_key_order("id_registry", key, list(KEPT_ID_COLUMNS[2:]))
     reader_a = _reader(connections[0], paths[0], statement, "id_registry")
     reader_b = _reader(connections[1], paths[1], statement, "id_registry")
     not_kept = 0
-    row_a = _next_row(reader_a)
-    row_b = _next_row(reader_b)
-    while row_a is not None:
-        while (
-            row_b is not None
-            and row_b[:2] != row_a[:2]
-            and _as_sqlite_orders(row_b[:2]) < _as_sqlite_orders(row_a[:2])
+    # Each side gives pairs: the key (kind, id) of a row, and the row.
+    pairs_a = _rows_with_keys(reader_a, len(key))
+    pairs_b = _rows_with_keys(reader_b, len(key))
+    pair_a = next(pairs_a, None)
+    pair_b = next(pairs_b, None)
+    while pair_a is not None:
+        while pair_b is not None and _comes_before(pair_b[0], pair_a[0]):
+            pair_b = next(pairs_b, None)
+        if (
+            pair_b is None
+            or pair_b[0] != pair_a[0]
+            or not _is_kept(pair_a[1], pair_b[1])
         ):
-            row_b = _next_row(reader_b)
-        if row_b is None or row_b[:2] != row_a[:2] or not _is_kept(row_a, row_b):
             not_kept += 1
-        row_a = _next_row(reader_a)
+        pair_a = next(pairs_a, None)
     return not_kept, reader_a["count"]
 
 

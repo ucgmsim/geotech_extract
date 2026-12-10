@@ -2018,6 +2018,157 @@ def test_a_good_database_is_never_taken_for_one_cut_short(
         assert result.exit_code == 0, result.output
 
 
+def _out_of_order(table: str, path: Path) -> str:
+    """The line of a table whose keys do not rise in the order the comparison needs."""
+    return (
+        f"Error: the keys of the table {table} of {path} do not come in the order that"
+        " the comparison needs (a text stored in another encoding than UTF-8, or a key"
+        " that is empty or given twice), so this table cannot be compared by its key:"
+        " compare copies of the two databases written in UTF-8, with each key given"
+        " once\n"
+    )
+
+
+TEXT_KEYS = ["A0", "\u01001", "a2", "\u65e53", "\U0001f6004", "z5", "\uff216"]
+"""Keys that UTF-8 and UTF-16 order otherwise: U+0100 comes before "a" in UTF-16le."""
+
+REGISTRY_ROWS = (
+    "INSERT INTO id_registry VALUES ('cpt', 1, 'n', '1', NULL, 'b'),"
+    " ('\u0100thing', 2, 'n', '2', NULL, 'b'), ('borehole', 3, 'n', '3', NULL, 'b'),"
+    " ('record', 4, 'n', '4', NULL, 'b')"
+)
+
+
+def _in_encoding(path: Path, encoding: str, *statements: str) -> Path:
+    """Make a database whose text SQLite stores in an encoding, such as UTF-16le."""
+    _change(path, f"PRAGMA encoding = '{encoding}'", *statements)
+    return path
+
+
+def test_keys_that_do_not_rise_are_refused_and_no_count_is_made_up(
+    tmp_path: Path,
+) -> None:
+    """Keys that are not each above the one before, in the order of the merge, are refused.
+
+    The merge pairs the rows of A and B by keys in the order of SQLite's
+    BINARY collation on UTF-8 text. A key given twice (NULL may be, in a
+    table with a rowid) or text stored in UTF-16, which SQLite orders by its
+    UTF-16 bytes, would give made-up counts: the table is refused instead.
+    """
+    rows = ", ".join(f"('{key}', {place})" for place, key in enumerate(TEXT_KEYS))
+    changed = rows.replace(", 3)", ", 33)")
+    table = "CREATE TABLE t (k TEXT PRIMARY KEY, v) WITHOUT ROWID"
+    cases = [
+        (
+            _made_up_database(
+                tmp_path / "null_a.db",
+                [
+                    "CREATE TABLE t (k TEXT PRIMARY KEY, v)",
+                    "INSERT INTO t VALUES (NULL, 1), (NULL, 2)",
+                ],
+            ),
+            _made_up_database(
+                tmp_path / "null_b.db",
+                [
+                    "CREATE TABLE t (k TEXT PRIMARY KEY, v)",
+                    "INSERT INTO t VALUES (NULL, 2), (NULL, 1)",
+                ],
+            ),
+            [],
+            "t",
+            "a",
+        ),
+        (
+            _in_encoding(
+                tmp_path / "utf16_a.db",
+                "UTF-16le",
+                table,
+                f"INSERT INTO t VALUES {rows}",
+            ),
+            _in_encoding(
+                tmp_path / "utf16_b.db",
+                "UTF-16le",
+                table,
+                f"INSERT INTO t VALUES {changed}",
+            ),
+            [],
+            "t",
+            "a",
+        ),
+        (
+            _in_encoding(
+                tmp_path / "utf8.db", "UTF-8", table, f"INSERT INTO t VALUES {rows}"
+            ),
+            _in_encoding(
+                tmp_path / "utf16.db", "UTF-16le", table, f"INSERT INTO t VALUES {rows}"
+            ),
+            [],
+            "t",
+            "b",
+        ),
+        (
+            _in_encoding(tmp_path / "ids_a.db", "UTF-16le", REGISTRY, REGISTRY_ROWS),
+            _in_encoding(tmp_path / "ids_b.db", "UTF-16le", REGISTRY, REGISTRY_ROWS),
+            ["--ids-only"],
+            "id_registry",
+            "a",
+        ),
+        (
+            _made_up_database(
+                tmp_path / "twice_a.db",
+                [
+                    REGISTRY.replace(", PRIMARY KEY (kind, id)", ""),
+                    REGISTRY_ROWS.replace("\u0100thing", "pdf"),
+                ],
+            ),
+            _made_up_database(
+                tmp_path / "twice_b.db",
+                [
+                    REGISTRY.replace(", PRIMARY KEY (kind, id)", ""),
+                    REGISTRY_ROWS.replace("\u0100thing", "pdf"),
+                    "INSERT INTO id_registry VALUES ('cpt', 1, 'n', '1', NULL, 'b')",
+                ],
+            ),
+            ["--ids-only"],
+            "id_registry",
+            "b",
+        ),
+    ]
+    for before, after, options, name, side in cases:
+        for more in ([], ["--no-values"]):
+            result = _compare(before, after, *options, *more)
+
+            assert result.exit_code == 2, (before.name, result.output)
+            assert result.stdout == ""
+            path = before if side == "a" else after
+            assert result.stderr == _out_of_order(name, path), result.stderr
+
+
+def test_a_database_in_utf_16_whose_keys_rise_alike_is_compared(tmp_path: Path) -> None:
+    """No encoding is refused as such: keys that rise alike in UTF-8 and UTF-16 compare rightly."""
+    table = "CREATE TABLE t (k INTEGER PRIMARY KEY, v TEXT)"
+    before = _in_encoding(
+        tmp_path / "a.db", "UTF-16le", table, "INSERT INTO t VALUES (1, 'x'), (2, 'y')"
+    )
+    after = _in_encoding(
+        tmp_path / "b.db",
+        "UTF-16le",
+        table,
+        "INSERT INTO t VALUES (1, 'x'), (2, 'z'), (3, 'w')",
+    )
+    ascii_rows = REGISTRY_ROWS.replace("\u0100thing", "pdf")
+    ids_a = _in_encoding(tmp_path / "ids_a.db", "UTF-16le", REGISTRY, ascii_rows)
+    ids_b = _in_encoding(tmp_path / "ids_b.db", "UTF-16le", REGISTRY, ascii_rows)
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert "0 only in A, 1 only in B, 1 changed" in result.output
+    result = _compare(ids_a, ids_b, "--ids-only")
+    assert result.exit_code == 0, result.output
+    assert result.output == "ids of A that B does not keep: 0 of 4\n"
+
+
 MARKER = "MARKERQUIBBLE"
 """A made-up value, which no output of gex compare may hold, in part or whole."""
 

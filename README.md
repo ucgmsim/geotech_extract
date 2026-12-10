@@ -1087,7 +1087,10 @@ is not a whole number of pages; the same database is given twice, also
 through a link; one is a folder and the other a file; a log or a journal with
 changes in it is beside a database (a command writes it now, or was cut
 off: SQLite could read it only by writing beside it); neither holds a
-table; or a table cannot be read. Its line says why in fixed words, such
+table; the keys of a table do not come in the order that the comparison
+needs, so that its rows cannot be paired (a text stored in UTF-16, or a
+key that is NULL or given twice, as a table with a rowid allows); or a
+table cannot be read. Its line says why in fixed words, such
 as `the file is damaged (SQLITE_CORRUPT)` or `a text in it is not written
 in UTF-8`, and never in the words of SQLite, which can quote a value of a
 row. This holds with or without `--no-values`.
