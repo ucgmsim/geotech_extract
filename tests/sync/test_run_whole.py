@@ -934,12 +934,11 @@ def test_a_plan_that_trips_a_safeguard_stops_at_its_plan_and_is_let_through(
         "config.toml: the line Data folder: of gex sync status must show the "
         "folder of the real mirror. If either is wrong, fix it, and do not carry "
         "this plan out. Other ways on: gex sync run --abandon drops the run, and "
-        "the next run lists the source again: it is right when the listing may be "
-        "wrong, as the box at the top of that page says, and once types is fixed "
-        "it is not needed, as the next gex sync run ends this run itself; gex "
-        "sync run --plan-only would end it as planned, and --allow-large-plan "
-        "would no longer be taken. Only if every action of the plan is right, "
-        "give gex "
+        "the next run lists the source again. It is right when the listing may be "
+        "wrong (the box at the top of that page). Once types is fixed it is not "
+        "needed: the next gex sync run ends this run itself. gex sync run "
+        "--plan-only would end the run as planned, and --allow-large-plan would "
+        "no longer be taken. Only if every action of the plan is right, give gex "
         f"sync run --allow-large-plan until {_deadline(site, 1)} (24 hours after "
         "the run began): it takes the run up, makes the plan again from the same "
         "listing, and carries it out only if it is this plan (section 3 of that "
@@ -1152,6 +1151,15 @@ def test_a_plan_made_again_that_is_another_is_written_and_stops_the_flag(
     words = _flat(str(raised.value))
     assert "is not the plan written before" in words
     assert f"until {_deadline(site, 2)}" in words
+    # The other ways on come last, each a sentence, --abandon with its case.
+    assert words.endswith(
+        " again. gex sync run --abandon drops the run, and the next run lists the"
+        " source again. It is right when the listing may be wrong (the box at the"
+        " top of docs/tasks/recover-a-stopped-sync.md). Once types is fixed it is"
+        " not needed: the next gex sync run ends this run itself. gex sync run"
+        " --plan-only would end the run as planned, and --allow-large-plan would"
+        " no longer be taken."
+    )
     # The head of the run's report holds the words of the stop: none of
     # those that a recipe has a person look for there.
     for searched in SEARCHED:

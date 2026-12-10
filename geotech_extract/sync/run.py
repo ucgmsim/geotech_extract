@@ -852,7 +852,8 @@ class _Running:
         def ways(page: str) -> str:
             """Name the other ways on, --abandon with the case it is right for.
 
-            So that --abandon does not read as the easy way out.
+            So that --abandon does not read as the easy way out. The words are
+            short sentences, the last without its full stop: the caller ends it.
 
             Parameters
             ----------
@@ -866,11 +867,11 @@ class _Running:
             """
             return (
                 f"{take_up.ABANDON_COMMAND} drops the run, and the next run lists"
-                " the source again: it is right when the listing may be wrong, as"
-                f" the box at the top of {page} says, and once types is fixed it is"
-                f" not needed, as the next {model.RUN_COMMAND} ends this run itself;"
-                f" {model.RUN_COMMAND} --plan-only would end it as planned, and"
-                " --allow-large-plan would no longer be taken"
+                " the source again. It is right when the listing may be wrong (the"
+                f" box at the top of {page}). Once types is fixed it is not needed:"
+                f" the next {model.RUN_COMMAND} ends this run itself."
+                f" {model.RUN_COMMAND} --plan-only would end the run as planned,"
+                " and --allow-large-plan would no longer be taken"
             )
 
         trips = f"{common.counted(len(found), 'safeguard')}: {'; '.join(found)}"
@@ -882,7 +883,7 @@ class _Running:
                 f" its report, and nothing was fetched or moved"
                 + (f"; it trips {trips}" if found else "")
                 + f". Read {where}; to carry it out, give {flag} again."
-                f" {ways(_RECOVER)}"
+                f" {ways(_RECOVER)}."
             )
         if self.allow_large_plan:
             for finding in found:
