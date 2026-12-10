@@ -1030,7 +1030,10 @@ reads it by itself, through `CLAUDE.md`.
 ## 6. Where to change what
 
 For each kind of change: where to make it, the tests that guard it, and
-what to run and check after.
+what to run and check after. Where a rule has a page of the methods, the
+row names it under Why: read it before you change the rule. It says why
+the rule is as it is, with its evidence, what was tried and given up, and
+who decided.
 
 **A column name of a CPT table, or a label of a supplemental value**
 
@@ -1038,6 +1041,8 @@ what to run and check after.
   [Add a column name or a layout](tasks/add-a-column-name-or-layout.md).
 - Tests: `tests/cpt`, `tests/test_parameters.py`, `tests/test_config.py`.
 - Then: the recipe's step 8.
+- Why: [Reading a CPT trace](methods/cpt-traces.md) and [Reading the
+  values beside a CPT trace](methods/supplemental-cpt-values.md).
 
 **How a header cell of a CPT table is read, or a unit in it**
 
@@ -1048,6 +1053,7 @@ what to run and check after.
 - Then: `gex extract --only cpt --record <NZGD id> --to <folder>` and
   `gex compare` for a few records; then `gex extract --only cpt`; then the
   recipe's step 8: the report of the sheets, and the columns.
+- Why: [Reading a CPT trace](methods/cpt-traces.md).
 
 **A heading of an AGS file, or a type of record, that the borehole stage
 does not read**
@@ -1059,6 +1065,7 @@ does not read**
   `tests/test_parameters.py` and `tests/test_config.py`.
 - Then: `gex extract --only spt`, and the recipe's
   [How to check the result](tasks/add-an-ags-heading-or-a-pdf-form.md#how-to-check-the-result).
+- Why: [Boreholes from AGS files](methods/boreholes-from-ags-files.md).
 
 **A form of a PDF log that is not read**
 
@@ -1067,6 +1074,7 @@ does not read**
 - Tests: `tests/borehole/test_pdf_log.py`, then `tests/borehole`.
 - Then: `gex extract --only spt`, and the recipe's
   [How to check the result](tasks/add-an-ags-heading-or-a-pdf-form.md#how-to-check-the-result).
+- Why: [Boreholes from PDF logs](methods/boreholes-from-pdf-logs.md).
 
 **How an AGS file is read into its groups**
 
@@ -1128,6 +1136,7 @@ does not read**
 - Tests: `tests/curate` (about 7 minutes on a busy computer).
 - Then: `gex curate` alone; compare `curated.db` with `gex compare`, and
   `reports/curation/` with diff -rq.
+- Why: [Curation](methods/curation.md).
 
 **A table or a column of the databases**
 
@@ -1140,6 +1149,49 @@ does not read**
   stored](#a-change-that-is-meant-to-change-what-is-stored), and the
   README's section [The databases](../README.md#the-databases).
 
+The package also holds the SQL that makes the tables, in
+`geotech_extract/resources/schema.sql`, for a person to read. It is
+written from `geotech_extract/db/shape.py`, not by hand, and
+`tests/db/test_schema.py::test_the_sql_in_the_package_is_the_sql_of_the_shape`
+fails until it is equal to `geotech_extract/db/schema.py::statements`
+again. After each change of the shape, write it again, in the folder of
+your clone:
+
+```bash
+uv run python -c 'from geotech_extract.db import schema; print("\n\n".join(schema.statements()))' > geotech_extract/resources/schema.sql
+git diff geotech_extract/resources/schema.sql
+```
+
+The diff must show your change and nothing else. Commit the file with the
+change of the shape.
+
+**A word of a closed set, such as a soil type**
+
+- Where: `geotech_extract/db/shape.py`, which holds each closed set of
+  words with the meaning of each word; the table `vocabulary` of each
+  database is written from it. The soil types are
+  `geotech_extract/db/shape.py::SOIL_TYPES`.
+- Tests: `tests/db`, `tests/vs30/test_spt.py`, `tests/test_docs.py`.
+- Then: write `geotech_extract/resources/schema.sql` again, as the row
+  above shows: its checks list the words. A new word changes what is
+  stored: see [A change that is meant to change what is
+  stored](#a-change-that-is-meant-to-change-what-is-stored).
+
+Be careful with a soil type. The borehole stage reads the soil types of
+`geotech_extract/db/shape.py::SOIL_TYPES` from the descriptions of a log,
+so extract the boreholes again (`gex extract --only spt`). The Vs30 step
+needs each soil type in `geotech_extract/vs30/spt.py`, as the text at its
+top says (`tests/vs30/test_spt.py` fails where one is missing), and its
+two unit weights under `[parameters.vs30.soil_unit_weights_kn_per_m3]` in
+`geotech_extract/resources/defaults.toml`. Without that row, no `gex`
+command starts, not even `gex --version`: the package checks the defaults
+when it is loaded, and Python stops with a traceback whose last line names
+the missing row, here for a new soil type named shell:
+
+```text
+geotech_extract.config.ConfigError: parameters.vs30.soil_unit_weights_kn_per_m3.shell is missing
+```
+
 **How the sync asks NZGD, or reads its answers**
 
 - Where: the recipe [Adapt to an API change](tasks/adapt-to-an-api-change.md);
@@ -1149,6 +1201,8 @@ does not read**
   busy machine), and `tests/test_catalog_columns.py`.
 - Then: the recipe's step 6. Its step 7 asks NZGD, so take it only with
   the word of the person responsible for the sync.
+- Why: [The sync's safeguards](methods/the-syncs-safeguards.md), rules 1
+  and 2: one client, its pace, and how it lists NZGD.
 
 **A setting under `[parameters]`**
 
@@ -1172,4 +1226,5 @@ The other files of `geotech_extract/sync/` keep the mirror, the archive
 and the store safe when a run stops at any point. Read the text at the top
 of a file before you change it. Change them only to fix a fault that a
 test of `tests/sync` shows, and run every test of `tests/sync` after:
-about 8 minutes; longer on a busy machine.
+about 8 minutes; longer on a busy machine. Why the safeguards are as they
+are: [The sync's safeguards](methods/the-syncs-safeguards.md).
