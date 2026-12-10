@@ -18,6 +18,7 @@ from geotech_extract.sync.transport import (
     Unsendable,
     UrllibTransport,
     header_number,
+    where,
 )
 from tests.sync.fake_api import KEY
 from tests.sync.fake_blobs import HOST
@@ -272,6 +273,21 @@ def test_a_url_the_standard_library_refuses_is_not_sent(netloc: str) -> None:
     assert "sig" not in str(raised.value)
     assert "?" not in str(raised.value)
     assert raised.value.__context__ is None or raised.value.__suppress_context__
+
+
+# The name of a request in the words of an error.
+
+
+def test_where_names_neither_a_user_nor_a_password() -> None:
+    # Only a user and a password written into BASE_URL could reach where():
+    # the words of an error would then show the password. The host keeps its
+    # port and its letters as written. (The URL is put together from its
+    # parts, so that the check of the repository for e-mail addresses does
+    # not take the password and the host for one.)
+    user, password, host = "MadeUpUser", "MadeUpPassword", "MadeUp.test:8443"
+    url = f"https://{user}:{password}@{host}/v1/Investigation?sig=MadeUpSig#part"
+
+    assert where("GET", url) == "GET MadeUp.test:8443/v1/Investigation"
 
 
 # A header that gives a whole number.
