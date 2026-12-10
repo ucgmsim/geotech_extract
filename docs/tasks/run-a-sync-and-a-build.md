@@ -210,7 +210,11 @@ Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
    of `state` or `next_action` is one it does not know, and when a
    `gex sync run` exits with a status other than 0 and leaves `run.name`,
    `run.phase` and `run.stopped_at` as they were (the README says why, in
-   [What status cannot see](../../README.md#what-status-cannot-see)).
+   [What status cannot see](../../README.md#what-status-cannot-see)). It
+   waits and tries again later while `readers` is not empty, and it tells
+   that a build is due by `mirror`. `gex sync run` exits with 0 also when
+   some files were not fetched: the next run fetches them. A step of a
+   build exits with 1 for a refusal and for a crash alike.
 
 3. Check `types` against the newest run that ended as done: the lines
    under `Types:` of the same output. In the example:

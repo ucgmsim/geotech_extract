@@ -2074,9 +2074,10 @@ Changes that alter what the package produces or how it is used.
   `working`, `done`, `planned`, `ended_stopped`, `waits_for_a_person`,
   `next_run_takes_it_up`, `next_run_ends_it` and `half_applied`; a line
   `Do:` says what a person does in each. With `--json` it prints one JSON
-  object for a program (the README lists its keys), and, when the state
-  cannot be read, one object that says why; the exit status is 0 whenever
-  the state was read.
+  object for a program (the README lists its keys, among them `readers`,
+  the commands that read the mirror now, and `mirror`, by which a program
+  tells that a build is due), and, when the state cannot be read, one
+  object that says why; the exit status is 0 whenever the state was read.
 - Each stage of `gex extract` states, when it ends, what its results were
   made from, in `results/statements/<stage>.json`: when it began and ended,
   the SHA-256 of the record index it read, the sync's last run that moved a
