@@ -2455,9 +2455,9 @@ value as null. The line names the file and what it `lacks the columns`
 (of a borehole result, also what it `lacks the fields`), says that it was
 written by an earlier version of gex, and ends with what to run:
 `gex extract --only <stage>` again, with the stage that wrote the file.
-One gap is left: a `supplemental_findings.csv` or an
-`ags_groundwater_readings.csv` without its column `nzgd_id` still stops
-the build with a traceback (a `ValueError` of pandas). `gex curate`,
+The CSV files, the first borehole result of each kind and the first file
+of traces are looked at before a database is begun; a later borehole
+result or file of traces is refused when the build comes to it. `gex curate`,
 `gex combine` and `gex summary` stop on a database of another version of
 the shape. A `config.toml` that still has a parameters.dedup
 table is refused with what to put under `parameters.curation` instead;

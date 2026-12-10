@@ -726,23 +726,29 @@ Changes that alter what the package produces or how it is used.
   its tests, its soil layers or its density layers, such as `outcome`
   (`lacks the columns`, and in which rows); for a file of
   CPT traces (`results/cpt_trace/<record>.parquet`) that lacks `Depth`,
-  `qc`, `fs`, `u`, `file_name`, `sheet_name` or `source_note`; and for a
+  `qc`, `fs`, `u`, `file_name`, `sheet_name` or `source_note`; for a
   `cpt_sheets.csv` or a `cpt_supplemental_values.csv` that lacks
-  `nzgd_id`, `file_name` or `sheet_name`. Before, each stopped the build
-  with a traceback, most with a bare `KeyError`, but for a column in the
-  rows of a borehole result: that was read as empty, and the build stored the
-  column of those tests or layers empty and said nothing (a layer without
+  `nzgd_id`, `file_name` or `sheet_name`; and for a
+  `supplemental_findings.csv` or an `ags_groundwater_readings.csv` that
+  lacks `nzgd_id`. Before, each of these stopped the build with a
+  traceback (most with a bare `KeyError`, those two with a `ValueError` of
+  pandas), but for a column in the rows of a borehole result: that was
+  read as empty, and the build stored the column of those tests or layers
+  empty and said nothing (a layer without
   its top stopped the build at the database's check that it is not
   null). A row is asked for every column that the stage writes, also for
   the two that no build stores (`increment_blows`,
   `increment_penetrations_mm`). A result without its soil layers, or with a layer without its
   soil types, was refused before too, as `not a whole result of the
-  borehole stage`, with the `KeyError` in its words. The stages write each
-  of these fields and columns in every file and every row, an empty value
-  as null, so a result that a stage wrote whole is not refused, and
-  nothing that a build stores changes. A `supplemental_findings.csv` or an
-  `ags_groundwater_readings.csv` without its column `nzgd_id` still stops
-  the build with a traceback.
+  borehole stage`, with the `KeyError` in its words. The CSV files, the
+  first borehole result of each kind and the first file of traces are
+  looked at before a database is begun, as the files of the velocity and
+  the dilatometer stage were already; a later borehole result or file of
+  traces is refused when the build comes to it. Before, a borehole result
+  was refused only after every trace had been read, an hour or more on the
+  real data. The stages write each of these fields and columns in every
+  file and every row, an empty value as null, so a result that a stage
+  wrote whole is not refused, and nothing that a build stores changes.
 - A record's results no longer depend on the other records that
   `gex extract` reads. A run over all the records of NZGD writes every
   file as before; in the practice workspace one cell changes. A run over
