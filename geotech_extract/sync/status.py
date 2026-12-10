@@ -330,7 +330,7 @@ def status_or_error(
     adoption, by_itself = None, True
     try:
         with contextlib.closing(_open_store(layout.store)) as store:
-            refused = _refusal(store, layout.store)
+            refused = _refusal(store, layout.store.resolve())
             if refused is None:
                 adoption, by_itself = _read_store(store, layout, status)
     except sqlite3.Error as error:
@@ -555,20 +555,21 @@ def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> tuple[str, str]:
         The kind of the refusal (:data:`ERROR_KINDS`) and its words.
     """
     name = getattr(error, "sqlite_errorname", "") or ""
+    store, state = layout.store.resolve(), layout.state.resolve()
     needs_writing = name.startswith("SQLITE_READONLY") or name == "SQLITE_CANTOPEN"
     if needs_writing and _left_by_a_command_cut_off(layout.store):
         owner = _account(layout.state.stat().st_uid)
         return "left_by_a_command_cut_off", (
-            f"the sync's store {layout.store} cannot be read without writing"
+            f"the sync's store {store} cannot be read without writing"
             f" ({error}): a command that was cut off left changes beside it,"
-            f" which SQLite can read only by writing in {layout.state}, and"
+            f" which SQLite can read only by writing in {state}, and"
             f" gex sync status, run here as {_account(os.geteuid())}, only"
             f" reads. The folder is owned by {owner}: the next gex sync run, run"
             f" as {owner}, takes the changes in, and then gex sync status can"
             " read the store. Nothing was changed"
         )
     return "other", (
-        f"the sync's store {layout.store} cannot be read ({error}), so how the"
+        f"the sync's store {store} cannot be read ({error}), so how the"
         " sync stands cannot be told. Nothing was changed"
     )
 

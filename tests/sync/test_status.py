@@ -1295,6 +1295,8 @@ def _error_of(workspace: Workspace | Path) -> tuple[str, str]:
     assert list(found["error"]) == ["kind", "words"]
     assert found["error"]["kind"] in status.ERROR_KINDS
     (words,) = found["error"]["words"].splitlines()
+    # Paths are given whole, as in the status itself.
+    assert "/../" not in words
     return found["error"]["kind"], words
 
 
@@ -1436,7 +1438,7 @@ def test_a_log_left_by_a_command_cut_off_is_read_or_refused_in_one_line(
     assert result.exit_code == 1
     (line,) = result.stderr.splitlines()
     owner = pwd.getpwuid(os.getuid()).pw_name
-    assert line.startswith(f"Error: the sync's store {store} cannot be read")
+    assert line.startswith(f"Error: the sync's store {store.resolve()} cannot be read")
     assert f"owned by {owner}" in line
     with _read_only(folder):
         assert _error_of(workspace) == (
