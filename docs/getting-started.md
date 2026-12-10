@@ -128,7 +128,7 @@ site_context.db: {'record_place_name': 6, 'model': 5, 'record_model_value': 35}
 ```
 
 Seven of the nine records gave data. Records 5 and 9 gave none: see
-[What each record is](#4-what-each-record-is).
+[What each record is](#5-what-each-record-is).
 
 **Curation.** `gex curate` makes `curated.db`, with one row for each
 physical test. Records 1 and 2 hold the same sounding and the same
@@ -159,7 +159,26 @@ record_summary.csv: 9 records
 
 The databases are now in `databases/` of the workspace.
 
-## 4. What each record is
+## 4. What you must never delete
+
+- **The registry of ids:** `state/id_registry.db` in a workspace, or
+  `<root>/nzgd/state/id_registry.db` under the sync's root. Every build
+  reads it, so that a record or a test keeps its id from one build to the
+  next. Without it, the next build cannot give the same ids.
+- **The as-extracted database of the last build:**
+  `databases/as_extracted.db` in the workspace of the last build. It holds
+  a copy of the registry of ids: `gex restore-registry` makes a lost
+  registry again from it.
+- **The sync's store:** `<root>/nzgd/state/sync.sqlite`. It knows every
+  record and file that the mirror holds, what was checked, and every run.
+  Without it, the sync no longer knows what the mirror holds.
+- **The archive:** `<root>/nzgd/archive/`. It is the only copy of the files
+  that NZGD replaced, flagged deleted or no longer lists. The sync never
+  deletes a file: it moves it there.
+
+The mirror and the archive hold personal data: never hand them over.
+
+## 5. What each record is
 
 The practice workspace has nine records, numbered 1 to 9 as NZGD numbers
 its records. The files of a record are in `files/<NZGD id>/` of the
@@ -179,25 +198,6 @@ workspace.
   label that the package does not read. The recipe
   [Add a column name or a layout](tasks/add-a-column-name-or-layout.md)
   starts from this record.
-
-## 5. What you must never delete
-
-- **The registry of ids:** `state/id_registry.db` in a workspace, or
-  `<root>/nzgd/state/id_registry.db` under the sync's root. Every build
-  reads it, so that a record or a test keeps its id from one build to the
-  next. Without it, the next build cannot give the same ids.
-- **The as-extracted database of the last build:**
-  `databases/as_extracted.db` in the workspace of the last build. It holds
-  a copy of the registry of ids: `gex restore-registry` makes a lost
-  registry again from it.
-- **The sync's store:** `<root>/nzgd/state/sync.sqlite`. It knows every
-  record and file that the mirror holds, what was checked, and every run.
-  Without it, the sync no longer knows what the mirror holds.
-- **The archive:** `<root>/nzgd/archive/`. It is the only copy of the files
-  that NZGD replaced, flagged deleted or no longer lists. The sync never
-  deletes a file: it moves it there.
-
-The mirror and the archive hold personal data: never hand them over.
 
 ## 6. Where next
 

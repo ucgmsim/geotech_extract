@@ -34,7 +34,7 @@ form, need a change of the code: see
 [Where this page ends](#where-this-page-ends).
 
 The example on this page is record 9 of the practice workspace, a made-up
-CPT record (see [Getting started](../getting-started.md#4-what-each-record-is)).
+CPT record (see [Getting started](../getting-started.md#5-what-each-record-is)).
 The header of its workbook is:
 
 ```text
