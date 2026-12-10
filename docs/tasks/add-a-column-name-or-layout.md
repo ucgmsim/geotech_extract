@@ -448,91 +448,66 @@ diff -rq my-workspace-before/reports my-workspace/reports
 For the example, it prints nothing. A report of curation can differ where
 the new sounding takes part in a decision.
 
-**The databases.** Save this script as `compare_databases.py` beside the
-others. For each table, it prints the rows that are only in the copy and
-the rows that are only in the new database:
-
-```python
-import sqlite3
-
-BEFORE = "my-workspace-before/databases/curated.db"
-AFTER = "my-workspace/databases/curated.db"
-EVERY_BUILD = {"build_info", "curation_run"}  # every build changes these
-
-# Open the new database read-only, and open the copy beside it under the name "earlier".
-con = sqlite3.connect(f"file:{AFTER}?mode=ro", uri=True)
-con.execute("ATTACH DATABASE ? AS earlier", (f"file:{BEFORE}?mode=ro",))
-
-# The names of the tables of the database.
-tables = con.execute(
-    "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
-).fetchall()
-
-for (table,) in tables:
-    if table in EVERY_BUILD:
-        continue
-    # The names of the columns of the table. Every build writes its own id in
-    # last_build_id, and numbers its findings anew in finding_id: leave these out.
-    names = [row[1] for row in con.execute(f"PRAGMA table_info({table})")]
-    left_out = ("last_build_id", "finding_id")
-    columns = ", ".join(name for name in names if name not in left_out)
-
-    # The rows of the copy that the new database lacks, and the other way round.
-    before = f"SELECT {columns} FROM earlier.{table}"
-    after = f"SELECT {columns} FROM main.{table}"
-    gone = con.execute(f"{before} EXCEPT {after}").fetchall()
-    new = con.execute(f"{after} EXCEPT {before}").fetchall()
-
-    # The numbers of rows, which also show a row that is now there twice.
-    count_before = con.execute(f"SELECT COUNT(*) FROM earlier.{table}").fetchone()[0]
-    count_after = con.execute(f"SELECT COUNT(*) FROM main.{table}").fetchone()[0]
-
-    if gone or new or count_before != count_after:
-        print(
-            f"{table}: {len(gone)} rows only before, {len(new)} rows only after,"
-            f" {count_before} rows before and {count_after} after"
-        )
-        for row in gone[:3]:
-            print("   before:", row)
-        for row in new[:3]:
-            print("   after: ", row)
-con.close()
-```
-
-Run it, then change `curated.db` to `as_extracted.db` in its two paths
-and run it again:
+**The databases.** Compare each database with the copy, in the same way,
+the copy first (A):
 
 ```bash
-python compare_databases.py
+gex compare my-workspace-before/databases/curated.db my-workspace/databases/curated.db
 ```
 
-For the example, `curated.db` shows only the new sounding and its
-record. The lines that begin with spaces are left out here:
+For the example, it prints these lines. Three long lines are cut short
+here at `...`:
 
 ```text
-cpt: 0 rows only before, 1 rows only after, 1 rows before and 2 after
-cpt_reading: 0 rows only before, 40 rows only after, 40 rows before and 80 after
-cpt_trace_source: 0 rows only before, 1 rows only after, 1 rows before and 2 after
-id_registry: 0 rows only before, 2 rows only after, 18 rows before and 20 after
-record: 0 rows only before, 1 rows only after, 7 rows before and 8 after
+A (before): my-workspace-before/databases/curated.db
+B (after): my-workspace/databases/curated.db
+schema: equal
+tables: 26 in both; only in A: none; only in B: none
+  build_info: 1 row in A, 1 in B; rows by their place (its key build_id is left out): ...; columns changed: settings (1)
+  cpt: 1 row in A, 2 in B; rows by their key (cpt_id): 0 only in A, 1 only in B, 0 changed; only in B: 20000003
+  cpt_reading: 40 rows in A, 80 in B; rows by their key (cpt_id, reading_number): 0 only in A, 40 only in B, 0 changed; only in B: ...
+  cpt_trace_source: 1 row in A, 2 in B; rows by their key (cpt_id): 0 only in A, 1 only in B, 0 changed; only in B: 20000003
+  id_registry: 18 rows in A, 20 in B; rows by their key (kind, id): 0 only in A, 2 only in B, 0 changed; only in B: ('cpt', 20000003), ('record', 10000008)
+  record: 7 rows in A, 8 in B; rows by their key (record_id): 0 only in A, 1 only in B, 0 changed; only in B: 10000008
+build rows, left out: build_info build_id, package_version, git_commit, built_at; curation_run ...
+ids of A that B does not keep: 0 of 18
+Different: 6 tables of 26 differ.
 ```
 
-The rows of `record` and `id_registry` are expected too. Record 9 had no
-test before, so the databases did not hold it; now they hold it, with a
-new `record_id`. A sheet that now gives a trace can also give its
-supplemental values to the new sounding: then `value_source` has new rows
-too.
+What the lines say:
 
-`as_extracted.db` shows the same five tables. Its tables of soundings
-have more rows, because it holds every reading before curation.
+- `schema: equal` and `tables:`: the two databases have the same tables,
+  with the same columns.
+- A line for each table that differs. The rows of a table are paired by
+  their key, such as `cpt_id`: the keys only in A, the keys only in B, and
+  the keys whose row changed, with up to 20 keys of each. The values of
+  the cells are not printed.
+- `build_info`: the settings of the build now hold your combination. Its
+  other columns say when and by which code the build was made, and are
+  left out: the line `build rows, left out:` names them.
+- `cpt`, `cpt_reading` and `cpt_trace_source`: the new sounding, its 40
+  readings, and where its trace came from.
+- `record` and `id_registry`: record 9 had no test before, so the
+  databases did not hold it. Now they hold it, with a new `record_id`, and
+  the registry of ids holds the ids of the record and of its sounding.
+- `ids of A that B does not keep: 0 of 18`: each test and record of the
+  copy keeps its id.
 
-Under each line, up to three of the rows are printed: they are rows of
-the new sounding (its `cpt_id`) or of its record (its `record_id`). A row
-"only before" means that a value of another test
-changed, or that a test is gone. Look at each such row before you use the
-databases. The script does not see one change: a value that is the same,
-but now comes from another finding. To see the findings of one test, use
-[Trace a value](trace-a-value.md).
+A sheet that now gives a trace can also give its supplemental values to
+the new sounding: then `finding` and `value_source` differ too. Run the
+command again with `as_extracted.db` in place of `curated.db` in its two
+paths. It names the same six tables. Its tables of soundings have more
+rows, because it holds every reading before curation.
+
+Any other table in the list is a change to look at, and so are a key only
+in A (a test that is gone) and a changed key of another test (a value
+that changed). Look at each such line before you use the databases. To
+see the values of a row, query the two databases by its key. A value that
+stays the same but now comes from another finding shows in
+`value_source`: its key names the finding. To see the findings of one test, use [Trace a
+value](trace-a-value.md). Before you paste these lines anywhere, run the
+command again with `--no-values`: it then prints no key that holds text,
+such as those of `id_registry`.
 
 ## Before you hand the databases over
 
@@ -640,11 +615,16 @@ for its quantity. The labels are not a setting: they are the table
    The label of record 9 is now read: the record has a groundwater level,
    and a row in each of the first two files, and the label is no longer in
    `supplemental_unread.csv`.
-   `compare_databases.py` lists the new rows of `finding`. It lists rows
-   of `value_source` and of the table of the test
-   only where the new value was chosen. On the practice workspace, it also
-   lists a new row of `record` and of `id_registry`: record 9 had nothing
-   in the databases before. When you have tried it there, take the two
+   On the practice workspace, `gex compare` of the two `curated.db` names
+   four tables. `finding` has one more row in B. A `finding_id` is a
+   number within one build, so the findings after the new one take the
+   next numbers: they are counted as changed, and the last number is only
+   in B. So `value_source`, which names the findings by their numbers,
+   differs too. In `record` and `id_registry`, record 9 is new: it had
+   nothing in the databases before.
+   No table of a test differs, as record 9 has no sounding to take the
+   value. On your own workspace, the tables of the tests whose value was
+   chosen differ too. When you have tried it there, take the two
    lines out of `LABELS` again, and undo any change you made to the tests
    (git diff, in the folder of the repository, shows them).
 

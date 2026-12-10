@@ -16,8 +16,8 @@
   11 GB of disk.
 
 **Where you work.** Work in a folder of your own, outside the folder of
-the repository: your workspace, `my-workspace`, and the scripts of steps
-4 and 6 are made there, and every command of this page runs there. The
+the repository: your workspace, `my-workspace`, and the script of step 4
+are made there, and every command of this page runs there. The
 commands name the shared data folder `$ROOT` and the workspace of the
 last shared build `$LAST`, which you set in step 1. The commands `gex` and
 python on this page are those of the environment where the package is
@@ -157,48 +157,25 @@ gex curate my-workspace
    [Long steps](run-a-sync-and-a-build.md#long-steps-and-a-closed-terminal)
    shows.
 
-6. Check that your build kept every id of the last shared build. Save
-   this script as `kept_ids.py`:
-
-```python
-import sqlite3
-
-last = "/path/to/the/workspace/of/the/last/shared/build/databases/as_extracted.db"
-mine = "my-workspace/databases/as_extracted.db"
-con = sqlite3.connect(f"file:{mine}?mode=ro", uri=True)
-con.execute("ATTACH DATABASE ? AS last", (f"file:{last}?mode=ro",))
-ids, kept = con.execute(
-    "SELECT count(*), count(n.id) FROM last.id_registry AS l"
-    " LEFT JOIN id_registry AS n ON n.kind = l.kind AND n.id = l.id"
-    " AND n.source = l.source AND n.source_record_id = l.source_record_id"
-    " AND n.source_created_at IS l.source_created_at"
-    " AND n.first_build_id = l.first_build_id"
-).fetchone()
-print("ids of the last shared build:", ids)
-print("ids that your build does not keep:", ids - kept)
-con.close()
-```
-
-   In its line that begins with last, put the full path of the
-   `as_extracted.db` of the last shared build, in `$LAST/databases/`. Then
-   run it:
+6. Check that your build kept every id of the last shared build:
 
 ```bash
-python kept_ids.py
+gex compare "$LAST/databases/as_extracted.db" my-workspace/databases/as_extracted.db --ids-only
 ```
 
    Each `as_extracted.db` holds a copy of the registry of ids, in its
-   table `id_registry`. The script looks for each id of the last shared
-   build in your build's copy: the same kind and number, for the same
-   record of the same source, given by the same build. You see two lines;
-   the first number was about 166,000 in December 2026:
+   table `id_registry`. The command looks for each id of the last shared
+   build (A) in your build's copy (B): the same kind and number, for the
+   same record of the same source, given by the same build. It only reads
+   the two databases, so it needs no right to write in `$LAST`. You see
+   one line; the second number was about 166,000 in December 2026:
 
 ```text
-ids of the last shared build: <n>
-ids that your build does not keep: 0
+ids of A that B does not keep: 0 of <n>
 ```
 
-   The second number must be 0. If it is not, your copy of the registry is
+   The first number must be 0, and the command then ends with the exit
+   status 0. If it is not, your copy of the registry is
    not that of the last shared build: it was made before that build, or
    from another registry. Your databases do not then have the shared ids.
    Make a new workspace, with a new copy, from step 2. Never move, change

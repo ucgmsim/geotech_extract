@@ -694,9 +694,13 @@ of Python used with `with connection:` commits at the end of the block,
 or undoes the block's writes on an error. It does not close the
 connection.
 
-The script compare_databases.py, in step 8 of the recipe
-[Add a column name or a layout](tasks/add-a-column-name-or-layout.md#steps),
-uses ATTACH and `EXCEPT` to compare two databases.
+`gex compare`, given two databases, uses no `EXCEPT`: a query such as
+`SELECT ... EXCEPT SELECT ...` builds a temporary table as large as the
+table it reads. `geotech_extract/compare_outputs.py::compare_databases`
+opens each database alone, read-only, with
+`geotech_extract/sql.py::connect_writing_nothing`, and reads a table of
+each side by side, in the order of its primary key (`ORDER BY` the key,
+which SQLite keeps an index of), 10,000 rows at a time.
 
 More: https://www.sqlite.org/lang_attach.html and
 https://www.sqlite.org/lang_transaction.html
@@ -895,17 +899,21 @@ Add a column name or a layout show how. In short:
    `gex extract --only <stage>`, then `gex build-db` and `gex curate`. For
    a change of curation, it is `gex curate` alone.
 4. Compare with the copy (step 8 of the recipe): `gex compare` for the
-   results, diff -rq for the reports, and the recipe's script
-   compare_databases.py for the databases. The README says what each line
-   of `gex compare` means, in
+   results, diff -rq for the reports, and `gex compare` again for each
+   database, such as
+   `gex compare my-workspace-before/databases/curated.db my-workspace/databases/curated.db`.
+   The README says what each line of `gex compare` means, in
    [Comparing two extractions](../README.md#comparing-two-extractions-gex-compare).
 
 Know what to expect when nothing changed. On the practice workspace, with
 no change of the code, `gex compare` ends with the line `Equal.` and the
 exit status 0, after `gex extract` of any stage: it does not compare the
 times, the commit and the version of a statement, which differ in every
-run. The reports differ in nothing, and compare_databases.py prints
-nothing, for `curated.db`, `as_extracted.db` and `site_context.db`. Any
+run. The reports differ in nothing. After `gex build-db` and
+`gex curate`, `gex compare` of `curated.db`, `as_extracted.db` and
+`site_context.db` each ends with `Equal.` too: it leaves out the columns
+that say when and by which build a row was made, and names them in its
+line `build rows, left out:`. Any
 other line is a change: find out why before you go on. When you show the
 lines of `gex compare` to anyone, or to an assistant, give it
 `--no-values` (see [Ask an assistant for help](#ask-an-assistant-for-help)).
@@ -931,6 +939,18 @@ over](tasks/add-a-column-name-or-layout.md#before-you-hand-the-databases-over).
 To try the change on the real data first, where the data folder belongs to
 another account, use [A workspace of your own on the shared
 data](tasks/a-workspace-of-your-own.md): its databases are for the proof.
+Compare each of them with the copy you kept before the change, and, if you
+want, with the database of the last shared build, which you may read and
+not write:
+
+```bash
+gex compare "$LAST/databases/curated.db" my-workspace/databases/curated.db --no-values
+```
+
+The comparison with the last shared build also shows what the mirror
+gained or lost since that build. Give `--no-values` when an assistant
+runs the command, or when what it prints leaves your computer: a key that
+holds text, such as those of `id_registry`, is then not printed.
 
 ### What never to do to find out
 
@@ -1025,7 +1045,8 @@ what to run and check after.
   `geotech_extract/curate/run.py` lists the passes. The rules in words are
   in the README, [What curation decides](../README.md#what-curation-decides).
 - Tests: `tests/curate` (about 7 minutes on a busy computer).
-- Then: `gex curate` alone; compare `curated.db` and `reports/curation/`.
+- Then: `gex curate` alone; compare `curated.db` with `gex compare`, and
+  `reports/curation/` with diff -rq.
 
 **A table or a column of the databases**
 

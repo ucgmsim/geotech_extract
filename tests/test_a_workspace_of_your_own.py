@@ -33,6 +33,7 @@ from tests.permissions import needs_permissions, read_only, tree
 from tests.sync import states
 from tests.sync.fake_api import START, FakeNzgd, FakeTime, file_entry, file_id, record
 from tests.sync.fake_blobs import FakeBlobs, FakeSite
+from tests.test_practice_workspace import _shown_after
 
 # The pools of the extraction fork worker processes, which Python warns about
 # in a process with several threads, as the test process is.
@@ -120,6 +121,24 @@ def _the_script_of_the_recipe(name: str) -> str:
     )
     assert found is not None, f"the recipe shows no script {name}"
     return found.group(1)
+
+
+def _the_block_after_the_command_of_the_recipe(option: str) -> dict:
+    """The ``gex`` command of the recipe that gives an option, and the block after it.
+
+    Returns
+    -------
+    dict
+        ``words``: the words of the command after ``gex``, with ``$LAST``
+        read as the folder ``owner`` of the test; ``text``: the ``text``
+        block that the page shows after it.
+    """
+    (found,) = [
+        (words, shown) for _, words, shown in _shown_after(RECIPE) if option in words
+    ]
+    words, shown = found
+    words = [word.replace("$LAST", "owner") for word in words]
+    return {"words": words, "text": shown.text}
 
 
 def _statement(path: Path) -> dict:
@@ -292,27 +311,24 @@ def test_a_researcher_builds_on_a_data_folder_they_cannot_write_with_the_owner_s
     )
 
     # Step 6 of the recipe: the check that the build kept every id of the
-    # last shared build, with the recipe's own script.
-    kept = _the_script_of_the_recipe("kept_ids.py")
-    placeholder = (
-        '"/path/to/the/workspace/of/the/last/shared/build/databases/as_extracted.db"'
-    )
-    assert placeholder in kept
-    script = tmp_path / "kept_ids.py"
-    script.write_text(
-        kept.replace(placeholder, json.dumps(str(owner / "databases/as_extracted.db"))),
-        encoding="utf-8",
-    )
-    checked = subprocess.run(
-        [sys.executable, "-I", script.name],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=60,
-    )
-    assert checked.stdout == (
-        f"ids of the last shared build: {count}\nids that your build does not keep: 0\n"
-    )
+    # last shared build, with the recipe's own command, given in the folder
+    # of the researcher, on the owner's databases, which they cannot write.
+    shown = _the_block_after_the_command_of_the_recipe("--ids-only")
+    owners_files = tree(owner)
+    with read_only(owner):
+        checked = runner.invoke(app, shown["words"])
+        assert checked.exit_code == 0, checked.output
+        assert checked.output == shown["text"].replace("<n>", str(count))
+        # And the whole comparison: the researcher's databases are the
+        # owner's, but for the rows that say when and by which build.
+        for name in ("as_extracted.db", "curated.db"):
+            databases = [owner / "databases" / name, mine.root / "databases" / name]
+            compared = runner.invoke(app, ["compare", *map(str, databases)])
+            assert compared.exit_code == 0, compared.output
+            assert compared.output.endswith(
+                f"ids of A that B does not keep: 0 of {count}\nEqual.\n"
+            ), compared.output
+    assert tree(owner) == owners_files
 
     # The researcher's results are the owner's, of the same state of the
     # source, file for file; and every id is the owner's.

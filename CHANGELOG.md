@@ -2199,6 +2199,10 @@ Changes that alter what the package produces or how it is used.
   it prints no key that holds text. What it cannot compare (a file that is
   not a database, the same database twice, a database and a folder, a
   table that cannot be read) ends with the exit status 2, never `Equal.`.
+  The recipes no longer have their readers save and edit the scripts
+  `compare_databases.py` and `kept_ids.py`: Add a column name or a layout,
+  Run a sync and a build, and A workspace of your own on the shared data
+  give the command instead, with what it prints on the practice workspace.
   Nothing that a build stores changes.
 - A practice data folder: a data folder whose `<root>/nzgd/` holds the file
   `practice-folder.txt` is a made-up sync, for practice. `gex sync run` and

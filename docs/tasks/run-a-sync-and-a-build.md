@@ -25,8 +25,9 @@ search it for the first words of the message.
 
 **Where you work.** The commands of this page name each folder by a name
 that you set in your terminal, such as `$NEW`, so you can give them in any
-folder. Save the scripts of the checks in a folder of your own, outside
-the folder of the repository, so that they do not land in the repository.
+folder. Save the script of check 3 of [How to check the
+result](#how-to-check-the-result) in a folder of your own, outside the
+folder of the repository, so that it does not land in the repository.
 The steps of [Practise first](#practise-first) that run a module of the
 package's tests, python -m tests..., must run in the folder of the
 repository: they say so. The commands `gex` and python on this
@@ -253,9 +254,18 @@ site_context.db: {'record_place_name': 6, 'model': 5, 'record_model_value': 35}
    Step 11 explains these lines.
 
 4. Then do steps 12 to 14, and [How to check the result](#how-to-check-the-result).
-   The practice workspace has no last build: in the checks, give its
-   folder as both the last build and the new one. In the scripts of the
-   checks, write its full path, which `echo "$NEW"` prints.
+   The practice workspace has no last build. For the checks, copy its
+   databases into a folder `last`, and set `LAST` to it, as if it were the
+   last build:
+
+```bash
+LAST=~/gex-practice-run/last
+mkdir "$LAST"
+cp -r "$NEW/databases" "$LAST/"
+```
+
+   In the script of check 3, write the full paths of the two folders of
+   databases, which `echo "$LAST/databases" "$NEW/databases"` prints.
 
 ## Long steps and a closed terminal
 
@@ -669,45 +679,29 @@ for databases in [last, new]:
 
 4. Check that the new build kept every id of the last build. The counts
    of step 3 do not show this. `$LAST` must be the last build: the
-   workspace you wrote down in step 15 of the last update. Save these
-   lines as a file `kept_ids.py`, put your two files in it, and run it as
-   in step 3.
+   workspace you wrote down in step 15 of the last update.
 
-```python
-import sqlite3
-
-last = "/path/to/the/workspace/of/the/last/build/databases/as_extracted.db"
-new = "/path/to/the/new/workspace/databases/as_extracted.db"
-con = sqlite3.connect(f"file:{new}?mode=ro", uri=True)
-con.execute("ATTACH DATABASE ? AS last", (f"file:{last}?mode=ro",))
-ids, kept = con.execute(
-    "SELECT count(*), count(n.id) FROM last.id_registry AS l"
-    " LEFT JOIN id_registry AS n ON n.kind = l.kind AND n.id = l.id"
-    " AND n.source = l.source AND n.source_record_id = l.source_record_id"
-    " AND n.source_created_at IS l.source_created_at"
-    " AND n.first_build_id = l.first_build_id"
-).fetchone()
-print("ids of the last build:", ids)
-print("ids that the new build does not keep:", ids - kept)
-con.close()
+```bash
+gex compare "$LAST/databases/as_extracted.db" "$NEW/databases/as_extracted.db" --ids-only
 ```
 
    Each `as_extracted.db` holds a copy of the registry of ids, in its
-   table `id_registry`. The lines look for each id of the last build's
-   copy in the new build's copy: the same kind and number, for the same
-   record of the same source, given by the same build (`first_build_id`).
-   A file that NZGD renamed or changed keeps its id, so its name and its
-   content are not compared. You see (practice workspace):
+   table `id_registry`. The command looks for each id of the last build's
+   copy (A) in the new build's copy (B): the same kind and number, for the
+   same record of the same source, given by the same build
+   (`first_build_id`). A file that NZGD renamed or changed keeps its id,
+   so its name and its content are not compared. The command only reads
+   the two databases. You see (practice workspace):
 
 ```text
-ids of the last build: 18
-ids that the new build does not keep: 0
+ids of A that B does not keep: 0 of 18
 ```
 
-   The first number was about 166,000 in December 2026. The second number
-   is always 0.
+   The second number, the ids of the last build, was about 166,000 in
+   December 2026. The first number is always 0, and the command then ends
+   with the exit status 0.
 
-   If the second number is not 0, the new build was numbered with the
+   If the first number is not 0, the new build was numbered with the
    wrong registry. Hand nothing over, and do this:
 
    1. Move the registry, the new databases and the new reports aside. Do

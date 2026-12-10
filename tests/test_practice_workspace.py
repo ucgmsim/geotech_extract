@@ -120,13 +120,29 @@ def test_the_ninth_record_has_a_sheet_without_a_trace_and_a_label_not_read(
 
 
 def _compared_as_the_recipe_shows(
-    heading: str, practice_built: SimpleNamespace, workspace: Workspace
+    heading: str,
+    practice_built: SimpleNamespace,
+    workspace: Workspace,
+    database: str | None = None,
 ) -> tuple[str, Block, str]:
     """Run the ``gex compare`` of the recipe under a heading, on a copy of the practice build.
 
     The copy kept before the change, ``my-workspace-before``, is the
     practice build itself, which the copy was made from; ``my-workspace``
     is the copy, changed.
+
+    Parameters
+    ----------
+    heading : str
+        The beginning of the heading above the command, such as ``8.``.
+    practice_built : SimpleNamespace
+        The practice build of the session.
+    workspace : Workspace
+        The copy, changed.
+    database : str or None
+        None for the command that compares the two folders of results; the
+        name of a database, such as ``curated.db``, for the command that
+        compares the two databases of that name.
 
     Returns
     -------
@@ -138,13 +154,32 @@ def _compared_as_the_recipe_shows(
     (shown,) = [
         following
         for block, words, following in _shown_after(RECIPE)
-        if words[0] == "compare" and _heading_above(block).startswith(heading)
+        if words[0] == "compare"
+        and _heading_above(block).startswith(heading)
+        and words[1].endswith(".db") == (database is not None)
     ]
     before = practice_built.workspace.root
-    result = CliRunner().invoke(app, ["compare", str(before), str(workspace.root)])
+    after = workspace.root
+    if database is None:
+        compared = [str(before), str(after)]
+    else:
+        compared = [
+            str(before / "databases" / database),
+            str(after / "databases" / database),
+        ]
+    result = CliRunner().invoke(app, ["compare", *compared])
     assert result.exit_code == 1, result.output
     text = shown.text.replace("my-workspace-before", str(before))
-    return result.output, shown, text.replace("my-workspace", str(workspace.root))
+    return result.output, shown, text.replace("my-workspace", str(after))
+
+
+def _tables_that_differ(printed: str) -> list[str]:
+    """Give the tables that ``gex compare`` of two databases names as different, in order."""
+    return [
+        line.split(":")[0].strip()
+        for line in printed.splitlines()
+        if line.startswith("  ")
+    ]
 
 
 def test_the_combination_of_the_recipe_gives_the_sheet_of_the_ninth_record_a_trace(
@@ -200,6 +235,23 @@ def test_the_combination_of_the_recipe_gives_the_sheet_of_the_ninth_record_a_tra
     assert _printed_together(text, printed), (
         f"{RECIPE.name}, line {shown.line}: gex compare printed\n{printed}"
     )
+    # The two databases: what the page shows is all that gex compare prints.
+    printed, shown, text = _compared_as_the_recipe_shows(
+        "8.", practice_built, workspace, "curated.db"
+    )
+    assert _printed_together(text, printed), (
+        f"{RECIPE.name}, line {shown.line}: gex compare printed\n{printed}"
+    )
+    assert len(text.splitlines()) == len(printed.splitlines()), printed
+    # The page says that as_extracted.db names the same six tables.
+    databases = [
+        str(root / "databases" / "as_extracted.db")
+        for root in (practice_built.workspace.root, workspace.root)
+    ]
+    result = CliRunner().invoke(app, ["compare", *databases])
+    assert result.exit_code == 1, result.output
+    assert _tables_that_differ(result.output) == _tables_that_differ(printed)
+    assert len(_tables_that_differ(printed)) == 6
     with contextlib.closing(
         sqlite3.connect(f"file:{layout.curated_db}?mode=ro", uri=True)
     ) as con:
@@ -238,6 +290,23 @@ def test_the_label_of_the_recipe_is_read_and_gex_compare_shows_what_the_page_sho
     )
     missing = _not_printed(text, printed)
     assert not missing, f"{RECIPE.name}, line {shown.line}: not printed: {missing}"
+    # What the page says gex compare of the two curated.db names: four
+    # tables, no table of a test; the new finding is only in B, the findings
+    # after it are changed, and record 9 is new.
+    for command in ("build-db", "curate"):
+        result = CliRunner().invoke(app, [command, str(workspace.root)])
+        assert result.exit_code == 0, result.output
+    databases = [
+        str(root / "databases" / "curated.db")
+        for root in (practice_built.workspace.root, workspace.root)
+    ]
+    result = CliRunner().invoke(app, ["compare", *databases])
+    assert result.exit_code == 1, result.output
+    tables = _tables_that_differ(result.output)
+    assert tables == ["finding", "id_registry", "record", "value_source"]
+    finding = result.output.splitlines()[4]
+    assert "0 only in A, 1 only in B, 8 changed" in finding, finding
+    assert "ids of A that B does not keep: 0 of 18" in result.output
 
 
 def test_a_name_listed_for_two_quantities_stops_the_extraction_as_the_recipe_shows(
@@ -518,3 +587,40 @@ def test_the_run_recipe_shows_what_the_practice_build_prints(
         ]
     assert not problems, "\n".join(problems)
     assert sorted(checked) == ["build-db", "curate", "index"]
+
+
+def test_the_run_recipe_checks_the_ids_as_the_page_shows(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """Check 4 of the run recipe, on the practice build: gex compare --ids-only.
+
+    As step 4 of Practise first shows, ``$LAST`` is a folder that holds a
+    copy of the databases of the practice build, and ``$NEW`` the practice
+    build itself. The command of the check succeeds, and each line of the
+    ``text`` block after it is a whole line of what it printed.
+    """
+    practise = next(
+        block.text
+        for block in _fenced_blocks(RUN_RECIPE)
+        if block.language in _SHELL_LANGUAGES and "LAST=" in block.text
+    )
+    assert 'cp -r "$NEW/databases" "$LAST/"' in practise, practise
+    last = tmp_path / "last"
+    last.mkdir()
+    shutil.copytree(practice_built.workspace.root / "databases", last / "databases")
+    named = {"$LAST": str(last), "$NEW": str(practice_built.workspace.root)}
+    (found,) = [
+        (block, words, shown)
+        for block, words, shown in _shown_after(RUN_RECIPE)
+        if words[0] == "compare"
+    ]
+    _, words, shown = found
+    assert "--ids-only" in words
+    for name, folder in named.items():
+        words = [word.replace(name, folder) for word in words]
+
+    result = CliRunner().invoke(app, words)
+
+    assert result.exit_code == 0, result.output
+    missing = _not_printed(shown.text, result.output)
+    assert not missing, f"{RUN_RECIPE.name}, line {shown.line}: not printed: {missing}"
