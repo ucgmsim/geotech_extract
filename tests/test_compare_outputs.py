@@ -445,6 +445,62 @@ def test_no_values_prints_no_value_of_a_file(
     assert len(lines) == len(with_values.output.splitlines())
 
 
+def test_no_values_names_no_column_that_was_read_from_a_row(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """A CSV file written without its header line: pandas reads its first row as one.
+
+    Under --no-values a column is named only when its name is in both
+    headers and is a name as the package writes it; columns on one side
+    only are counted.
+    """
+    made_up = "Ottoline Quibble sheet"
+    before, after = _copies(practice_built, tmp_path)
+    sheets_path = after / "results" / "cpt_sheets.csv"
+    sheets = pd.read_csv(sheets_path, dtype=str, keep_default_na=False)
+    sheets.loc[0, "sheet_name"] = made_up
+    sheets.to_csv(sheets_path, index=False, header=False)
+    unread_path = after / "results" / "supplemental_values" / "supplemental_unread.csv"
+    unread = pd.read_csv(unread_path, dtype=str, keep_default_na=False)
+    unread.loc[0, "examples"] = f"a-made-up-file.xlsx[{made_up}]"
+    unread.to_csv(unread_path, index=False, header=False)
+    read_as = pd.read_csv(sheets_path, dtype=str, keep_default_na=False).columns
+
+    with_values = _compare(before, after)
+    result = _compare(before, after, "--no-values")
+
+    assert with_values.exit_code == 1, with_values.output
+    assert f"columns only in B: {', '.join(read_as)}" in with_values.output
+    assert result.exit_code == 1, result.output
+    assert made_up not in result.output
+    for value in (
+        sheets.loc[0, "file_name"],
+        unread.loc[0, "text"],
+        unread.loc[0, "examples"],
+    ):
+        assert value not in result.output, value
+    (line,) = [line for line in result.output.splitlines() if "cpt_sheets.csv" in line]
+    assert (
+        f"; {len(sheets.columns)} columns only in A; {len(read_as)} columns only in B"
+        in line
+    )
+
+    # Both written without their header line: the first rows are read as two
+    # equal headers. A cell that changed in the column of the sheet's name is
+    # said by its place: that name is not one the package writes.
+    sheets.to_csv(before / "results" / "cpt_sheets.csv", index=False, header=False)
+    sheets.loc[1, "sheet_name"] = "another made-up sheet"
+    sheets.to_csv(sheets_path, index=False, header=False)
+    place = list(sheets.columns).index("sheet_name")
+
+    result = _compare(before, after, "--no-values")
+
+    assert result.exit_code == 1, result.output
+    assert made_up not in result.output
+    (line,) = [line for line in result.output.splitlines() if "cpt_sheets.csv" in line]
+    assert f"; row 0, column {place}" in line
+
+
 def _chosen_folder(
     whole: Path, folder: Path, records: list[int], **keys: object
 ) -> Path:
@@ -879,13 +935,24 @@ def test_other_columns_rows_and_types_of_a_table_are_said(
     other = after / "results" / "cpt_trace" / "2.parquet"
     pd.read_parquet(other).to_parquet(other, index=True, compression="gzip")
 
+    with_values = _compare(before, after)
     result = _compare(before, after, "--no-values")
 
-    lines = result.output.splitlines()
-    (line,) = [line for line in lines if line.startswith("  cpt_trace/1.parquet: ")]
+    (line,) = [
+        line
+        for line in with_values.output.splitlines()
+        if line.startswith("  cpt_trace/1.parquet: ")
+    ]
     assert line.startswith(
         f"  cpt_trace/1.parquet: rows A {rows}, B {rows - 1}; columns only in A: u;"
         f" columns only in B: made_up; the columns stand in another order;"
+        f" type of qc: float64 -> object; row 0, qc: "
+    )
+    lines = result.output.splitlines()
+    (line,) = [line for line in lines if line.startswith("  cpt_trace/1.parquet: ")]
+    assert line.startswith(
+        f"  cpt_trace/1.parquet: rows A {rows}, B {rows - 1}; 1 column only in A;"
+        f" 1 column only in B; the columns stand in another order;"
         f" type of qc: float64 -> object; row 0, qc; "
     )
     (line,) = [line for line in lines if line.startswith("  cpt_trace/2.parquet: ")]

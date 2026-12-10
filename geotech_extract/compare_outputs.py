@@ -27,7 +27,12 @@ records are compared.
 With ``values=False`` no value taken from a file is printed: only counts,
 record ids, the names of result files, of columns, and of the keys of a JSON
 file. A value can be a file name or a sheet name, and such a name can hold a
-person's name.
+person's name. A column is named only where its name is in both headers and
+is written as the package writes one (see :func:`_column_words`): a CSV file
+written without its header line is read with a row as its header. No key of
+a JSON file of the results is taken from a source file: the keys are those
+of the code (a record's own file), of the settings and of the files of the
+context that the workspace names (a statement).
 """
 
 import filecmp
@@ -862,7 +867,7 @@ def _add_cells(
     rows_a, rows_b : list of list
         The rows of A and of B, each the values of ``columns``.
     columns : list
-        The names of the columns.
+        The words that name each column (see :func:`_column_words`).
     where : str
         The words that begin each difference, such as ``record 9, ``.
     values : bool
@@ -879,13 +884,48 @@ def _add_cells(
                 _add(found, item)
 
 
-def _column_parts(columns_a: list, columns_b: list) -> list[str]:
+def _column_words(columns_a: list, common: list, values: bool) -> list[str]:
+    """Give the words that name each column of both tables in the report.
+
+    A column is named when values are shown, or when its name is a name as
+    the package writes it: letters, digits and ``_`` (``qc``, ``nzgd_id``).
+    Else it is named by its place in A, counted from 0 (``column 4``): a
+    CSV file written without its header line is read with its first row as
+    the header, and such a name is a value of the file.
+
+    Parameters
+    ----------
+    columns_a : list
+        The names of the columns of A, in order.
+    common : list
+        The names of the columns of both, in the order of A.
+    values : bool
+        False to print no value taken from a file.
+
+    Returns
+    -------
+    list[str]
+        The words for each column of ``common``.
+    """
+    words = []
+    for column in common:
+        if values or (isinstance(column, str) and column.isidentifier()):
+            words.append(str(column))
+        else:
+            words.append(f"column {columns_a.index(column)}")
+    return words
+
+
+def _column_parts(columns_a: list, columns_b: list, values: bool) -> list[str]:
     """Say how the columns of two tables differ.
 
     Parameters
     ----------
     columns_a, columns_b : list
         The names of the columns of A and of B, in order.
+    values : bool
+        False to count the columns on one side only, and not name them: a
+        name that only one side has may be a value, read as a header.
 
     Returns
     -------
@@ -896,10 +936,11 @@ def _column_parts(columns_a: list, columns_b: list) -> list[str]:
     parts = []
     only_a = [str(column) for column in columns_a if column not in columns_b]
     only_b = [str(column) for column in columns_b if column not in columns_a]
-    if only_a:
-        parts.append(f"columns only in A: {', '.join(only_a)}")
-    if only_b:
-        parts.append(f"columns only in B: {', '.join(only_b)}")
+    for side, only in (("A", only_a), ("B", only_b)):
+        if only and values:
+            parts.append(f"columns only in {side}: {', '.join(only)}")
+        elif only:
+            parts.append(f"{_count(len(only), 'column', 'columns')} only in {side}")
     common_a = [column for column in columns_a if column in columns_b]
     common_b = [column for column in columns_b if column in columns_a]
     if common_a != common_b:
@@ -935,17 +976,16 @@ def _describe_frame(
     columns_a = list(frame_a.columns)
     columns_b = list(frame_b.columns)
     common = [column for column in columns_a if column in columns_b]
+    words = _column_words(columns_a, common, values)
     parts = [f"rows A {len(frame_a)}, B {len(frame_b)}"]
-    parts += _column_parts(columns_a, columns_b)
-    for column in common:
+    parts += _column_parts(columns_a, columns_b, values)
+    for column, word in zip(common, words, strict=True):
         type_a = str(frame_a[column].dtype)
         type_b = str(frame_b[column].dtype)
         if type_a != type_b:
-            parts.append(f"type of {column}: {type_a} -> {type_b}")
+            parts.append(f"type of {word}: {type_a} -> {type_b}")
     found = {"count": 0, "shown": []}
-    _add_cells(
-        found, _rows(frame_a, common), _rows(frame_b, common), common, "", values
-    )
+    _add_cells(found, _rows(frame_a, common), _rows(frame_b, common), words, "", values)
     parts += _found_parts(found)
     if len(parts) == 1 and len(frame_a) == len(frame_b):
         parts.append(f"the values are the same; {_bytes_differ(path_a, path_b)}")
@@ -1067,14 +1107,15 @@ def _compare_rows(
             changed.add(record)
 
     parts = [f"rows A {len(table_a)}, B {len(table_b)}"]
-    parts += _column_parts(columns_a, columns_b)
+    parts += _column_parts(columns_a, columns_b, values)
+    words = _column_words(columns_a, common, values)
     found = {"count": 0, "shown": []}
     for record in sorted(changed):
         of_a = rows_a.get(record, [])
         of_b = rows_b.get(record, [])
         if len(of_a) != len(of_b):
             _add(found, f"record {record}: rows A {len(of_a)}, B {len(of_b)}")
-        _add_cells(found, of_a, of_b, common, f"record {record}, ", values)
+        _add_cells(found, of_a, of_b, words, f"record {record}, ", values)
     parts += _found_parts(found)
     if len(parts) == 1 and path_a is not None and path_b is not None:
         parts.append(
