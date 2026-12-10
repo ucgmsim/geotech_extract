@@ -132,9 +132,10 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   - The refusal `no registry of ids is at <path>` of `gex build-db` said
     `Unless this is the first build that gives ids with this registry, stop
     and tell ...`, which a person whose registry is lost could take for
-    their case. It now says `Unless no registry was ever made for these
-    data, stop and tell ...`. The help of `--first-build` now gives that one
-    condition, in the same words.
+    their case. It now says `If a registry was ever made for these data,
+    stop and tell ...`. The help of `--first-build` now gives that one
+    condition: `Give it only where no registry was ever made for these
+    data`.
   - The same refusal ends with where the option `--first-build` is right,
     and the help of `--first-build` says it too: both now name, beside the
     practice workspace and a new set of data, `the first build of part of

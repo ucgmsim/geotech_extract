@@ -509,7 +509,7 @@ def test_a_build_without_a_registry_must_be_told_that_it_is_the_first(
 ) -> None:
     """A new folder without the registry of the last build would renumber all."""
     with pytest.raises(
-        RegistryError, match="Unless no registry was ever made for these data"
+        RegistryError, match="If a registry was ever made for these data"
     ):
         workspace.build("b1", first=False)
 
@@ -959,7 +959,7 @@ def test_only_a_build_without_registry_or_database_may_be_the_first(
 ) -> None:
     with pytest.raises(
         assemble.NoRegistryYetError,
-        match="Unless no registry was ever made for these data",
+        match="If a registry was ever made for these data",
     ) as raised:
         workspace.build("b1", first=False)
     # The registry of the last build, made again from its database, is one
