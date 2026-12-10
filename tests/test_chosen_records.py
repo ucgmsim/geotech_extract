@@ -360,6 +360,24 @@ def test_a_destination_under_the_source_root_is_refused(
     )
 
 
+@pytest.mark.parametrize("deeper", ["", "try"])
+def test_a_destination_that_is_a_loop_of_links_is_refused(
+    practice: Workspace, tmp_path: Path, deeper: str
+) -> None:
+    """A link to a link back to it leads to no folder: one line, nothing removed."""
+    (tmp_path / "one").symlink_to(tmp_path / "other")
+    (tmp_path / "other").symlink_to(tmp_path / "one")
+    to = tmp_path / "one" / deeper if deeper else tmp_path / "one"
+
+    line = _refused(practice, to, 3)
+
+    assert line == (
+        f"--to {to} cannot be followed to a folder: a link in it leads back to"
+        " itself; give a new or empty folder"
+    )
+    assert (tmp_path / "one").readlink() == tmp_path / "other"
+
+
 def test_a_destination_beside_the_source_root_is_taken(tmp_path: Path) -> None:
     workspace = Workspace(tmp_path / "workspace")
     config = RunConfig("nzgd", {"root": "../shared"}, {}, {})

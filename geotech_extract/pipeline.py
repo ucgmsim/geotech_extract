@@ -7,6 +7,7 @@ optional geospatial ones, so nothing here is paid for until a step runs.
 """
 
 import contextlib
+import errno
 import json
 import math
 import re
@@ -1243,7 +1244,8 @@ def _refuse_a_place_of_the_source(
     Raises
     ------
     PipelineError
-        If ``to`` is the workspace, or is or lies inside its ``results/``
+        If ``to`` cannot be followed to a folder, for a loop of links. If
+        ``to`` is the workspace, or is or lies inside its ``results/``
         (a build would take the results with those of every record), the
         folder of the source files, or the folder ``source.root`` names
         (where only ``gex sync`` writes). Also if the workspace, the folder
@@ -1251,7 +1253,17 @@ def _refuse_a_place_of_the_source(
         registry of ids that ``source.id_registry`` names lies inside
         ``to``: what is in ``to/results`` is removed first.
     """
-    place = to.resolve()
+    try:
+        place = to.resolve()
+    except (RuntimeError, OSError) as error:
+        # Python 3.12 raises RuntimeError for a loop of links; later versions
+        # raise OSError with errno ELOOP.
+        if isinstance(error, OSError) and error.errno != errno.ELOOP:
+            raise
+        raise PipelineError(
+            f"--to {to} cannot be followed to a folder: a link in it leads back to"
+            " itself; give a new or empty folder"
+        ) from error
     results = workspace.results_dir
     if place == workspace.root.resolve() or place.is_relative_to(results.resolve()):
         raise PipelineError(
