@@ -552,7 +552,7 @@ stored](../changing-the-code.md#a-change-that-is-meant-to-change-what-is-stored)
 You see, at `gex build-db` after a change of a list in `config.toml`:
 
 ```text
-Error: the stage spt was run with other settings than those of the configuration now (parameters.borehole.record_types): run `gex extract --only spt` to extract with these, or set them back
+Error: the stage spt was run with other settings than those of the configuration now (parameters.borehole.record_types): run `gex extract <workspace> --only spt` to extract with these, or set them back
 ```
 
 The cause: you did not extract again. What to do: extract, then build, as
