@@ -14,7 +14,9 @@ and the dilatometer tests read its cells with :func:`read_as_text`.
 ``the databases were not built: ...``, which the command prints after
 ``Error:``. A file that is damaged (of 0 bytes, cut short, or not of its
 format) is refused as it is read, in the block of
-:func:`refusing_a_damaged_file`.
+:func:`refusing_a_damaged_file`, by every step that reads it: the record
+index also by ``gex index``, ``gex extract`` and ``gex summary``, whose
+refusal ``cli._STEP_FAILURES`` prints as one line.
 
 Be careful: :func:`read_as_text` keeps each cell as the text it holds
 ("0", "2.30", "007", "NA"), where pandas would make a number of it or

@@ -56,6 +56,7 @@ from geotech_extract.config import ConfigError, RunConfig, load_config, load_def
 from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import atomic_path
+from geotech_extract.inputs import InputError
 from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging, say
 from geotech_extract.parameters import vs30_parameters
@@ -247,14 +248,17 @@ _STEP_FAILURES = (
     WorkspaceLockedError,
     LockHeldError,
     PipelineError,
+    InputError,
     SyncStop,
 )
 """The errors that end a command of a build (:func:`_run_step`) with one line
 ``Error: ...`` and no traceback: a fault of the configuration; a lock that
 another command holds, of the workspace, of the sync or of the registry of
-ids; a refusal of the step (``PipelineError``); and a sync whose mirror or
-catalog the step reads, when a run of it stopped while it moved files, or its
-store cannot be read (``SyncStop``). An error of the disk (``OSError``) or of
+ids; a refusal of the step (``PipelineError``); a file that the step cannot
+use, such as one that is damaged (``InputError``, which ``gex build-db``
+words as a refusal of its own); and a sync whose mirror or catalog the step
+reads, when a run of it stopped while it moved files, or its store cannot be
+read (``SyncStop``). An error of the disk (``OSError``) or of
 SQLite in a step is left out on purpose, unlike in :data:`_SYNC_FAILURES`: it
 keeps its traceback, so that a full disk shows where it happened."""
 

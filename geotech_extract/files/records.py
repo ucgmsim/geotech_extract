@@ -7,7 +7,8 @@ with the index it replaces), ``gex build-db`` and ``gex summary``.
 Be careful: the build and the summary read only an empty cell as missing, so
 that an investigation named "NA" keeps its name; the stages read pandas'
 words for a missing value as missing too. ``tests/files/test_records.py``
-pins both.
+pins both. A damaged index is refused in one line that ends with
+:data:`MADE_AGAIN`, whatever step reads it (``tests/test_end_to_end.py``).
 """
 
 from collections.abc import Hashable
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+
+from geotech_extract.inputs import refusing_a_damaged_file
 
 DILATOMETER = "DMT"
 """The type the source gives a record of a flat dilatometer test."""
@@ -26,6 +29,15 @@ as names. pandas, left to guess, reads a column as numbers when each of its
 cells looks like one. So a name such as ``01`` or ``1.50`` would be read as
 the number 1 or 1.5 from an index of a few records, and as the text ``01``
 from the whole index, where other names are words."""
+
+MADE_AGAIN = (
+    "Move it out of the folder results, then run `gex index` again, which "
+    "writes it anew."
+)
+"""What to do with a damaged record index. ``gex index`` reads the index it
+replaces, so it refuses a damaged one too: once that is moved away, it
+writes the index anew from the catalog and the location assignments, and
+the same inputs give the same bytes."""
 
 
 def read_index(
@@ -55,14 +67,21 @@ def read_index(
     -------
     pd.DataFrame
         Its rows.
+
+    Raises
+    ------
+    InputError
+        If the index is empty or damaged
+        (:func:`~geotech_extract.inputs.refusing_a_damaged_file`).
     """
     as_text: dict[Hashable, Any] = dict.fromkeys(NAMES_AS_TEXT, str)
-    if empty_only:
-        return pd.read_csv(
-            path,
-            dtype=as_text,
-            low_memory=in_chunks,
-            keep_default_na=False,
-            na_values=[""],
-        )
-    return pd.read_csv(path, dtype=as_text, low_memory=in_chunks)
+    with refusing_a_damaged_file(path, MADE_AGAIN):
+        if empty_only:
+            return pd.read_csv(
+                path,
+                dtype=as_text,
+                low_memory=in_chunks,
+                keep_default_na=False,
+                na_values=[""],
+            )
+        return pd.read_csv(path, dtype=as_text, low_memory=in_chunks)

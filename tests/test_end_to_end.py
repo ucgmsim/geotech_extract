@@ -1116,6 +1116,7 @@ _DAMAGED = {
     "empty": "is empty: it is cut short or damaged.",
     "cut short": "is not a whole gzip file: it is cut short or damaged.",
     "not gzip": "is not a whole gzip file: it is cut short or damaged.",
+    "garbled": "is not a whole gzip file: it is cut short or damaged.",
     "not parquet": "is not a whole parquet file: it is cut short or damaged.",
     "not UTF-8": "holds bytes that are not text (UTF-8): it is damaged.",
     "not UTF-8 far in": "holds bytes that are not text (UTF-8): it is damaged.",
@@ -1134,6 +1135,11 @@ def _damage(path: Path, how: str) -> None:
         path.write_bytes(data[: len(data) // 2])
     elif how == "not gzip":
         path.write_bytes(gzip.decompress(data))
+    elif how == "garbled":
+        # Eight bytes changed, a third of the way in.
+        at = len(data) // 3
+        changed = bytes(byte ^ 0xFF for byte in data[at : at + 8])
+        path.write_bytes(data[:at] + changed + data[at + 8 :])
     elif how == "not parquet":
         path.write_text("Depth,qc,fs,u\n1,2,3,4\n", encoding="utf-8")
     elif how == "not UTF-8":
@@ -1235,6 +1241,34 @@ def test_a_damaged_csv_file_of_a_stage_is_refused_in_one_line(
         f"{_DAMAGED[how]} Run `gex extract --only {kind}` again."
     )
     assert not list(layout.as_extracted_db.parent.glob("*"))
+
+
+_AGAIN_FROM_THE_CATALOG = (
+    "Move it out of the folder results, then run `gex index` again, which "
+    "writes it anew."
+)
+
+
+@pytest.mark.parametrize("how", ["empty", "not gzip", "cut short", "garbled"])
+@pytest.mark.parametrize("command", ["index", "extract", "summary"])
+def test_a_damaged_record_index_is_refused_in_one_line(
+    workspace: Workspace, command: str, how: str
+) -> None:
+    """gex index reads the index it replaces. gex build-db refuses it already:
+    it is not the index that its statement names. Before, a traceback, or for
+    a file cut short the bare "Aborted." of Click."""
+    _gex("index", workspace.root, "--new-location-assignments")
+    if command == "summary":
+        _gex("extract", workspace.root)
+        _gex("build-db", workspace.root, "--first-build")
+        _gex("curate", workspace.root)
+    _damage(Layout(workspace).record_index, how)
+
+    refused = runner.invoke(app, [command, str(workspace.root)])
+
+    assert _refusal(refused) == (
+        f"Error: results/record_index.csv.gz {_DAMAGED[how]} {_AGAIN_FROM_THE_CATALOG}"
+    )
 
 
 def test_a_workspace_extracted_before_the_dilatometer_stage_is_told_what_to_run(
