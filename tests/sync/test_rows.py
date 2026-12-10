@@ -832,7 +832,7 @@ def test_the_files_of_a_record_that_answered_are_as_they_were() -> None:
     assert got == (known, [held, never])
 
 
-# Cases that a source can give over several runs.
+# Cases that a source's listing can give.
 
 
 def test_a_file_changed_at_the_source_fetched_and_not_fetched() -> None:

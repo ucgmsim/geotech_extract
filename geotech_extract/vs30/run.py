@@ -331,10 +331,9 @@ def _withheld(count: int, reasons: int) -> str:
     Returns
     -------
     str
-        The notice that the author asked every run to give
-        (docs/methods/vs30.md, rule 5): fixed words, but for its first
-        sentence, which names the reasons it is of: the last one or two of
-        the list.
+        The plain notice of rule 5 (docs/methods/vs30.md): fixed words, but
+        for its first sentence, which names the reasons it is of: the last
+        one or two of the list.
     """
     estimates = "1 estimate" if count == 1 else f"{count:,} estimates"
     of_them = "reason" if reasons == 1 else "two reasons"

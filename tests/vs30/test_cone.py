@@ -27,7 +27,8 @@ ARRAY_FIELDS = (
 
 def audit(value: float) -> object:
     """A value of a worked example, computed apart from the package from the
-    published equations and printed to five or six digits: to 5e-5 relative."""
+    published equations and printed to three or four decimals: to 5e-5
+    relative."""
     return pytest.approx(value, rel=5e-5)
 
 

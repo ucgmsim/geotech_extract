@@ -9,8 +9,9 @@ from geotech_extract.vs30.spt_correlations import SPT_CORRELATIONS
 
 # As docs/methods/vs30.md (rule 1) says: McGann et al. (2015) was checked
 # against its authors' own report, the journal paper not seen; every other
-# method against its paper (Brandenberg et al. 2010 against the journal paper
-# as well as the report, whose Table 4.1 its Table 4 equals).
+# method against its paper. The Table 4 of the paper of Brandenberg et al.
+# (2010) equals Table 4.1 of their PEER report 2010/03; see the note of
+# brandenberg_2010 in vs30/methods.py.
 _CHECKED_AGAINST_THE_AUTHORS_REPORT = {"mcgann_2015"}
 
 # The settings of [parameters.vs30] whose defaults a note or a range could

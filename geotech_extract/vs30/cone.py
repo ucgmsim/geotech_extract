@@ -334,8 +334,10 @@ def robertson_2009_normalisation(state: ConeState) -> tuple[np.ndarray, np.ndarr
     reading by itself: its n is iterated until it moves by less than 1e-10
     in a round, for at most 1,000 rounds, so that a reading's values do not
     depend on the other readings given. There is no limit on
-    ``(pa/s'v)^n``: Robertson (2009) puts none. The limit of 1.7 is Youd and
-    Idriss's (2001, p. 301), for their procedure of liquefaction.
+    ``(pa/s'v)^n``: Robertson (2009) puts none. The earlier code's limit of
+    1.7 is Youd and Idriss's (2001, p. 301), for their procedure of
+    liquefaction; this package keeps it only at the later steps of the
+    stepped normalisation.
 
     Parameters
     ----------

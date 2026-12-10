@@ -10,10 +10,11 @@ code is imported here only, inside the tests, and nothing is written to its
 folder; that nothing of the package imports it is checked always.
 
 The inputs are made up, with no real data: the worked uniform soundings A
-to D, checked against their figures, computed apart from both codes from
-each paper's equation as printed (3 December 2026); and random soundings,
-boreholes with logs, logs and profiles of Vs, each drawn with every one of
-the five seeds of ``SEEDS``. What is recorded is of three kinds:
+to D, checked against their figures of 3 December 2026: the old code's own,
+and the published ones, computed apart from both codes from each paper's
+equation as printed; and random soundings, boreholes with logs, logs and
+profiles of Vs, each drawn with every one of the five seeds of ``SEEDS``.
+What is recorded is of three kinds:
 
 - equal: asserted to 1e-9 relative on every input;
 - different by a known amount, or by design where the difference can be
@@ -1089,9 +1090,9 @@ def boreholes_of_both(old: SimpleNamespace) -> SimpleNamespace:
 def test_brandenberg_is_equal_given_the_same_n60_and_stress(
     boreholes_of_both: SimpleNamespace,
 ) -> None:
-    # Brandenberg et al. (2010) eq. 4.1 and Table 4.1 in both: sand and silt
-    # by their rows, every other soil and material by clay's, in both.
-    # Measured: identical.
+    # Brandenberg et al. (2010), PEER report 2010/03, eq. 4.1 and Table 4.1,
+    # in both: sand and silt by their rows, every other soil and material by
+    # clay's, in both. Measured: identical.
     tests = boreholes_of_both.tests
     found = tests["new_brandenberg"] / tests["old_brandenberg"]
     assert found.to_numpy() == equal(1.0)
@@ -1404,10 +1405,10 @@ def test_mcgann_2018_is_equal_where_u2_is_0_and_differs_by_qt_over_qc_elsewhere(
 
 def test_mcgann_2015_differs_by_fs_to_the_0_0002(cone_readings: pd.DataFrame) -> None:
     # McGann et al. (2015) as their report prints it (eq. 4.10): fs^0.0832;
-    # the old code fs^0.083, as McGann et al. (2018) restate it. New / old is
-    # fs^0.0002 exactly, fs in kPa: above 1 wherever fs is above 1 kPa, and
-    # within 0.15 % wherever fs is under 1.7 MPa (1.0015 at 1.8 MPa).
-    # Measured: the relation to 4.4e-16.
+    # the old code fs^0.083, as McGann et al. (2018, eq. 1) restate it. New /
+    # old is fs^0.0002 exactly, fs in kPa: above 1 wherever fs is above 1
+    # kPa, and within 0.15 % wherever fs is under 1.7 MPa (1.0015 at 1.8
+    # MPa). Measured: the relation to 4.4e-16.
     found = ratio(cone_readings, "mcgann_2015")
     fs_kpa = cone_readings["fs_kpa"]
     assert found.to_numpy() == equal((fs_kpa**0.0002).to_numpy())
@@ -1519,8 +1520,8 @@ def test_the_first_reading_has_its_pore_pressure_only_in_the_new(
     # The old code never sets the pore pressure of the first reading, so its
     # effective stress there is its total stress; the new sets it. Example
     # A's readings every 0.02 m from 1.5 m with the water at 0 m: the old
-    # code 27.45 kPa at the first reading, the new 12.74, as a computation
-    # apart from both codes has it.
+    # code gives 27.45 kPa at the first reading (its own output), the new
+    # 12.74, as a computation apart from both codes gives it.
     readings = uniform_sounding(8.0, 0.05, 0.05, 20.0, 0.02, from_depth_m=1.5)
     sounding = MadeUpSounding(
         "A from 1.5 m",

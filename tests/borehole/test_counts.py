@@ -1,6 +1,6 @@
 """One count for an SPT test, and whether the ground stopped it.
 
-The cases are those of the survey of every AGS test of the mirror (58,734
+The cases are those of a count of every AGS test of the mirror (58,734
 tests); each example is a real test, named by its record.
 """
 

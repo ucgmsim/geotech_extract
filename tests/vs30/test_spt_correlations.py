@@ -5,11 +5,12 @@ import pytest
 from geotech_extract.vs30 import spt, spt_correlations
 
 # The worked SPT example: N = 20 at 5.0 m, energy ratio 75 %, borehole 150 mm,
-# so N60 = 22.3125 exactly. Its values were computed apart from the package,
-# from the published equations, with N60 rounded to two decimals, 22.31, and
-# printed to five or six digits; the package's own n60 does not round. The
-# tests of those values therefore take 22.31, and a tolerance of 5e-5
-# relative. N = 60 gives N60 = 66.9375, which does not enter a refusal row.
+# so N60 = 22.3125 exactly. Its values, but the three marked below, were
+# computed apart from the package, from the published equations, with N60
+# rounded to two decimals, 22.31, and printed to two decimals; the package's
+# own n60 does not round. The tests of those values therefore take 22.31, and
+# a tolerance of 5e-5 relative. N = 60 gives N60 = 66.9375, which does not
+# enter a refusal row.
 N60_EXAMPLE = 22.31
 N60_REFUSAL = 66.9375
 AUDIT_REL = 5e-5
@@ -42,8 +43,9 @@ def test_brandenberg_matches_the_worked_example(
         ("organic", 20, N60_EXAMPLE, 6.628, 154.18),
         ("rock", 20, N60_EXAMPLE, 69.676, 255.92),
         ("fill", 20, N60_EXAMPLE, 59.066, 224.18),
-        # The same, at the stresses that the old code's own unit weights
-        # give: silt 17/19 and gravel 19/21 kN/m3.
+        # The old code's own values (vs_calc), at the stresses its own unit
+        # weights give (silt 17/19, gravel 19/21 kN/m3); they equal Kwak et
+        # al.'s Table 3 because its coefficients do.
         ("gravel", 20, N60_EXAMPLE, 74.981, 256.87),
         ("silt", 20, N60_EXAMPLE, 64.371, 214.96),
         ("clay", 20, N60_EXAMPLE, 59.066, 230.66),

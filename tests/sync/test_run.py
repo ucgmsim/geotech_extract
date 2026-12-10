@@ -442,7 +442,7 @@ def _with_types(site: Site, *types: str) -> None:
 def test_a_run_unfinished_under_other_types_is_ended_and_a_new_one_begun(
     tmp_path: Path,
 ) -> None:
-    # The reviewer's probe: 60 held records; a run with the wrong types is
+    # A reviewer's probe: 60 held records; a run with the wrong types is
     # stopped after its first page, and the next, with the right types, is
     # begun ten minutes later.
     rows = [
@@ -771,7 +771,7 @@ def test_an_api_with_no_records_and_a_store_that_knows_none_plans_nothing(
 def test_the_report_counts_the_listed_records_of_each_configured_type(
     tmp_path: Path,
 ) -> None:
-    # The reviewer's probe: a configured type that lists nothing gave a plan
+    # A reviewer's probe: a configured type that lists nothing gave a plan
     # of marks, no fetch, and no word.
     site = _site(
         tmp_path,

@@ -583,7 +583,7 @@ def test_the_third_429_of_a_client_stops(store: Store) -> None:
 def test_the_wait_of_a_429_is_kept_for_a_client_that_starts_after_a_stop(
     store: Store,
 ) -> None:
-    # The reviewer's probe: a run begun by hand right after a stop asked at once.
+    # A reviewer's probe: a run begun by hand right after a stop asked at once.
     fake = FakeNzgd(_records(3))
     for n in (1, 2, 3):
         fake.answer(n, 429, {"Retry-After": "400"})

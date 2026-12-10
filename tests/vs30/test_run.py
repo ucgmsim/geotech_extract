@@ -715,9 +715,9 @@ def test_the_run_says_the_outcomes_of_each_kind_of_test_and_each_reason(
 # What a run says of the limits on a profile's start and gaps
 
 
-# The notice that the author asked every run to give (docs/methods/vs30.md,
-# rule 5), word for word but for its first sentence: eight kinds of reason may
-# stand above it, of which only the last one or two are meant.
+# The plain notice of rule 5 (docs/methods/vs30.md), word for word but for
+# its first sentence: eight kinds of reason may stand above it, of which only
+# the last one or two are meant.
 WITHHELD = (
     "{count} estimates were withheld for the last {reasons}. The first reading's "
     "velocity is held from the surface down to it, and each reading's halfway "

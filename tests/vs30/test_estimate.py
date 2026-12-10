@@ -56,8 +56,8 @@ SHALLOWER_THAN_5_M = "the profile is shallower than 5 m"
 QC_MPA, FS_MPA, U2_MPA = 3.0, 0.03, 0.2
 WATER_M = 1.0
 
-# Brandenberg et al. (2010), Table 4.1: b0, b1, b2 of ln Vs = b0 + b1 ln N60 +
-# b2 ln s'v.
+# Brandenberg et al. (2010), PEER report 2010/03, Table 4.1: b0, b1, b2 of
+# ln Vs = b0 + b1 ln N60 + b2 ln s'v.
 BRANDENBERG_SAND = (4.045, 0.096, 0.236)
 BRANDENBERG_CLAY = (3.996, 0.230, 0.164)
 # Kwak et al. (2015), Table 3, p. 1922: b0, b1, b2 for 1 <= N < 50; b0, b2 for

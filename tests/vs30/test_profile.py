@@ -163,8 +163,8 @@ def test_the_average_of_three_readings_takes_both_midpoints() -> None:
 def test_the_average_shares_a_depth_between_its_readings() -> None:
     # The midpoint rule: of readings at 1 m (110), 4 m (150), 4 m (400) and
     # 12 m (260), the first at 4 m holds from 2.5 m down to 4 m, the second
-    # from 4 m to the midpoint of 8 m. Worked out apart from the package:
-    # 198.34.
+    # from 4 m to the midpoint of 8 m. A review gave 198.34, and by_hand
+    # below gives it too.
     depth_m = np.array([1.0, 4.0, 4.0, 12.0])
     vs_m_per_s = np.array([110.0, 150.0, 400.0, 260.0])
 

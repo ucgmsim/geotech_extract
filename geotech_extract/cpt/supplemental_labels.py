@@ -18,7 +18,8 @@ record's values by them (``supplemental_choice.choose``); the
 the kinds and the classes of a reason for the databases (``db/shape.py``,
 ``db/findings.py``), ``gex curate`` chooses values with them
 (``curate/values.py``), and ``gex vs30`` the kinds of a groundwater level
-(``vs30/run.py``). This file imports only ``cells.compared``.
+(``vs30/run.py``). Of the package, this file imports only
+``cells.compared``.
 
 When you would change it: when ``supplemental_unread.csv`` of
 ``results/supplemental_values/`` shows a label or a wording that should be

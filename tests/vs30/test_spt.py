@@ -12,7 +12,8 @@ WATER_KN_PER_M3 = 9.81
 
 def audit(value: float) -> object:
     """A value of a worked example, computed apart from the package from the
-    published equations and printed to five or six digits: to 5e-5 relative."""
+    published equations and printed to three or four decimals: to 5e-5
+    relative."""
     return pytest.approx(value, rel=5e-5)
 
 
@@ -183,7 +184,8 @@ def test_kwaks_groups() -> None:
 
 
 def test_brandenbergs_groups() -> None:
-    # Brandenberg et al. (2010) Table 4.1: sand, silt and clay were fitted;
+    # Brandenberg et al. (2010), PEER report 2010/03, Table 4.1: sand, silt
+    # and clay were fitted;
     # every other soil type takes clay (docs/methods/vs30.md, rule 7).
     others = soil_types_of_the_database() - {"sand", "silt"}
 
@@ -492,7 +494,8 @@ def test_a_layer_that_cannot_be_used_is_refused(
     ("soil", "stress_kpa"),
     [
         # The worked SPT example, with the unit weights of Brandenberg et
-        # al. (2010) Table 3.3: N at 5.0 m, stress at 5.0 + 0.3048 m, water
+        # al. (2010), PEER report 2010/03, Table 3.3: N at 5.0 m, stress at
+        # 5.0 + 0.3048 m, water
         # at 2.0 m. Sand 18/20: 69.676 kPa; clay 16/18: 59.066 kPa; silt
         # 19/17 (saturated below unsaturated, as the table has it): 61.762
         # kPa.

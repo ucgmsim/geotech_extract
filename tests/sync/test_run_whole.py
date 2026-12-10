@@ -2350,10 +2350,10 @@ def test_a_field_changed_only_as_json_is_written_once_and_planned_no_more(
         assert site.actions() == []
 
 
-# The forms of the real listing (the round's measurement of 4 December): 59 file
-# ids listed twice or more within a record, every entry live, 56 of them under
-# two names or more, 67 with two texts of time (two instants); and times
-# written with a Z and 3 to 7 fraction digits, or +12:00 and 0 to 3.
+# The forms of the real listing (measured on 4 December 2026): 59 file ids
+# listed twice or more within a record, every entry live, 56 of them under two
+# names or more, 67 with two texts of time (two instants); and times written
+# with a Z and 3 to 7 fraction digits, or +12:00 and 0 to 3.
 
 _FORMS = {
     1: [
