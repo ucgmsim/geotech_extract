@@ -745,8 +745,9 @@ def test_the_whole_chain_from_source_files_to_the_summary(
         "<workspace of the last build>`, the last workspace where `gex build-db` "
         "ended with this registry (not this one, which has no as-extracted "
         "database). Only where no registry was ever made for these data (the "
-        "practice workspace, a new set of data): `gex build-db <workspace> "
-        "--first-build`."
+        "practice workspace, a new set of data, or the first build with a "
+        "registry of its own, set under `id_registry` before it): `gex build-db "
+        "<workspace> --first-build`."
     )
     assert "Traceback" not in refused.output
     # Nor can anything later run before it.

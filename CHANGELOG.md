@@ -116,6 +116,11 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     their case. It now says `Unless no registry was ever made for these
     data, stop and tell ...`. The help of `--first-build` now gives that one
     condition, in the same words.
+  - The same refusal ends with where the option `--first-build` is right,
+    and the help of `--first-build` says it too: both now name, beside the
+    practice workspace and a new set of data, `the first build with a
+    registry of its own, set under id_registry before it`, as the run
+    recipe's box allows.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of

@@ -1336,7 +1336,8 @@ def test_the_help_of_first_build_says_never_to_give_it_because_no_registry_is_th
     assert (
         "Begin a new registry of ids, at the place that the configuration names. "
         "Give it only where no registry was ever made for these data: the "
-        "practice workspace or a new set of data." in words
+        "practice workspace, a new set of data, or the first build with a "
+        "registry of its own, set under id_registry before it." in words
     )
     assert "the first build that gives ids" not in words
     assert (

@@ -582,10 +582,12 @@ def build_db(
             "--first-build",
             help="Begin a new registry of ids, at the place that the "
             "configuration names. Give it only where no registry was ever made "
-            "for these data: the practice workspace or a new set of data. Every "
-            "later build needs that registry and is refused without it. Never "
-            "give it only because a build said that no registry is there: the "
-            "registry may be lost, or the configuration may name the wrong place.",
+            "for these data: the practice workspace, a new set of data, or the "
+            "first build with a registry of its own, set under id_registry before "
+            "it. Every later build needs that registry and is refused without it. "
+            "Never give it only because a build said that no registry is there: "
+            "the registry may be lost, or the configuration may name the wrong "
+            "place.",
         ),
     ] = False,
     allow_mass_retirement: Annotated[
