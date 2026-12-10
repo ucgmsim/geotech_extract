@@ -32,6 +32,7 @@ Find the table of your value, and read its section:
 | --- | --- |
 | a column such as `measured_gwl_m` or `predrill_depth_m` of a test | [1](#1-a-supplemental-value) |
 | `cpt_reading`: a row of a trace | [2](#2-a-row-of-a-trace) |
+| `min_depth_m`, `max_depth_m` or `reading_count` of `cpt` | [2](#2-a-row-of-a-trace) |
 | `borehole` (its diameters) or `spt_test` | [3](#3-a-borehole-and-its-spt-tests) |
 | `soil_layer`, `soil_layer_type` or `density_layer` | [4](#4-soil-layers-and-density-terms) |
 | `velocity_profile` or `velocity_reading` | [5](#5-a-velocity-reading) |
@@ -63,8 +64,10 @@ borehole, write `borehole` and `borehole_id` in place of `cpt` and
 `cpt_id`; for a velocity profile, `velocity_profile` and
 `velocity_profile_id`; for a dilatometer test, `dilatometer` and
 `dilatometer_id`. `COALESCE` follows a record that curation merged into
-another. To learn what became of a record, use
-`geotech_extract/read.py::resolve_record` (see section 9).
+another; the query then lists that other record's own soundings too. To
+learn what became of one test, use `geotech_extract/read.py::resolve`,
+and of a record, `geotech_extract/read.py::resolve_record` (see
+section 9).
 
 To run a query, save this script as `run_query.py` in the folder that
 holds your workspace. Put the query between the two lines of `"""`:
@@ -220,8 +223,9 @@ such as `REASONS`, `LEVEL_IN_WORDS` and `PREDRILL_IN_WORDS`.
 and no column.
 
 - Its groundwater level comes from the levels of water that its AGS file
-  records. `label_as_written` is the heading of the AGS file, such as
-  `ISPT_WAT`. `results/spt/ags_groundwater_readings.csv` lists each of
+  records. `label_as_written` is the heading of the AGS file, most often
+  `WSTG_DPTH` or `PTIM_WAT` (`ISPT_WAT` in the practice workspace).
+  `results/spt/ags_groundwater_readings.csv` lists each of
   them, and says which one was used (`adopted`) and why
   (`adoption_basis`). A PDF log gives no groundwater level.
 - Its hammer efficiency has no label and no value as written in its
@@ -315,6 +319,10 @@ qc_header_as_written     qc (MPa)
   read from an AGS file that the source digitised is not the
   investigators' own data: the README says when such a file is read, in
   the paragraph that begins "A CPT trace is read from every sheet".
+- `min_depth_m`, `max_depth_m` and `reading_count` of `cpt` are not read
+  from the file. `gex build-db my-workspace` works them out from the
+  readings of the trace: the shallowest and the deepest depth, and how
+  many readings there are.
 
 To find the rows of the trace in its sheet, find the row of the sheet in
 `results/cpt_sheets.csv` of the workspace. It gives the header rows
@@ -475,6 +483,15 @@ row there.
 - `test_name` is the name the file gives the test, as written; for an
   AGS file, the location. `push` says which push of the test the readings
   are of, where the file numbers them.
+- `membrane_calibration_a_kpa` and `membrane_calibration_b_kpa` are the
+  calibrations ΔA and ΔB that the file gives with the test (in an AGS
+  file, `DMTG_BCVA` and `DMTG_BCVB`). They are stored in kPa, and only
+  where the readings bear them out
+  (`geotech_extract/dilatometer/setup.py::calibrations_borne_out`);
+  `reader_marks` says what was done to them. `test_comment` is the
+  comment that the file gives about its test, word for word.
+  `results/dilatometer/dilatometer_tests.csv` has a row for each test,
+  with these columns and its `notes`.
 - `results/dilatometer/dilatometer_sheets.csv` lists every sheet that was
   looked at, and why each was read or not.
 - A groundwater level, a collapse depth or a predrill depth of a
@@ -615,11 +632,19 @@ For the practice workspace, the first line is:
 each value that the copies of a sounding, or the sheets of a record, state
 differently: the record, the `column`, the `values`, the sounding
 (`cpt_id`), the `sheets` that state them, the value `kept` (empty where
-none was given), and `why`. A sounding keeps a value that it states
-itself, and takes one from a copy only where it states none:
+none was given), and `why`. Three functions choose:
 
+- `geotech_extract/curate/values.py::of_the_cluster` chooses among the
+  sheets of one sounding in one record: the sheet of its trace, the
+  sheets of values tied to it, and the copies folded into it. It takes
+  the value as the reader ranks the values (such as a measured level
+  before a stated one), then the value of the sheet of the trace, then the
+  value most sheets state, then the value of the first sheet in the order
+  of the source. `why` names the step that decided. This choice can
+  replace what the sounding's own sheet states.
 - `geotech_extract/curate/values.py::fill_from` takes a value from a copy
-  of the sounding in another record;
+  of the sounding in another record. There a sounding keeps a value that
+  it states itself, and takes one from the copy only where it states none.
 - `geotech_extract/curate/values.py::record_wide` takes a value that the
   sheets of one record agree on, and none where they disagree.
 
@@ -685,8 +710,12 @@ cursor = con.execute(
     (TEST_KIND, TEST_ID),
 )
 names = [column[0] for column in cursor.description]
-for name, value in zip(names, cursor.fetchone()):
-    print(f"{name:36} {value}")
+row = cursor.fetchone()
+if row is None:
+    print("The file has no row of vs30_input for this test: check TEST_ID.")
+else:
+    for name, value in zip(names, row):
+        print(f"{name:36} {value}")
 
 # The settings of the run that made the file.
 print(con.execute("SELECT settings FROM vs30_run").fetchone()[0])
@@ -723,10 +752,14 @@ The result files of a record are named by the same id, such as
 copy of each file. When NZGD changes a file, a sync takes the old copy
 to `<root>/nzgd/archive/<run>/`, in a folder of the record, and
 `manifest.tsv` there lists each file it took. A run is named by the time
-it began, in UTC, such as `20261201T102030Z-3`. `built_at` in the table
-`build_info` of your database gives the time of the build, in UTC. Look
-in the first run after `built_at` that took the file: its copy is the
-one the build read.
+it began, in UTC, such as `20261201T102030Z-3`. `started_at` in
+`results/statements/<stage>.json` of the workspace (`cpt.json`,
+`spt.json`, `velocity.json` or `dilatometer.json`) gives the time the
+stage began to read the files, in UTC. Do not use `built_at` of
+`build_info`: it is the time of `gex build-db my-workspace`, after the
+reading, and a sync between the two can take away the copy that was read.
+Look in the first run after `started_at` that took the file: its copy
+is the one the build read.
 
 **You have only the databases.** Then you have no mirror. Get the files
 of the record from NZGD, by NZGD's id. They can be newer than the files
@@ -816,6 +849,8 @@ made the database (`git_commit` in its table `build_info`).
   given by its increments.
 - `geotech_extract/velocity/run.py::record_profiles`: finds the velocity
   profiles of a record.
+- `geotech_extract/curate/values.py::of_the_cluster`: chooses each value
+  among the sheets of one sounding in one record.
 - `geotech_extract/curate/values.py::fill_from` and
   `geotech_extract/curate/values.py::record_wide`: give a sounding a value
   that its copies state.
