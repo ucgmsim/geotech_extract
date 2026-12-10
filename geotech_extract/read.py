@@ -677,8 +677,8 @@ def resolve_record(
     ).fetchall()
     one_source(held)
     if held:
-        ((of, record_id, into),) = held
-        answer = {**answer, "source": of, "record_id": record_id}
+        ((found_source, record_id, into),) = held
+        answer = {**answer, "source": found_source, "record_id": record_id}
         if into is None:
             return {**answer, "status": "row"}
         merged = con.execute(
@@ -703,7 +703,7 @@ def resolve_record(
         arguments,
     ).fetchall()
     one_source(numbered)
-    for of, record_id in numbered:
+    for found_source, record_id in numbered:
         rejected = con.execute(
             "SELECT reason FROM rejected_record WHERE record_id = ?", (record_id,)
         ).fetchone()
@@ -711,11 +711,11 @@ def resolve_record(
             return {
                 **answer,
                 "status": "rejected",
-                "source": of,
+                "source": found_source,
                 "record_id": record_id,
                 "reason": rejected[0],
             }
-    for of, record_id in numbered:
+    for found_source, record_id in numbered:
         retired = con.execute(
             "SELECT reason FROM retired_id WHERE kind = 'record' AND id = ?",
             (record_id,),
@@ -724,7 +724,7 @@ def resolve_record(
             return {
                 **answer,
                 "status": "retired",
-                "source": of,
+                "source": found_source,
                 "record_id": record_id,
                 "reason": retired[0],
             }
