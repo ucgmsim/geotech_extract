@@ -131,6 +131,9 @@ def syncs_of_the_catalog(workspace: Workspace, config: RunConfig) -> list[Source
     return [sync for sync in found if sync.state.is_dir()]
 
 
+# Each name is the word itself, as the store writes it (model.ARCHIVE is
+# "archive"). The values come from the sync's model, not written out here,
+# so that the query asks for the very words the sync writes.
 _MOVING_ACTIONS = {
     "archive": model.ARCHIVE,
     "rename": model.RENAME,

@@ -387,6 +387,8 @@ def _override_problem(value: object, default: object, dotted: str) -> str | None
             # is a text).
             pattern = next(iter(default.values()))
         elif takes_new_keys:
+            # An open table whose defaults are empty: there is nothing to
+            # check a new key against, so it is taken as it is.
             continue
         else:
             return f"{dotted}.{key} is not a known parameter"

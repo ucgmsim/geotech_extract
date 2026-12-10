@@ -647,6 +647,10 @@ class Registry:
             return max(candidates)
         latest = []
         for build in candidates:
+            # The builds known to have come after this one, against the
+            # other candidates: where none of them is after it, it is among
+            # the latest. A build that no build is known to have come after
+            # is not in `reached`, and has none.
             if not reached.get(build, set()) & (candidates - {build}):
                 latest.append(build)
         # Where the order does not go round, some build is the latest, so
@@ -690,6 +694,26 @@ class Registry:
             The ids by which the registry is behind the database, ahead of
             it, or disagrees with it.
         """
+        # Where an id of the database goes. `known` is the registry's entry
+        # of the database's reading (its kind, record and name); `given` is
+        # the registry's entry of the id. "Same giver": `given` is of the same
+        # record and was given by the same build. "Last builds": the last
+        # build of `given` against that of the database's entry.
+        #
+        #   known       given     same giver  last builds         list
+        #   this id     -         -           -                   none
+        #   None        None      -           -                   behind
+        #   another id  -         -           -                   disagreeing (*)
+        #   None        an entry  no          -                   disagreeing
+        #   None        an entry  yes         the same            disagreeing
+        #   None        an entry  yes         the registry's      ahead
+        #                                     later
+        #   None        an entry  yes         the registry's      behind
+        #                                     earlier
+        #
+        # (*) Also renamed and given again (`renamed_and_reused`) where
+        # `given` has the same giver and the registry's last build is later.
+        # An id that the registry holds and the database does not is ahead.
         by_id = {(entry.kind, entry.id): entry for entry in self._entries.values()}
         behind, ahead, disagreeing, renamed_and_reused = [], [], [], []
         held = set()
