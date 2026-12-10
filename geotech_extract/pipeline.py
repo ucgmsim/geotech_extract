@@ -1741,6 +1741,51 @@ def _refuse_a_source_the_index_is_not_of(
         )
 
 
+def _refuse_stages_of_other_sources(
+    of_the_index: Mapping[str, Any], of_the_stages: Mapping[str, Mapping[str, Any]]
+) -> None:
+    """Refuse stages that read another source than the index, or than each other.
+
+    Nothing is written. Only ``gex index`` or ``gex extract`` cures these, so
+    they are refused before any cause that extracting some stages again
+    cures.
+
+    Parameters
+    ----------
+    of_the_index : Mapping[str, Any]
+        The statement of the index.
+    of_the_stages : Mapping[str, Mapping[str, Any]]
+        The statement of each stage that has one, by its kind.
+
+    Raises
+    ------
+    PipelineError
+        If a stage read the files of another sync than the index names, or of
+        another run of it (:func:`_refuse_a_source_the_index_is_not_of`); or
+        if the stages read the files of different syncs, or of different
+        states of the source.
+    """
+    _refuse_a_source_the_index_is_not_of(
+        of_the_index, {kind: each["source"] for kind, each in of_the_stages.items()}
+    )
+    syncs_of_the_stages = {
+        tuple(sorted(sync["sync"] for sync in each["source"]))
+        for each in of_the_stages.values()
+    }
+    if len(syncs_of_the_stages) > 1:
+        raise PipelineError(
+            f"the results of {_stages_named(EXTRACT_KINDS)} were extracted from the"
+            " files of different syncs, or of a sync that was moved between them:"
+            " run `gex extract`"
+        )
+    if len({canonical_json(each["source"]) for each in of_the_stages.values()}) > 1:
+        raise PipelineError(
+            f"the results of {_stages_named(EXTRACT_KINDS)} were extracted from"
+            " different states of the source files (a run of the sync ended between"
+            " them): run `gex extract`"
+        )
+
+
 @dataclass(frozen=True)
 class _Owed:
     """A cause for which a build is refused, which extracting some stages again cures.
@@ -1813,25 +1858,7 @@ def _made_together(
     }
     of_the_stages = {kind: each for kind, each in stated.items() if each is not None}
     # What only indexing and extracting again cures comes first.
-    _refuse_a_source_the_index_is_not_of(
-        of_the_index, {kind: each["source"] for kind, each in of_the_stages.items()}
-    )
-    syncs_of_the_stages = {
-        tuple(sorted(sync["sync"] for sync in each["source"]))
-        for each in of_the_stages.values()
-    }
-    if len(syncs_of_the_stages) > 1:
-        raise PipelineError(
-            f"the results of {_stages_named(EXTRACT_KINDS)} were extracted from the"
-            " files of different syncs, or of a sync that was moved between them:"
-            " run `gex extract`"
-        )
-    if len({canonical_json(each["source"]) for each in of_the_stages.values()}) > 1:
-        raise PipelineError(
-            f"the results of {_stages_named(EXTRACT_KINDS)} were extracted from"
-            " different states of the source files (a run of the sync ended between"
-            " them): run `gex extract`"
-        )
+    _refuse_stages_of_other_sources(of_the_index, of_the_stages)
     # Then what extracting some stages again cures: every cause is named, and
     # one command that cures them all, so that it leads to a build.
     owed: list[_Owed] = []
