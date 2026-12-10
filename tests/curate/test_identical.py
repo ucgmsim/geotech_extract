@@ -610,3 +610,29 @@ def test_a_row_of_a_copy_that_a_merge_folds_names_the_sounding_that_stands() -> 
     )
     assert rows[0]["why"] == values.KEPT_BY_THE_SOUNDING
     assert rows[1]["values"] == "0.35; 1.5"
+
+
+def test_a_value_a_sounding_was_given_is_named_by_the_sheet_that_states_it() -> None:
+    """A's sounding takes its predrill, 1.2 m, from the header sheet of its file; B's
+    copy of it states 1.5 m. The row of the two names the header for the 1.2."""
+    state = State(
+        a_picture(
+            [a_record(A), a_record(B)],
+            [
+                a_sheet(A, "CPT_1.xls", "Data", 1),
+                a_sheet(A, "CPT_1.xls", "Header", predrill_depth_m=1.2),
+                a_sheet(B, "CPT_2.csv", None, 2, predrill_depth_m=1.5),
+            ],
+        )
+    )
+    readings = Traces({1: trace(DEPTHS), 2: trace(DEPTHS)})
+    soundings.consolidate(
+        state,
+        readings,
+        {"near_identical": {"trace_score_max": 0.05, "trace_resample_step_m": 0.05}},
+    )
+    identical.merge(state, readings, "cpt")
+
+    [row] = values.standing_rows(state, state.conflicts)
+
+    assert row["sheets"] == "1.2 in CPT_1.xls / Header; 1.5 in CPT_2.csv of record 2"

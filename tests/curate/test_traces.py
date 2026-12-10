@@ -285,3 +285,13 @@ def test_the_grid_ends_where_the_shorter_trace_ends() -> None:
 
     assert depths[-1] == 4.23
     assert traces.trace_score(short, long_, 0.05) == 0.0
+
+
+def test_a_channel_counts_its_difference_over_the_mean_size_of_both_traces() -> None:
+    """A channel of 1 against one of 3: a difference of 2 over a mean size of 2,
+    whichever trace is first."""
+    ones = np.array([(depth, 1.0) for depth in DEPTHS])
+    threes = np.array([(depth, 3.0) for depth in DEPTHS])
+
+    assert traces.trace_score(ones, threes, 0.05) == 1.0
+    assert traces.trace_score(threes, ones, 0.05) == 1.0
