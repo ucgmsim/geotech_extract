@@ -97,7 +97,6 @@ DOCUMENTS = [
 PAGES_NOT_YET_WRITTEN = {
     "docs/tasks/run-a-sync-and-a-build.md",
     "docs/tasks/recover-a-stopped-sync.md",
-    "docs/tasks/adapt-to-an-api-change.md",
     "docs/changing-the-code.md",
 }
 """Pages that the map already links but nobody has written yet, as paths from

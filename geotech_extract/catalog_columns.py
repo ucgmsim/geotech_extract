@@ -6,6 +6,11 @@ module imports nothing, so that the sync names them without the libraries
 of the site context.
 """
 
+# These names are two things at once: the fields of a record in NZGD's API,
+# and the columns of the stored catalog (and of the record index, through
+# RAW_CATALOG_COLUMNS). Renaming one here changes both. When NZGD renames a
+# field, read the new name in sync/listing.py and keep the name here: see
+# docs/tasks/adapt-to-an-api-change.md.
 CATALOG_FIELDS = (
     "Id",
     "State",
