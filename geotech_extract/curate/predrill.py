@@ -51,10 +51,11 @@ def contradiction(depth: float, trace: np.ndarray | None) -> str | None:
     Returns
     -------
     str or None
-        ``ENDS_ABOVE`` where the trace's last reading lies more than
-        ``ABOVE_M`` above the depth; else ``FIRM_GROUND_ABOVE`` where at
-        least ``FIRM_SHARE`` of the readings more than ``ABOVE_M`` above
-        it that have a cone resistance read more than ``FIRM_MPA``; else
+        ``ENDS_ABOVE`` where the trace's deepest reading lies less than
+        ``ABOVE_M`` below the depth, or above it; else
+        ``FIRM_GROUND_ABOVE`` where at least ``FIRM_SHARE`` of the readings
+        more than ``ABOVE_M`` above it that have a cone resistance read
+        more than ``FIRM_MPA``; else
         None: no reading above it, little or weak resistance above it, no
         cone resistance above it, no trace, or a depth that is no depth
         (0).

@@ -1940,10 +1940,10 @@ its temporary names goes with the next run, which removes it at its start.
   A sounding's trace contradicts a stated predrill depth where at least
   half of its readings more than 0.1 m above the depth (of those with a
   cone resistance) read more than 1 MPa, firm ground where a hole should
-  be, or where its last reading lies more than 0.1 m above the depth. A
-  trace with no reading above the depth, with weak or little resistance
-  above it (an open hole, loose fill), or with no cone resistance there,
-  does not contradict it. A sheet that itself states a 0 and a depth is
+  be, or where its deepest reading lies less than 0.1 m below the depth, or
+  above it. A trace with no reading above the depth, with weak or little
+  resistance above it (an open hole, loose fill), or with no cone
+  resistance there, does not contradict it. A sheet that itself states a 0 and a depth is
   judged by its own trace, and a sheet of values by the sounding of its
   file it is weighed with (the one its name ties it to, whether it stands
   or not, else the first of the file that stands, or the first of the file
