@@ -394,11 +394,11 @@ def _calibration_rows(found: Mapping[str, list]) -> list[dict]:
         A row for each pair, those that matched first: ``matched`` (1 or
         0), then the columns of ``_LIKENESS``.
     """
-    return [
-        {"matched": matched, **likeness}
-        for matched, group in ((1, "positive"), (0, "negative"))
-        for likeness in found.get(group, [])
-    ]
+    rows = []
+    for matched, group in ((1, "positive"), (0, "negative")):
+        for likeness in found.get(group, []):
+            rows.append({"matched": matched, **likeness})
+    return rows
 
 
 def curate(
