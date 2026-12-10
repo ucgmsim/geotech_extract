@@ -268,8 +268,11 @@ new workspace, first copy that file into its `databases/` folder. The
 database of an older build lacks the ids given since, and a build would
 give them a second time.
 
-Only where no registry was ever made for the data, as in the practice
-workspace, give `gex build-db` the option `--first-build`. It begins a new
+Only where no registry was ever made for these data, give `gex build-db`
+the option `--first-build`: the practice workspace, a new set of data, or
+the first build with a registry of its own, set under `id_registry`
+before it (a build of part of NZGD: read the box at the top of [Run a
+sync and a build](tasks/run-a-sync-and-a-build.md)). It begins a new
 registry. Never give it only because a build said that no registry is
 there: the registry may be lost, or the configuration may name the wrong
 place.

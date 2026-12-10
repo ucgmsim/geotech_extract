@@ -325,14 +325,16 @@ gex build-db my-workspace
 
 `gex build-db my-workspace` reads the registry of ids of the builds before it, so
 every test keeps its id and only the new sounding gets a new one. The
-option that begins a new registry gives every test a new id: it is given
-only for the first build that gives ids with a registry that was never
-made for these data, and never again for that registry. Never give it
-only because a build said that no registry is there: the registry may
-be lost, or the configuration may name the wrong place. So do not add
-`--first-build` here. (On the real data, in a workspace of your own, the
-registry is a copy: see [A workspace of your own on the shared
-data](a-workspace-of-your-own.md).) You see three lines, such as:
+option that begins a new registry, `--first-build`, gives every test a
+new id. Give it only where no registry was ever made for these data: the
+practice workspace, a new set of data, or the first build with a registry
+of its own, set under `id_registry` before it. This workspace has a
+registry already, so do not add `--first-build` here. Never give it only
+because a build said that no registry is there: the registry may be
+lost, or the configuration may name the wrong place. (On the real data,
+in a workspace of your own, the registry is a copy: see [A workspace of
+your own on the shared data](a-workspace-of-your-own.md).) You see three
+lines, such as:
 
 ```text
 as_extracted.db: Summary(records=8, soundings=3, boreholes=2, profiles=5, dilatometers=2, findings=14, retired=0, tests_without_a_depth=0, layers_without_a_top=0)
@@ -813,8 +815,8 @@ The cause: the registry was moved or deleted.
 What to do: put it back if you can. Else run
 `gex restore-registry my-workspace`, as the words of the refusal say. An
 option that begins a new registry exists, but it would give every test a
-new id. It is right only for the first build that gives ids with a
-registry that was never made for these data, never here: do not give
+new id. It is right only where no registry was ever made for these data,
+never here: a registry was made here, and is lost. Do not give
 `--first-build`. Never give it only because a build said that no
 registry is there: the registry may be lost, or the configuration may
 name the wrong place. Read

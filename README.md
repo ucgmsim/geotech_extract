@@ -65,17 +65,19 @@ choosing, outside the package.
 gex init my-workspace       # create the directory and a starter config.toml
 gex index my-workspace      # build the record index from the source's catalog
 gex extract my-workspace    # CPT traces and values, borehole data, velocity profiles, dilatometer tests
-gex build-db my-workspace --first-build   # --first-build: the first build of a new registry only; see Ids
+gex build-db my-workspace --first-build   # --first-build: only where no registry was ever made; see Ids
 gex curate my-workspace     # one row for each physical test: the database to use
 gex vs30 my-workspace       # optional: Vs30 estimates, not part of the published database
 gex combine my-workspace    # optional: the curated database and the site context in one file
 gex summary my-workspace    # one row per record, as CSV
 ```
 
-`--first-build` is given once: for the first build that gives ids with the
-registry of ids that the configuration names, where no registry was ever
-made for these data. That build begins it; see [Ids](#ids). Never give it
-only because a build said that no registry is there: the registry may be
+`--first-build` begins a new registry of ids, at the place that the
+configuration names. Give it only where no registry was ever made for
+these data: the practice workspace, a new set of data, or the first build
+with a registry of its own, set under `id_registry` before it (see
+[Ids](#ids)). Every later build needs that registry. Never give it only
+because a build said that no registry is there: the registry may be
 lost, or the configuration may name the wrong place (read [The registry of ids is
 missing](docs/tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing)).
 The databases are described under
@@ -2028,7 +2030,10 @@ shows how, and the words of `gex build-db` say so. A workspace's own
 registry is written by the account that owns it.
 
 - The first build, which begins the registry, is told that it is the first:
-  `gex build-db my-workspace --first-build`. Every later build needs the
+  `gex build-db my-workspace --first-build`. Give the option only where no
+  registry was ever made for these data: the practice workspace, a new set
+  of data, or the first build with a registry of its own, set under
+  `id_registry` before it. Every later build needs the
   registry of the build before it and is refused without it, because it
   would give every reading another id. Never give the option only because
   a build said that no registry is there: the registry may be lost, or the

@@ -127,10 +127,12 @@ uv run gex extract "$PRACTICE/workspace"
 `site_context.db`. Each build gives every record and test an id, and
 keeps the ids in the registry of ids, so that the next build gives them
 the same ids. This workspace has no registry of ids yet: its first build
-begins one, which is right here and never on the real data (see
-[Run a sync and a build](tasks/run-a-sync-and-a-build.md)). The option
-that begins a new registry is `--first-build`. Give it only for this
-first build. Never give it for the real data, nor only because a build
+begins one, which is right here. The option that begins a new registry
+is `--first-build`. Give it only where no registry was ever made for
+these data: the practice workspace, a new set of data, or the first
+build with a registry of its own, set under `id_registry` before it (see
+[Run a sync and a build](tasks/run-a-sync-and-a-build.md)). Never give
+it for the shared registry of the real data, nor only because a build
 said that no registry is there: the registry may be lost, or the
 configuration may name the wrong place. Read
 [first build](glossary.md#first-build).
