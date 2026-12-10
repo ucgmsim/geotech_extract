@@ -30,6 +30,82 @@ _NOT_REDUCED = "a signed link is neither pickled nor copied by reduction"
 """The words of the refusal to pickle a link, which would write it out."""
 
 
+@dataclass(frozen=True)
+class LinkedFile:
+    """A file of a record, with the signed link to its blob.
+
+    Attributes
+    ----------
+    file_id : str
+        The file's id.
+    name : str
+        Its name, as NZGD gives it.
+    link : SignedLink
+        The link to its blob.
+    """
+
+    file_id: str
+    name: str
+    link: "SignedLink"
+
+
+def parse_linked_files(request: str, record_id: int, entries: Any) -> list[LinkedFile]:
+    """Read the API's answer that gives a record's files with their links.
+
+    The answer is a list of objects whose fields are in lower camel case:
+    each must have ``fileId``, a text of at least one character,
+    ``fileName``, a text, and ``sasUri``, a text that begins ``https://``;
+    their other fields are not read. A file id named twice gives one file,
+    its first entry's.
+
+    Parameters
+    ----------
+    request : str
+        The request, as ``transport.where`` names it, for the words of an
+        error.
+    record_id : int
+        The record's id.
+    entries : Any
+        The answer, as JSON gives it.
+
+    Returns
+    -------
+    list[LinkedFile]
+        The record's files, in the order of the answer; empty for a record
+        without files.
+
+    Raises
+    ------
+    UnexpectedAnswer
+        If the answer is of another shape, naming the record, the entry
+        (from 0) and the field, and nothing of the answer.
+    """
+    if not isinstance(entries, list):
+        raise UnexpectedAnswer(
+            f"{request}: 200, but the files of record {record_id} are not a list"
+        )
+    linked: dict[str, LinkedFile] = {}
+    for position, entry in enumerate(entries):
+        place = f"{request}: 200, but entry {position} of record {record_id}'s files"
+        if not isinstance(entry, dict):
+            raise UnexpectedAnswer(f"{place} is not an object")
+        file_id = entry.get("fileId")
+        name = entry.get("fileName")
+        url = entry.get("sasUri")
+        if not isinstance(file_id, str) or not file_id:
+            raise UnexpectedAnswer(
+                f"{place} has no fileId that is a text of at least one character"
+            )
+        if not isinstance(name, str):
+            raise UnexpectedAnswer(f"{place} has no fileName that is a text")
+        if not isinstance(url, str) or not url.startswith("https://"):
+            raise UnexpectedAnswer(
+                f"{place} has no sasUri that is a text beginning https://"
+            )
+        linked.setdefault(file_id, LinkedFile(file_id, name, SignedLink(url)))
+    return list(linked.values())
+
+
 class SignedLink:
     """A signed link to a blob: a secret, that shows nothing of itself.
 
@@ -198,82 +274,6 @@ class SignedLink:
             This link.
         """
         return self
-
-
-@dataclass(frozen=True)
-class LinkedFile:
-    """A file of a record, with the signed link to its blob.
-
-    Attributes
-    ----------
-    file_id : str
-        The file's id.
-    name : str
-        Its name, as NZGD gives it.
-    link : SignedLink
-        The link to its blob.
-    """
-
-    file_id: str
-    name: str
-    link: SignedLink
-
-
-def parse_linked_files(request: str, record_id: int, entries: Any) -> list[LinkedFile]:
-    """Read the API's answer that gives a record's files with their links.
-
-    The answer is a list of objects whose fields are in lower camel case:
-    each must have ``fileId``, a text of at least one character,
-    ``fileName``, a text, and ``sasUri``, a text that begins ``https://``;
-    their other fields are not read. A file id named twice gives one file,
-    its first entry's.
-
-    Parameters
-    ----------
-    request : str
-        The request, as ``transport.where`` names it, for the words of an
-        error.
-    record_id : int
-        The record's id.
-    entries : Any
-        The answer, as JSON gives it.
-
-    Returns
-    -------
-    list[LinkedFile]
-        The record's files, in the order of the answer; empty for a record
-        without files.
-
-    Raises
-    ------
-    UnexpectedAnswer
-        If the answer is of another shape, naming the record, the entry
-        (from 0) and the field, and nothing of the answer.
-    """
-    if not isinstance(entries, list):
-        raise UnexpectedAnswer(
-            f"{request}: 200, but the files of record {record_id} are not a list"
-        )
-    linked: dict[str, LinkedFile] = {}
-    for position, entry in enumerate(entries):
-        place = f"{request}: 200, but entry {position} of record {record_id}'s files"
-        if not isinstance(entry, dict):
-            raise UnexpectedAnswer(f"{place} is not an object")
-        file_id = entry.get("fileId")
-        name = entry.get("fileName")
-        url = entry.get("sasUri")
-        if not isinstance(file_id, str) or not file_id:
-            raise UnexpectedAnswer(
-                f"{place} has no fileId that is a text of at least one character"
-            )
-        if not isinstance(name, str):
-            raise UnexpectedAnswer(f"{place} has no fileName that is a text")
-        if not isinstance(url, str) or not url.startswith("https://"):
-            raise UnexpectedAnswer(
-                f"{place} has no sasUri that is a text beginning https://"
-            )
-        linked.setdefault(file_id, LinkedFile(file_id, name, SignedLink(url)))
-    return list(linked.values())
 
 
 def visible_ascii(text: str) -> bool:
