@@ -402,8 +402,7 @@ Changes that alter what the package produces or how it is used.
     since that depth can be wrong, and the new report counts them.
   - More forms of a blow count are read: `N>=50` (before, no refusal
     written so was read), `N*=8`, a count after a figure (`6/7N=22`) and
-    one with a small letter (`n = 6`). 121,671 SPT rows are stored,
-    111,267 before.
+    one with a small letter (`n = 6`).
   - An SPT is stored at the top of the test where it was stored at the
     place of its count rounded to 0.25 m: at the depth the log prints with
     the result (2,192 reports, 333 of them for some of their tests), or
@@ -433,7 +432,8 @@ Changes that alter what the package produces or how it is used.
     scale (most of them tables of depths and soils of water wells, which
     were read as drawings and stored at wrong depths), 45 for several
     different logs in the file, 21 whose rows all stand outside the scale
-    of their page, 4 without a scale.
+    of their page, 4 without a scale. In all, 121,671 SPT rows are
+    stored, 111,267 before.
   - New report `results/spt/pdf_pages.csv`: for every page with a depth
     scale of every PDF file mined, the labels of the scale, the log the
     page belongs to, whether it was read, what it gave, and how the depths
