@@ -26,8 +26,8 @@ names of each value side by side.
   [sounding](#sounding), [push](#push), [trace](#trace), [cone
   resistance](#cone-resistance), [sleeve friction](#sleeve-friction), [pore
   pressure](#pore-pressure), [channel](#channel), [reading](#reading),
-  [column name combination](#column-name-combination), [unit
-  conversion](#unit-conversion), [placeholder](#placeholder),
+  [column name combination](#column-name-combination), [layout](#layout),
+  [unit conversion](#unit-conversion), [placeholder](#placeholder),
   [borehole](#borehole), [SPT test](#spt-test), [N value](#n-value),
   [seating drive, main drive and
   increment](#seating-drive-main-drive-and-increment), [refusal](#refusal),
@@ -362,6 +362,17 @@ this reason, its row of `results/cpt_sheets.csv` gives the names it found.
 
 Also written as: `column_name_combinations` under `[parameters.cpt]`;
 `combination` and `combination_listed` (`results/cpt_sheets.csv`).
+
+### layout
+
+This word has three meanings. Read the words around it to know which one.
+
+1. The names of the header of a CPT table, as a [column name
+   combination](#column-name-combination) lists them.
+2. Where a [supplemental value](#supplemental-value) stands from its
+   [label](#label), such as under it, or as a yes beside a reason.
+3. A logger's rows of pairs, each value beside its name, such as
+   `D, 0.01, QC, 5.8`, which the package reads as a table.
 
 ### unit conversion
 
