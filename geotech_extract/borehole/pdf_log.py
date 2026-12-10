@@ -942,17 +942,13 @@ def _refusal_as_written(
     if match is None:
         return None
     after = count_line[match.end() :]
-    mark = next(
-        (
-            found
-            for found in (
-                pattern.match(after)
-                for pattern in (_OR_MORE, _FOR_A_LENGTH, _LENGTH_WITHOUT_A_UNIT)
-            )
-            if found is not None
-        ),
-        None,
-    )
+    # The first of these marks that follows the count: a plus or "or more",
+    # a length with its unit, or a length without one.
+    mark = None
+    for pattern in (_OR_MORE, _FOR_A_LENGTH, _LENGTH_WITHOUT_A_UNIT):
+        mark = pattern.match(after)
+        if mark is not None:
+            break
     # The line of the count gives its blows for a length short of the main
     # drive, without a unit ("N=25/15").
     short_on_its_line = (
