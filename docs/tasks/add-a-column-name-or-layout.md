@@ -163,8 +163,10 @@ the workspace come after those of the package.
   to try a name, or for files that only this workspace reads.
 - **The package's list, `geotech_extract/resources/defaults.toml`.**
   Every workspace reads it, and git keeps it. Use it for a name seen in
-  NZGD's files, once you know that it is right. A wrong combination there
-  is read wrongly in every later build of every workspace.
+  NZGD's files, once you know that it is right: open the workbook, and
+  check that the column under each name holds the quantity of its place
+  in your combination (step 2). A wrong combination there is read wrongly
+  in every later build of every workspace.
 
 **In the workspace.** Add these lines at the end of
 `my-workspace/config.toml`:
@@ -452,6 +454,12 @@ cpt_trace_source: 0 rows only before, 1 rows only after, 6 rows before and 7 aft
 id_registry: 0 rows only before, 1 rows only after, 28 rows before and 29 after
 value_source: 0 rows only before, 1 rows only after, 6 rows before and 7 after
 ```
+
+The row of `value_source` is expected too: a sheet that now gives a trace
+can also give its supplemental values to the new sounding. In the
+example, the sheet states a groundwater level under `Water level (m)`.
+Its finding was in `finding` before the change; now the new sounding
+takes its value.
 
 `as_extracted.db` shows the same five tables, with more rows before and
 after, because it holds every reading before curation.
