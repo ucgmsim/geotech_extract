@@ -1071,6 +1071,27 @@ def test_a_listing_short_three_nights_running_is_told_in_do_while_no_person_is_n
     assert told not in do
 
 
+def test_runs_given_with_plan_only_count_among_the_runs_not_done(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    for night in (1, 2, 3):
+        states.go_on(workspace, config, now=NOW + night * 24 * HOUR, plan_only=True)
+
+    found = _read(workspace, config, now=NOW + 3 * 24 * HOUR + HOUR)
+
+    assert (found["state"], found["runs_since_last_done"]) == ("planned", 3)
+    (do,) = [line for line in status.status_lines(found) if line.startswith("Do: ")]
+    assert "But 3 runs in a row have not ended as done" in do
+    # As the README's row says.
+    words = " ".join(README.read_text(encoding="utf-8").split())
+    assert (
+        "A run given with `--plan-only` counts too, so a person who gives several"
+        " plans in a row sees the sentence that `Do:` then adds, and may pass over"
+        " it."
+    ) in words
+
+
 def test_the_readme_names_the_runs_in_a_row_after_which_do_tells() -> None:
     words = " ".join(README.read_text(encoding="utf-8").split())
 
@@ -1119,6 +1140,11 @@ def test_the_rules_for_a_program_are_the_same_in_the_readme_and_the_run_recipe()
         " time between two runs: a run that stops at its fetch each night is taken"
         " up as the same run, so `runs_since_last_done` does not grow, and only the"
         " age of `last_done.ended_at` tells."
+    ) in rules
+    assert (
+        f"A run given with `--plan-only` counts among the"
+        f" {status.RUNS_NOT_DONE_IN_A_ROW} too: where a person gave several plans in"
+        " a row, the person woken may pass over it."
     ) in rules
     # A run refused while another command holds the lock is tried again: a
     # reader may begin between status and the run.

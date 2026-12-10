@@ -224,7 +224,9 @@ Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
      choose that time, such as three times the time between two runs: a
      run that stops at its fetch each night is taken up as the same run, so
      `runs_since_last_done` does not grow, and only the age of
-     `last_done.ended_at` tells.
+     `last_done.ended_at` tells. A run given with `--plan-only` counts
+     among the 3 too: where a person gave several plans in a row, the
+     person woken may pass over it.
    - When a `gex sync run` exits with a status other than 0 and leaves
      `run.name`, `run.phase` and `run.stopped_at` as they were, it reads
      status once more. If status shows a holder (`working_now` is `true`,

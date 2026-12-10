@@ -1352,7 +1352,7 @@ one is added.
 | `run.plan` | Its `plan.tsv`, if it is there. |
 | `run.log` | Its `run.log`, if it is there. |
 | `run.listed_of_type` | The records its listing gave of each of its types, once its listing reached its end. |
-| `runs_since_last_done` | How many runs of kind `run` began after the last that ended as done (all of them, if none did); `null` while the state is `working`. |
+| `runs_since_last_done` | How many runs of kind `run` began after the last that ended as done (all of them, if none did); `null` while the state is `working`. A run given with `--plan-only` counts too, so a person who gives several plans in a row sees the sentence that `Do:` then adds, and may pass over it. |
 | `configured_types` | The `types` of `config.toml`, sorted. |
 | `last_done` | The last run that ended as done; its keys are `null` if there is none, and while the state is `working`. |
 | `last_done.name` | Its name. |
@@ -1443,7 +1443,9 @@ in the same words:
   that time, such as three times the time between two runs: a run that
   stops at its fetch each night is taken up as the same run, so
   `runs_since_last_done` does not grow, and only the age of
-  `last_done.ended_at` tells.
+  `last_done.ended_at` tells. A run given with `--plan-only` counts among
+  the 3 too: where a person gave several plans in a row, the person woken
+  may pass over it.
 - When a `gex sync run` exits with a status other than 0 and leaves
   `run.name`, `run.phase` and `run.stopped_at` as they were, it reads
   status once more. If status shows a holder (`working_now` is `true`, or
