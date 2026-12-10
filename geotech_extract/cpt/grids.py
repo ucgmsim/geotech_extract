@@ -925,7 +925,9 @@ def text_grid(data: bytes) -> list[list[Any]]:
         or on a comma, a semicolon, a tab or a bar: whichever gives the most
         rows of numbers and then the most numbers in them, and of those a
         delimiter before white space, and the commonest delimiter before
-        another. Decimal commas are made decimal points.
+        another. Of delimiters that give as much and are as common, the
+        first of ``sheets.DELIMITERS`` is taken. Decimal commas are made
+        decimal points.
     """
     text = sheets.decoded(data)
     # A line ending written twice over ("\r\r\n") is one line ending, not a
