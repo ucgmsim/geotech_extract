@@ -164,7 +164,7 @@ page and where each word stands on the page.
 A **form** is one way in which a log writes a thing, such as a blow count
 written `N = 12` or `N>50`. Each form that the package reads is one pattern
 of the code (see the top of `geotech_extract/borehole/pdf_log.py`). A form
-that no pattern reads is passed over, often with no word of it.
+that no pattern reads is passed over, and often nothing says so.
 
 Also written as: `PDF` (`borehole.source_file_kind`).
 

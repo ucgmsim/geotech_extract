@@ -1069,10 +1069,12 @@ does not read**
 
 **How an AGS file is read into its groups**
 
-- Where: `geotech_extract/files/ags_parser.py::load_ags_tables`, and
-  `geotech_extract/files/ags.py`, which reads the groups it gives. The
-  stages `spt`, `dilatometer` and `velocity` read AGS files through the
-  first, and these and the stage `cpt` through the second.
+- Where: `geotech_extract/files/ags_parser.py::load_ags_tables`, which
+  reads an AGS file into its groups for the stages `spt`, `dilatometer`
+  and `velocity`; and `geotech_extract/files/ags.py`, which gives the rows
+  of a group and the heading of its hole, for those stages and for `cpt`.
+  The stage `cpt` reads its files with python_ags4
+  (`geotech_extract/cpt/grids.py`).
 - Tests: `tests/files`, `tests/borehole`, `tests/cpt`,
   `tests/dilatometer`, `tests/velocity`.
 - Then: `gex extract` of every stage, without `--only`, then compare all

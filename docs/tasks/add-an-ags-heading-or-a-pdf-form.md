@@ -8,33 +8,40 @@
   changed nothing else.
 - **When you need it:** the files of a borehole hold SPT tests, soil
   layers, terms of density or water readings that the databases lack.
-- **Before you start:** a workspace that was built at least once; room on
-  the disk for a copy of its `results/`, `databases/` and `reports/`; a
-  clone of the repository with its environment, made as
-  [Set up](../changing-the-code.md#1-set-up) says.
+- **Before you start:** a clone of the repository with its environment,
+  made as [Set up](../changing-the-code.md#1-set-up) says; the practice
+  workspace of [Getting started](../getting-started.md), built; room on
+  the disk for a copy of a workspace's `results/`, `databases/` and
+  `reports/`.
 
 Work in a folder of your own, outside the folder of the repository, with
 the environment of the package active, as the top of
 [Add a column name or a layout](add-a-column-name-or-layout.md) shows. A
-step that runs in the folder of the repository says so.
+step that runs in the folder of the repository says so. Each `gex`
+command of this page is for the practice workspace. On the real data, run
+none before you read [How to check the result](#how-to-check-the-result).
 
 **The package is often silent here.** It does not tell you what it did not
 read. These cases were tried on the practice workspace:
 
-- An `ISPT` group that writes its counts under other headings: its tests
-  are kept without a count, and nothing is printed.
-- A `GEOL` group without `GEOL_DESC`: nothing of the file is kept, and one
-  line among the lines of the progress bars says so.
-- A PDF log that writes its counts in another form: its page gives soil
-  layers and no SPT test, and nothing is printed.
-- A record whose type `record_types` does not list: the stage does not
-  read the record, and nothing is printed.
+- [An `ISPT` group](#an-ags-heading-that-is-not-read) that writes its
+  counts under other headings: its tests are kept without a count, and
+  nothing is printed. If `ISPT_REP` has another name too, no test is kept,
+  and one warning says `no SPT test is kept from its AGS file`.
+- [A `GEOL` group](#an-ags-heading-that-is-not-read) without `GEOL_DESC`:
+  nothing of the file is kept, and one warning says so.
+- [A PDF log](#a-form-of-a-pdf-log-that-is-not-read) that writes its
+  counts in another form: its page gives soil layers and no SPT test, and
+  nothing is printed.
+- [A record](#a-type-or-a-density-word-that-is-not-listed) whose type
+  `record_types` does not list: the stage does not read it, and nothing is
+  printed.
 
-So you must look, as each part below shows. The outputs on this page come
-from a copy of the practice workspace, built, named `my-workspace`. Its
-record 3 is a borehole with an AGS file, its record 4 a borehole with a
-PDF log. Make and build the practice workspace as
-[Getting started](../getting-started.md) shows, then copy it:
+A warning is printed only on the terminal, among the lines of the
+progress bars. So you must look, as each part below shows. The outputs
+come from a copy of the practice workspace, named `my-workspace`.
+Its record 3 is a borehole with an AGS file, its record 4 one with a PDF
+log:
 
 ```bash
 cd ~/gex-practice
@@ -110,15 +117,15 @@ right (many files hold no casing), but six zeros say that nothing of the
 file was kept. A test without a count has neither the total of its main
 drive nor its N value. A PDF file that gave nothing has one `PDF page`
 line, with no page, and a note that says why. If the script prints
-nothing, the record has no file, or the stage did not read it: see
-[A type or a density word that is not listed](#a-type-or-a-density-word-that-is-not-listed).
-Do not paste what the scripts of this page print into a message or a chat:
-the names of files can hold names of people.
+nothing, the record has no file, or the stage did not read it. Do not
+paste what the scripts of this page print into a message or a chat: the
+names of files can hold names of people.
 
 ## Keep a copy
 
 Step 3 of each part asks you to keep a copy before you change anything.
-The folder must not be there before:
+If `my-workspace-before` is there from another part, remove it first with
+rm -r my-workspace-before. Then:
 
 ```bash
 mkdir my-workspace-before
@@ -133,7 +140,7 @@ To try this on the practice workspace, make two headings unknown. Open
 `my-workspace/files/3/Borehole_3.ags` in a text editor. On its second
 line, change `"ISPT_NVAL"` to `"ISPT_N"` and `"ISPT_MAIN"` to
 `"ISPT_BLOWS"`, and save it. Change a file by hand in a practice workspace
-only, never in the mirror. Then build again:
+only, never in the mirror. Then build the practice workspace again:
 
 ```bash
 gex extract my-workspace --only spt
@@ -184,11 +191,10 @@ Borehole_3.ags
 check what stands under each: here, the N value and the blows of the main
 drive.
 
-**A heading that drops the whole file.** A `GEOL` group without
-`GEOL_TOP`, `GEOL_BASE` or `GEOL_DESC` makes the stage keep nothing of the
-file. With `GEOL_DESC` written `GEOL_DESCRIPTION`, the script gives six
-zeros and no `AGS result:` line. Among the lines of its progress bars,
-`gex extract` printed one line that ends:
+**A file that gives nothing.** A `GEOL` group without `GEOL_TOP`,
+`GEOL_BASE` or `GEOL_DESC` makes the stage keep nothing of the file. With
+`GEOL_DESC` written `GEOL_DESCRIPTION`, the script gives six zeros and no
+`AGS result:` line, and `gex extract` printed one line that holds:
 
 ```text
 UserWarning: Record 3: its AGS file could not be mined (KeyError: "['GEOL_DESC'] not in index"). Nothing of it is kept: ...
@@ -196,16 +202,16 @@ UserWarning: Record 3: its AGS file could not be mined (KeyError: "['GEOL_DESC']
 
 On the real data, search the log of `gex extract` (step 10 of
 [Run a sync and a build](run-a-sync-and-a-build.md#part-2-build-the-databases))
-for the words could not be mined, and no SPT test is kept.
+for `could not be mined` and for `no SPT test is kept`.
 
-**The record's own hole is not found.** The stage finds the record's own
-hole among those of the file by its investigation name. Where it finds
-none, a warning says so, and the record's row of `results/spt/ags_log.csv`
-has `False` under `found_LOCA_ID_match`. Keep the order of the ways it
-tries. The last way, a map of words of a place, is code in
-`geotech_extract/borehole/ags_miner.py::_try_context_based_match`: add a
-word only as the comment above it says, with a case in
-`tests/borehole/test_ags_miner_alternative_matching.py`.
+**The record's own hole is not found.** Where the `ISPT` and `GEOL` groups
+of a file name several holes, the stage looks for the record's own hole in
+its investigation name, in seven ways in turn. Where none finds it, a
+warning says so; if anything of the file is kept, its row of
+`results/spt/ags_log.csv` has `False` under `found_LOCA_ID_match`. One of
+the later ways, a map of words of a place, is code: add a word to it only
+as the comment above
+`geotech_extract/borehole/ags_miner.py::_try_context_based_match` says.
 
 ### 2. Find where the heading is named
 
@@ -251,46 +257,51 @@ AGS file of record 3, whose hole `BH01` has two tests. pytest gives the
 test `default_parameters`, the settings of the package (see
 [pytest fixtures](../changing-the-code.md#pytest-fixtures-and-parametrize)).
 Run it with `uv run pytest tests/borehole/test_ags_miner.py`, and see it
-fail. Then, under the line of
-`geotech_extract/borehole/ags_miner.py::process_borehole` that reads the
-groups of the file,
+fail. Then add these lines under the list `ISPT_COLUMNS` of
+`geotech_extract/borehole/ags_miner.py`, and name the new constant in the
+map at the top of the file. The comment names the record by NZGD's id, never
+by a file name:
+
+```text
+# Other names of headings of ISPT_COLUMNS, as some files write them, each
+# with the heading it stands for. Seen in the AGS file of record 3.
+OTHER_NAMES_OF_ISPT_HEADINGS = {"ISPT_N": "ISPT_NVAL", "ISPT_BLOWS": "ISPT_MAIN"}
+```
+
+Under the line of `geotech_extract/borehole/ags_miner.py::process_borehole`
+that reads the groups of the file,
 
 ```py
     tables = _readable_groups(report, data)
 ```
 
-add these lines. The comment names the record by NZGD's id, never by a
-file name:
+add these, which give each other name its heading, unless the group has
+that heading already:
 
 ```text
-    # Other names of headings, by group. Seen in the AGS file of record 3.
-    other_names = {"ISPT": {"ISPT_N": "ISPT_NVAL", "ISPT_BLOWS": "ISPT_MAIN"}}
-    for group, names in other_names.items():
-        for other, standard in names.items():
-            if group in tables and standard not in tables[group].columns:
-                tables[group] = tables[group].rename(columns={other: standard})
+    if "ISPT" in tables:
+        ispt = tables["ISPT"]
+        renamed = {
+            other: standard
+            for other, standard in OTHER_NAMES_OF_ISPT_HEADINGS.items()
+            if standard not in ispt.columns
+        }
+        tables["ISPT"] = ispt.rename(columns=renamed)
 ```
 
-A group that has the heading of the map keeps it, and does not read the
-other name. Run the test again: it passes. Then run
+Run the test again: it passes. Then run
 `uv run pytest tests/borehole tests/files`: all must pass.
 
 ### 4. Check the heading
 
 Do [How to check the result](#how-to-check-the-result). For the example,
-`gex compare my-workspace-before my-workspace` names record 3 alone, and
-every other kind of result is equal:
+`gex compare` names record 3 alone, and its other lines say that all else
+is equal:
 
 ```text
-cpt: 11 files in both: 11 equal, 0 differ; 0 only in A; 0 only in B
 spt: 8 files in both: 7 equal, 1 differs; 0 only in A; 0 only in B
   records whose results differ: 3
   spt/records/ags/3.json: /tests/0/main: null -> "12"; /tests/0/main_as_written: null -> "12"; /tests/0/nval: null -> "12"; and 5 more values
-velocity: 2 files in both: 2 equal, 0 differ; 0 only in A; 0 only in B
-dilatometer: 5 files in both: 5 equal, 0 differ; 0 only in A; 0 only in B
-statements: 5 in both, equal (times, commit and version left out)
-index: 1 file in both: 1 equal, 0 differ; 0 only in A; 0 only in B
-Different: 1 file differs, 0 only in A, 0 only in B (of 32 files).
 ```
 
 In the databases, only the two tests of record 3 in `spt_test` differ:
@@ -301,8 +312,31 @@ workspace, take your lines and your test out again at the end.
 
 ### 1. See which form was not read
 
-Run `what_a_borehole_gave.py` with the id of the record. A made-up log of
-record 4 that writes its counts `N: 12` and `N: 25` gives:
+To try this on the practice workspace, write the log of record 4 again,
+with each count written `N: 12` in place of `N = 12`. In the folder of the
+repository, save these lines as `make_the_log.py`, set `LOG` to the full
+path of `my-workspace/files/4/log_4.pdf`, and run them with uv run python
+make_the_log.py:
+
+```python
+from pathlib import Path
+
+from tests.borehole import synthetic
+
+LOG = "my-workspace/files/4/log_4.pdf"
+
+# The made-up log of record 4, each count written with a colon.
+texts = [(x, y, text.replace("N = ", "N: ")) for x, y, text in synthetic._PDF_LOG_TEXTS]
+synthetic.write_pdf_log(Path(LOG), only=texts)
+```
+
+Then extract the practice workspace again:
+
+```bash
+gex extract my-workspace --only spt
+```
+
+Nothing is printed. `what_a_borehole_gave.py`, with `NZGD_ID` 4, gives:
 
 ```text
 PDF result: 0 tests, 0 without a count,
@@ -310,10 +344,10 @@ PDF result: 0 tests, 0 without a count,
 PDF page 1: 0 SPT results, 2 soil descriptions, note: nan
 ```
 
-The page and its soil descriptions were read, and no count. Nothing was
-printed. Other such pages are the rows of `results/spt/pdf_pages.csv`
-with `soil_descriptions` above 0 and `spt_results` 0, but some logs truly
-have no SPT test. Open the PDF file at the page, copy one count as it is
+The page and its soil descriptions were read, and no count. Other such
+pages are the rows of `results/spt/pdf_pages.csv` with
+`soil_descriptions` above 0 and `spt_results` 0, but some logs truly have
+no SPT test. Open the PDF file at the page, copy one count as it is
 written, and ask the package whether it reads it: in Python,
 `pdf_log.blow_count("N: 12")` gives None, where
 `pdf_log.blow_count("N = 12")` gives 12 (import it with
@@ -330,18 +364,28 @@ the end of the borehole. The soil types of a description are read by
 
 [Keep a copy](#keep-a-copy) now. Then, in the folder of the repository,
 add your text and its count to the list above
-`tests/borehole/test_pdf_log.py::test_the_forms_of_a_blow_count`, such as
-`("N: 12", 12),`, and see the test fail for your case alone. For a form
-that needs a page, such as a depth label, make a page of made-up lines
-with the helpers `labels` and `text_at` of that file, as
+`tests/borehole/test_pdf_log.py::test_the_forms_of_a_blow_count`. For the
+example, add `("N: 12", 12),` and `("N: 2,3/3,3,3,3", 12),`: a count, and
+the blows of the six increments of a test, whose main drive gives 12. See
+the test fail for these cases alone. For a form that needs a page, such as
+a depth label, make a page of made-up lines with the helpers `labels` and
+`text_at` of that file, as
 `tests/borehole/test_pdf_log.py::test_a_soil_layer_stands_at_the_top_of_its_description`
 does.
 
-Then change the pattern. In the example, a colon is added to the signs of
-`geotech_extract/borehole/pdf_log.py::_COUNT`: `(?P<sign>>=|=>|=|>)`
-becomes `(?P<sign>>=|=>|=|>|:)`. The same signs stand again in
-`geotech_extract/borehole/pdf_log.py::_SIGN_OF_A_COUNT`, which finds the
-line of the next test: there `(?:>=|=>|=|>)` becomes `(?:>=|=>|=|>|:)`.
+Then change the code. A form can be named in more than one place: look for
+each. For the example, a colon is added to each place that names the sign
+of a count:
+
+- in `geotech_extract/borehole/pdf_log.py::_COUNT`, `(?P<sign>>=|=>|=|>)`
+  becomes `(?P<sign>>=|=>|=|>|:)`;
+- in `geotech_extract/borehole/pdf_log.py::_SIGN_OF_A_COUNT`, which finds
+  the line of the next test, `(?:>=|=>|=|>)` becomes `(?:>=|=>|=|>|:)`;
+- in `geotech_extract/borehole/pdf_log.py::blow_count`, which reads the
+  six increments only after `=`, `match["sign"] == "="` becomes
+  `match["sign"] in ("=", ":")`. Without this change, `N: 2,3/3,3,3,3`
+  gives 2, the first figure, and the second case of the test fails.
+
 Run the test again, then `uv run pytest tests/borehole`. A pattern decides
 for every line of every log: with the colon, a line `S: 3`, the third
 sample, is read as a count too. Read "Be careful" at the top of the file
@@ -382,7 +426,8 @@ print(not_read.groupby(["Type", "TypeDisplay"]).size().to_string())
 ```
 
 On the practice workspace it gives the CPT and dilatometer records, which
-is right. Look for a type of borehole among your own lines:
+is right. On your own workspace, look in what it prints for a type of
+borehole (Type `BH`):
 
 ```text
 Type  TypeDisplay
@@ -444,16 +489,29 @@ the stage:
 
 ## A change in the reader of AGS files
 
-`geotech_extract/files/ags_parser.py` reads an AGS file into its groups
-for the stages `spt`, `dilatometer` and `velocity`;
-`geotech_extract/files/ags.py` reads the groups it gives for those and for
-`cpt`. Neither knows a heading. Change them only when a whole file, a
-group, a row or a cell is read wrongly. Then run the tests of
-`tests/files`, `tests/borehole`, `tests/cpt`, `tests/dilatometer` and
-`tests/velocity`, extract every stage (`gex extract my-workspace`, without
-`--only`), and compare all the results.
+`geotech_extract/files/ags_parser.py` reads an AGS file into its groups,
+for the stages `spt`, `dilatometer` and `velocity`.
+`geotech_extract/files/ags.py` gives the rows of a group and the heading of
+its hole, for those stages and for `cpt`, which reads its files with
+python_ags4 (`geotech_extract/cpt/grids.py`). Neither knows a heading of a
+group. Change them only when a whole file, a group, a row or a cell is
+read wrongly. Then run the tests of `tests/files`, `tests/borehole`,
+`tests/cpt`, `tests/dilatometer` and `tests/velocity`. Extract every stage
+(`gex extract my-workspace`, without `--only`) and compare all the
+results, as [How to check the result](#how-to-check-the-result) says.
 
 ## How to check the result
+
+**Where you check.** Do these steps on the practice workspace first. On
+the real data, do them only with the word of the person responsible for
+the databases, in a workspace whose `id_registry` names a copy of the
+registry of ids, as
+[A workspace of your own on the shared data](a-workspace-of-your-own.md)
+shows. There, `gex extract` reads files that hold personal data, and
+while it runs, for hours, a `gex sync run` is refused (rule 8 of
+[AGENTS.md](../../AGENTS.md)). The databases you build there are for this
+check: never hand them over. A build that numbers with the shared registry
+gives its ids for good.
 
 1. Extract the stage again: `gex extract my-workspace --only spt`. After a
    change of the code, nothing asks you to: do it yourself.
@@ -461,12 +519,20 @@ group, a row or a cell is read wrongly. Then run the tests of
    `gex compare my-workspace-before my-workspace`. The README says what
    each line means, in
    [Comparing two extractions](../../README.md#comparing-two-extractions-gex-compare).
+   Before you paste these lines into a message, an issue or a chat with an
+   assistant, run the command again with `--no-values`.
 3. Build again: `gex build-db my-workspace`, then `gex curate my-workspace`.
-   In the line `as_extracted.db: Summary(...)`, `retired` must be 0.
+   In the line `as_extracted.db: Summary(...)`, `retired` counts every id
+   in the registry that this build does not hold: ids retired by this
+   build or by any build before it. It must be the number that the build
+   before your change printed (0 on the practice workspace): the number of
+   rows of the table `retired_id` in
+   `my-workspace-before/databases/as_extracted.db`.
 4. Compare `curated.db`, then `as_extracted.db`, with the copy, with the
    script compare_databases.py of [step 8 of the column
-   recipe](add-a-column-name-or-layout.md#8-check-the-sheet-its-columns-and-that-nothing-else-changed);
-   and the reports with diff -rq.
+   recipe](add-a-column-name-or-layout.md#8-check-the-sheet-its-columns-and-that-nothing-else-changed).
+   `retired_id` must have no row only after. Compare the reports with
+   diff -rq.
 
 **What must not change:** every record that you did not mean to change:
 its result file, its rows of the reports of `results/spt/`, and its rows
@@ -476,9 +542,7 @@ on.
 A change of what is stored is rule 8 of [AGENTS.md](../../AGENTS.md): a
 decision of a person, an entry in [CHANGELOG.md](../../CHANGELOG.md), and
 a proof, this comparison. Read [A change that is meant to change what is
-stored](../changing-the-code.md#a-change-that-is-meant-to-change-what-is-stored)
-and, before a hand-over, [Before you hand the databases
-over](add-a-column-name-or-layout.md#before-you-hand-the-databases-over).
+stored](../changing-the-code.md#a-change-that-is-meant-to-change-what-is-stored).
 
 ## If it refuses or goes wrong
 
@@ -490,25 +554,25 @@ You see, at `gex build-db` after a change of a list in `config.toml`:
 Error: the stage spt was run with other settings than those of the configuration now (parameters.borehole.record_types): run `gex extract --only spt` to extract with these, or set them back
 ```
 
-The cause: you did not extract again. What to do: run
-`gex extract my-workspace --only spt`, then `gex build-db my-workspace`.
+The cause: you did not extract again. What to do: extract, then build, as
+steps 1 and 3 of [How to check the result](#how-to-check-the-result) say.
 
 ### A setting that is not known
 
-You see:
+`gex` refuses a name that is not a setting, with a line such as this one.
+Write the name as `geotech_extract/resources/defaults.toml` writes it.
 
 ```text
 Error: my-workspace/config.toml: parameters.borehole.record_type is not a known parameter
 ```
 
-The cause: a typing mistake. What to do: write the name as
-`geotech_extract/resources/defaults.toml` writes it, here `record_types`.
-
 ### Other records changed, or tests were lost
 
 Your heading, form or word is found where you did not mean it, or your
 change lost tests. If `gex build-db` would retire ids, do not give the
-option that its message names: read
-[gex build-db would retire many ids](add-a-column-name-or-layout.md#gex-build-db-would-retire-many-ids).
-Read the records that `gex compare` names, make your change narrower, add
-a test case for what must not be read, and run the steps again.
+option that its message names. Read why in
+[gex build-db would retire many ids](add-a-column-name-or-layout.md#gex-build-db-would-retire-many-ids):
+its steps are those of the column recipe, but its words on the option hold
+here too. Read the records that `gex compare` names, make your change
+narrower, add a test case for what must not be read, and run the steps
+again.
