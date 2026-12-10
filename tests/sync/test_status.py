@@ -8,9 +8,11 @@ test asks the network anything or reads a real key.
 """
 
 import contextlib
+import importlib
 import inspect
 import json
 import os
+import pkgutil
 import pwd
 import re
 import shutil
@@ -26,12 +28,15 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+import geotech_extract.sync as sync_package
 from geotech_extract.cli import app
 from geotech_extract.config import RunConfig, load_config
+from geotech_extract.credentials import MissingSecretError
 from geotech_extract.locks import hold
 from geotech_extract.sync import (
     apply,
     apply_run,
+    common,
     errors,
     fetch,
     model,
@@ -46,7 +51,7 @@ from geotech_extract.times import utc_text
 from geotech_extract.workspace import Workspace
 from tests.sync import states
 from tests.sync.breaking import Breaking
-from tests.sync.fake_api import START, FakeTime
+from tests.sync.fake_api import KEY, START, FakeTime
 
 NOW = START
 """When the last run of each state began."""
@@ -813,6 +818,22 @@ def test_every_stop_the_sync_defines_is_classified_once() -> None:
     assert not set(status.GOT_PAST_BY_ITSELF) & set(status.WAITS_FOR_A_PERSON)
 
 
+def test_every_class_status_names_is_one_python_or_the_sync_defines() -> None:
+    defined = {"KeyboardInterrupt", "SystemExit"}
+    for module in pkgutil.iter_modules(sync_package.__path__):
+        imported = importlib.import_module(f"{sync_package.__name__}.{module.name}")
+        for name, value in vars(imported).items():
+            if (
+                inspect.isclass(value)
+                and issubclass(value, BaseException)
+                and value.__module__ == imported.__name__
+            ):
+                defined.add(name)
+
+    named = {*status.GOT_PAST_BY_ITSELF, *status.WAITS_FOR_A_PERSON, *status._PHRASES}
+    assert named - defined == set()
+
+
 def _subclasses(kind: type) -> set[type]:
     found = set()
     for each in kind.__subclasses__():
@@ -1054,6 +1075,64 @@ def test_a_file_in_place_of_staging_waits_for_a_person(
     layout.staging.unlink()
     states.go_on(workspace, config, now=NOW + 3 * HOUR)
     assert _runs(layout)[2] == ("done", "")
+
+
+def test_the_records_listed_of_each_type_are_those_the_sync_counts(
+    templates: dict[str, Path],
+) -> None:
+    compared = 0
+    for state in states.STATES:
+        workspace, config = _workspace(templates[state])
+        found = _read(workspace, config)
+        with Store(_layout(workspace, config).store) as store:
+            for run in (found["run"], found["last_done"]):
+                if run["listed_of_type"] is None:
+                    continue
+                run_id = int(run["name"].rsplit("-", 1)[1])
+                counted = common.listed_of_type(store, run_id, run["types"])
+                assert run["listed_of_type"] == counted, state
+                compared += 1
+    assert compared >= len(states.STATES)
+
+
+@pytest.mark.parametrize("refusal", ["others-may-write", "no-key"])
+def test_a_run_refused_before_it_begins_leaves_status_as_it_was(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    monkeypatch: pytest.MonkeyPatch,
+    refusal: str,
+) -> None:
+    # What status cannot see: a gex sync run refused before it begins writes
+    # nothing to the store, so a program must also treat a run that exits
+    # non-zero and leaves run.name, run.phase and run.stopped_at as they
+    # were as one that needs a person.
+    workspace, config = copy("stopped-at-plan")
+    layout = _layout(workspace, config)
+    later = NOW + HOUR
+    before = _read(workspace, config, now=later)
+    monkeypatch.delenv(common.KEY_VARIABLE, raising=False)
+    if refusal == "others-may-write":
+        monkeypatch.setenv(common.KEY_VARIABLE, KEY)
+        layout.root.chmod(0o770)
+    clock = FakeTime(later)
+    refused = SyncStop if refusal == "others-may-write" else MissingSecretError
+    words = "chmod -R g-w,o-w" if refusal == "others-may-write" else common.KEY_VARIABLE
+
+    with pytest.raises(refused, match=words):
+        sync_run.run(
+            workspace,
+            config,
+            plan_only=False,
+            allow_large_plan=False,
+            transport=states.now_site(clock),
+            clock=clock.clock,
+            sleep=clock.sleep,
+        )
+
+    after = _read(workspace, config, now=later)
+    shown = ("name", "phase", "stopped_at", "stop_words")
+    assert [after["run"][key] for key in shown] == [before["run"][key] for key in shown]
+    assert after == before
+    layout.root.chmod(0o700)
 
 
 def test_a_run_abandoned_by_hand_is_ended_stopped_and_needs_no_person(
@@ -1339,7 +1418,11 @@ def test_a_log_left_by_a_command_cut_off_is_read_or_refused_in_one_line(
     names = set(_tree(folder))
 
     # Read through the log, where the caller can write and where it cannot.
+    # Where it can, SQLite may write the log's index (sync.sqlite-shm); the
+    # store and the log are left byte for byte as they were.
+    held = (store.read_bytes(), log.read_bytes())
     assert _read(workspace, config)["run"]["note"] == "written by a command cut off"
+    assert (store.read_bytes(), log.read_bytes()) == held
     with _read_only(folder):
         found = _read(workspace, config)
     assert found["run"]["note"] == "written by a command cut off"
