@@ -1719,22 +1719,20 @@ def _refuse_a_source_the_index_is_not_of(
     catalog_of = {each["sync"]: each["last_run"] for each in of_the_index["source"]}
     if not catalog_of:
         return
-    of_another_sync = [
-        kind
-        for kind, source in sources.items()
-        if any(sync["sync"] not in catalog_of for sync in source)
-    ]
+    of_another_sync = []
+    for kind, source in sources.items():
+        if any(sync["sync"] not in catalog_of for sync in source):
+            of_another_sync.append(kind)
     if of_another_sync:
         raise PipelineError(
             "the record index was made from the catalog of another sync than the one"
             f" whose mirror {_stages_named(of_another_sync)} read, or the sync was"
             " moved since: run `gex index`, then `gex extract`"
         )
-    of_another_run = [
-        kind
-        for kind, source in sources.items()
-        if any(sync["last_run"] != catalog_of[sync["sync"]] for sync in source)
-    ]
+    of_another_run = []
+    for kind, source in sources.items():
+        if any(sync["last_run"] != catalog_of[sync["sync"]] for sync in source):
+            of_another_run.append(kind)
     if of_another_run:
         raise PipelineError(
             "the record index was made from the catalog of another run of the sync"
