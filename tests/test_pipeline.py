@@ -3805,6 +3805,36 @@ def test_only_a_registry_that_a_command_can_mend_is_refused_with_the_command(
     assert ("--first-build" in words) is first
 
 
+@pytest.mark.parametrize("allowed", [False, True])
+def test_a_build_lets_a_mass_retirement_through_only_where_asked_and_names_the_option(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allowed: bool
+) -> None:
+    """The assembly is given no largest share where a mass retirement is allowed."""
+    from geotech_extract.db import assemble
+
+    workspace, _ = _extracted(tmp_path)
+    given: list[object] = []
+
+    def refused(*arguments: object, **options: object) -> None:
+        given.append(options["most_retired_share"])
+        raise assemble.MassRetirementError("the words of the assembly")
+
+    monkeypatch.setattr(assemble, "build", refused)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(
+            workspace,
+            load_config(workspace.config_path),
+            first_build=True,
+            allow_mass_retirement=allowed,
+        )
+
+    assert given == [None if allowed else assemble.MOST_RETIRED_SHARE]
+    assert str(raised.value) == (
+        "the words of the assembly: `gex build-db --allow-mass-retirement`."
+    )
+
+
 def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
     built: SimpleNamespace, workspace: Workspace
 ) -> None:
