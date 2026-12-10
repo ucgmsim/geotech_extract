@@ -424,8 +424,10 @@ def _comparable(cell: object) -> float | str:
         compared (:func:`geotech_extract.cells.compared`).
     """
     number = _number(cell)
-    if number is not None and not number[1]:
-        return round(number[0], _DECIMALS)
+    if number is not None:
+        value, unit = number
+        if not unit:
+            return round(value, _DECIMALS)
     return compared(str(cell))
 
 
