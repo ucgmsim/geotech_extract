@@ -241,14 +241,26 @@ def _finding(
     if group.quantity == supplemental.TERMINATION_REASON:
         written = values_of_sheet.get(group.written or "") or value
         return supplemental.Finding(
-            group.quantity, None, str(value), label, str(written), 0, 0
+            quantity=group.quantity,
+            value=None,
+            kind=str(value),
+            label=label,
+            written=str(written),
+            row=0,
+            column=0,
         )
     kind = values_of_sheet.get(group.kind or "")
     if kind not in group.kinds:
         kind = group.kinds[-1]
     number = float(value)  # ty: ignore[invalid-argument-type]
     return supplemental.Finding(
-        group.quantity, number, str(kind), label, str(value), 0, 0
+        quantity=group.quantity,
+        value=number,
+        kind=str(kind),
+        label=label,
+        written=str(value),
+        row=0,
+        column=0,
     )
 
 
