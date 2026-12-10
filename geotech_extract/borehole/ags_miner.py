@@ -2149,6 +2149,7 @@ def _with_counts_from_increments(
 
     1. The blows and the penetrations of each test are put each in its
        place where the file writes them in each other's columns (see
+       :func:`_increments_in_their_places`,
        :func:`geotech_extract.borehole.increments.in_their_places`, and
        :func:`geotech_extract.borehole.increments.exchanged_by_the_totals`
        for a test of a borehole whose other tests are mostly written so).
@@ -2169,7 +2170,9 @@ def _with_counts_from_increments(
        :func:`geotech_extract.borehole.increments.count_not_told`).
     3. An ``ISPT_MAIN`` that is not the blows of the main drive, as the
        increments show, is replaced by them, and emptied where they cannot
-       be read: in a borehole whose totals count increments or are lengths
+       be read (see :func:`_rule_of_the_borehole`,
+       :func:`_why_read_from_the_increments` and :func:`_write_the_totals`
+       for this step and the next two): in a borehole whose totals count increments or are lengths
        (see :func:`geotech_extract.borehole.increments.counts_increments`
        and :func:`geotech_extract.borehole.increments.are_lengths`), and
        in a test whose total is the first half of its main drive (see
@@ -2199,6 +2202,72 @@ def _with_counts_from_increments(
     ispt_df = ispt_df.copy()
     # The rows are gone through by their place: two rows can have one label.
     tests = [test for _label, test in ispt_df.iterrows()]
+    placed = _increments_in_their_places(tests)
+    cells = [(blows, penetrations) for blows, penetrations, _exchanged in placed]
+    # What the increments of each test say, with what its file states of it,
+    # read once for every rule below.
+    drives = [
+        _drive_of_the_test(test, blows, penetrations, exchanged)
+        for test, (blows, penetrations, exchanged) in zip(tests, placed, strict=True)
+    ]
+    as_the_file_writes_them = _as_the_file_writes_them(tests, cells, drives)
+    of_the_borehole = _rule_of_the_borehole(tests, cells, drives)
+    rows = []
+    for at, (test, (blows, penetrations)) in enumerate(zip(tests, cells, strict=True)):
+        main_in_file = _row_value_or_none(test, "ISPT_MAIN")
+        nval_in_file = _row_value_or_none(test, "ISPT_NVAL")
+        reason = _why_read_from_the_increments(
+            test, main_in_file, nval_in_file, blows, drives[at], of_the_borehole
+        )
+        if reason is None:
+            continue
+        drive = drives[at]
+        if drive is None and reason == increments.NO_TOTALS:
+            continue
+        if drive is None:
+            drive = increments.Drive(None, None, None, increments.NO_INCREMENTS)
+        _write_the_totals(ispt_df, at, reason, drive, nval_in_file)
+        depth = pd.to_numeric(test.get("ISPT_TOP"), errors="coerce")
+        rows.append(
+            {
+                "depth_m": None if pd.isna(depth) else float(depth),
+                "reason": reason,
+                "ISPT_MAIN_in_file": main_in_file,
+                "ISPT_NVAL_in_file": nval_in_file,
+                "increment_blows": _as_written(blows),
+                "increment_penetrations_mm": _as_written(penetrations),
+                "main_drive_blows": drive.main_blows,
+                "main_drive_penetration_mm": drive.main_penetration_mm,
+                "n_value": drive.n_value,
+                "outcome": drive.outcome,
+            }
+        )
+    for name, values in as_the_file_writes_them.items():
+        ispt_df[name] = pd.Series(values, index=ispt_df.index, dtype=object)
+    return ispt_df, rows
+
+
+def _increments_in_their_places(
+    tests: Sequence[pd.Series],
+) -> list[tuple[Sequence[object], Sequence[object], bool]]:
+    """Put the blows and the penetrations of each SPT of a borehole in their places.
+
+    Parameters
+    ----------
+    tests : Sequence[pd.Series]
+        The SPT rows of one borehole, with the columns of the file.
+
+    Returns
+    -------
+    list[tuple[Sequence[object], Sequence[object], bool]]
+        For each test, in order: the cells of its blows and of its
+        penetrations by increment, each in its place, and whether the file
+        writes them in each other's columns (see
+        :func:`geotech_extract.borehole.increments.in_their_places`). A test
+        that its increments do not tell is told by its totals where most of
+        the borehole's other tests are written so (see
+        :func:`geotech_extract.borehole.increments.exchanged_by_the_totals`).
+    """
     # A file that gives its blows in the columns of the penetrations, and
     # the penetrations in those of the blows, is read with each in its place
     # (see :func:`geotech_extract.borehole.increments.in_their_places`).
@@ -2229,14 +2298,36 @@ def _with_counts_from_increments(
             )
         ):
             placed[at] = (penetrations, blows, True)
-    cells = [(blows, penetrations) for blows, penetrations, _exchanged in placed]
-    # What the increments of each test say, with what its file states of it,
-    # read once for every rule below.
-    drives = [
-        _drive_of_the_test(test, blows, penetrations, exchanged)
-        for test, (blows, penetrations, exchanged) in zip(tests, placed, strict=True)
-    ]
-    as_the_file_writes_them = _as_the_file_writes_them(tests, cells, drives)
+    return placed
+
+
+def _rule_of_the_borehole(
+    tests: Sequence[pd.Series],
+    cells: Sequence[tuple[Sequence[object], Sequence[object]]],
+    drives: Sequence[increments.Drive | None],
+) -> str | None:
+    """Say whether the totals of a borehole's SPTs are not the blows of their main drives.
+
+    Parameters
+    ----------
+    tests : Sequence[pd.Series]
+        The SPT rows of one borehole, with the columns of the file.
+    cells : Sequence[tuple[Sequence[object], Sequence[object]]]
+        The blows and the penetrations by increment of each test, each in
+        its place.
+    drives : Sequence[increments.Drive | None]
+        What the increments of each test say (see :func:`_drive_of_the_test`).
+
+    Returns
+    -------
+    str or None
+        :data:`geotech_extract.borehole.increments.MAIN_COUNTS_INCREMENTS`
+        where the borehole's totals count increments (see
+        :func:`geotech_extract.borehole.increments.counts_increments`);
+        else :data:`geotech_extract.borehole.increments.MAIN_IS_A_LENGTH`
+        where its seating cells are lengths (see
+        :func:`geotech_extract.borehole.increments.are_lengths`); else None.
+    """
     of_the_borehole = None
     if increments.counts_increments(
         [
@@ -2249,69 +2340,107 @@ def _with_counts_from_increments(
         of_the_borehole = increments.MAIN_COUNTS_INCREMENTS
     elif increments.are_lengths([test.get("ISPT_SEAT", "") for test in tests]):
         of_the_borehole = increments.MAIN_IS_A_LENGTH
-    rows = []
-    for at, (test, (blows, penetrations)) in enumerate(zip(tests, cells, strict=True)):
-        main_in_file = _row_value_or_none(test, "ISPT_MAIN")
-        nval_in_file = _row_value_or_none(test, "ISPT_NVAL")
-        if main_in_file is not None and of_the_borehole is not None:
-            reason = of_the_borehole
-        elif increments.is_half_of_the_main_drive(main_in_file, blows):
-            reason = increments.MAIN_IS_HALF
-        elif increments.is_zero_for_a_refusal(
-            main_in_file, nval_in_file, test.get("ISPT_REP", ""), blows, drives[at]
-        ):
-            reason = increments.MAIN_IS_ZERO_FOR_A_REFUSAL
-        elif main_in_file is None and nval_in_file is None:
-            reason = increments.NO_TOTALS
-        else:
+    return of_the_borehole
+
+
+def _why_read_from_the_increments(
+    test: pd.Series,
+    main_in_file: Any,
+    nval_in_file: Any,
+    blows: Sequence[object],
+    drive: increments.Drive | None,
+    of_the_borehole: str | None,
+) -> str | None:
+    """Say why an SPT's totals are read from its increments, if they are.
+
+    Parameters
+    ----------
+    test : pd.Series
+        The SPT row, with the columns of the file.
+    main_in_file, nval_in_file : Any
+        Its ``ISPT_MAIN`` and ``ISPT_NVAL``; None where the file leaves them
+        empty (see :func:`_row_value_or_none`).
+    blows : Sequence[object]
+        The cells of its blows by increment, in their places.
+    drive : increments.Drive or None
+        What its increments say (see :func:`_drive_of_the_test`).
+    of_the_borehole : str or None
+        What the totals of the borehole are, if they are not the blows of
+        the main drives (see :func:`_rule_of_the_borehole`).
+
+    Returns
+    -------
+    str or None
+        The reason, the first of these that holds: the rule of the borehole,
+        for a test that gives ``ISPT_MAIN``;
+        :data:`geotech_extract.borehole.increments.MAIN_IS_HALF`;
+        :data:`geotech_extract.borehole.increments.MAIN_IS_ZERO_FOR_A_REFUSAL`;
+        :data:`geotech_extract.borehole.increments.NO_TOTALS` for a test that
+        gives neither total. None where none holds: the test keeps its
+        totals.
+    """
+    if main_in_file is not None and of_the_borehole is not None:
+        reason = of_the_borehole
+    elif increments.is_half_of_the_main_drive(main_in_file, blows):
+        reason = increments.MAIN_IS_HALF
+    elif increments.is_zero_for_a_refusal(
+        main_in_file, nval_in_file, test.get("ISPT_REP", ""), blows, drive
+    ):
+        reason = increments.MAIN_IS_ZERO_FOR_A_REFUSAL
+    elif main_in_file is None and nval_in_file is None:
+        reason = increments.NO_TOTALS
+    else:
+        return None
+    return reason
+
+
+def _write_the_totals(
+    ispt_df: pd.DataFrame,
+    at: int,
+    reason: str,
+    drive: increments.Drive,
+    nval_in_file: Any,
+) -> None:
+    """Write in a row of the SPTs the totals that its increments give.
+
+    Parameters
+    ----------
+    ispt_df : pd.DataFrame
+        The SPT rows of one borehole, changed in place.
+    at : int
+        The place of the row among them.
+    reason : str
+        Why the totals of the test are read from its increments (see
+        :func:`_why_read_from_the_increments`).
+    drive : increments.Drive
+        What its increments say.
+    nval_in_file : Any
+        Its ``ISPT_NVAL``; None where the file leaves it empty.
+    """
+    # A total that is not the blows of the main drive is not stored,
+    # whether or not the increments give them. A total the file has no
+    # column for gets one only when a test is given it, empty for the
+    # others as a column the file lacks is: a table that this function
+    # gives nothing is left as it was.
+    totals = {
+        "ISPT_MAIN": drive.main_blows,
+        "ISPT_NVAL": drive.n_value if nval_in_file is None else None,
+    }
+    if reason != increments.NO_TOTALS and drive.main_blows is None:
+        ispt_df.iloc[at, ispt_df.columns.get_loc("ISPT_MAIN")] = ""
+    if reason == increments.MAIN_IS_ZERO_FOR_A_REFUSAL:
+        # The 0 tells that the test was refused: the count is made with
+        # that knowledge (see :func:`geotech_extract.borehole.counts.reconcile`).
+        # What the file reports stays in ``reported_as_written``.
+        if "ISPT_REP" not in ispt_df.columns:
+            ispt_df["ISPT_REP"] = pd.NA
+        ispt_df.iloc[at, ispt_df.columns.get_loc("ISPT_REP")] = REFUSED
+    for total, value in totals.items():
+        if value is None:
             continue
-        drive = drives[at]
-        if drive is None and reason == increments.NO_TOTALS:
-            continue
-        if drive is None:
-            drive = increments.Drive(None, None, None, increments.NO_INCREMENTS)
-        # A total that is not the blows of the main drive is not stored,
-        # whether or not the increments give them. A total the file has no
-        # column for gets one only when a test is given it, empty for the
-        # others as a column the file lacks is: a table that this function
-        # gives nothing is left as it was.
-        totals = {
-            "ISPT_MAIN": drive.main_blows,
-            "ISPT_NVAL": drive.n_value if nval_in_file is None else None,
-        }
-        if reason != increments.NO_TOTALS and drive.main_blows is None:
-            ispt_df.iloc[at, ispt_df.columns.get_loc("ISPT_MAIN")] = ""
-        if reason == increments.MAIN_IS_ZERO_FOR_A_REFUSAL:
-            # The 0 tells that the test was refused: the count is made with
-            # that knowledge (see :func:`geotech_extract.borehole.counts.reconcile`).
-            # What the file reports stays in ``reported_as_written``.
-            if "ISPT_REP" not in ispt_df.columns:
-                ispt_df["ISPT_REP"] = pd.NA
-            ispt_df.iloc[at, ispt_df.columns.get_loc("ISPT_REP")] = REFUSED
-        for total, value in totals.items():
-            if value is None:
-                continue
-            if total not in ispt_df.columns:
-                ispt_df[total] = pd.NA
-            ispt_df.iloc[at, ispt_df.columns.get_loc(total)] = str(value)
-        depth = pd.to_numeric(test.get("ISPT_TOP"), errors="coerce")
-        rows.append(
-            {
-                "depth_m": None if pd.isna(depth) else float(depth),
-                "reason": reason,
-                "ISPT_MAIN_in_file": main_in_file,
-                "ISPT_NVAL_in_file": nval_in_file,
-                "increment_blows": _as_written(blows),
-                "increment_penetrations_mm": _as_written(penetrations),
-                "main_drive_blows": drive.main_blows,
-                "main_drive_penetration_mm": drive.main_penetration_mm,
-                "n_value": drive.n_value,
-                "outcome": drive.outcome,
-            }
-        )
-    for name, values in as_the_file_writes_them.items():
-        ispt_df[name] = pd.Series(values, index=ispt_df.index, dtype=object)
-    return ispt_df, rows
+        if total not in ispt_df.columns:
+            ispt_df[total] = pd.NA
+        ispt_df.iloc[at, ispt_df.columns.get_loc(total)] = str(value)
 
 
 # A percentage in the text of an AGS file, for the hammer efficiency: a
