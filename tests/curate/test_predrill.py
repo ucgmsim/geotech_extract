@@ -6,7 +6,7 @@ import pytest
 from geotech_extract.cpt import supplemental
 from geotech_extract.curate import predrill, soundings, values
 from geotech_extract.curate.state import State
-from tests.curate.making import Traces, a_picture, a_record, a_sheet
+from tests.curate.making import Traces, a_picture, a_record, a_sheet, rows_as_decided
 
 NAN = float("nan")
 
@@ -121,7 +121,7 @@ def test_a_0_is_kept_before_a_depth_above_which_the_trace_reads_firm_ground() ->
     )
 
     assert _predrill(state) == 0.0
-    [row] = state.conflicts
+    [row] = rows_as_decided(state)
     assert (row["values"], row["kept"]) == ("0.0; 1.5", 0.0)
     assert row["why"] == (
         "a 0, or a predrill depth that the trace does not contradict, before a depth"
@@ -144,7 +144,7 @@ def test_a_0_is_kept_before_a_depth_the_trace_ends_above() -> None:
     state = _chosen({"CPT_1_AGS01.xls": 5.0, "CPT_1_RAW01.txt": 0.0}, _readings())
 
     assert _predrill(state) == 0.0
-    assert [row["why"] for row in state.conflicts] == [
+    assert [row["why"] for row in rows_as_decided(state)] == [
         (
             "a 0, or a predrill depth that the trace does not contradict, before a"
             " depth that it contradicts: the trace ends above this depth"
@@ -205,7 +205,9 @@ def test_a_sheet_of_values_is_judged_by_the_only_sounding_of_its_record() -> Non
     state, kept = _header_judged(1)
 
     assert kept == 0.0
-    assert [(row["cpt_id"], row["kept"]) for row in state.conflicts] == [(None, 0.0)]
+    assert [(row["cpt_id"], row["kept"]) for row in rows_as_decided(state)] == [
+        (None, 0.0)
+    ]
 
 
 def test_a_tied_sheet_of_values_is_judged_by_the_trace_of_the_sounding_it_ties_to() -> (
@@ -225,9 +227,9 @@ def test_a_tied_sheet_of_values_is_judged_by_the_trace_of_the_sounding_it_ties_t
     )
 
     assert state.values_of(header)["predrill_depth_m"] == 0.0
-    assert [(row["cpt_id"], row["kept"], row["why"]) for row in state.conflicts] == [
-        (None, 0.0, values.by_the_trace([0.0, 1.5], FIRM))
-    ]
+    assert [
+        (row["cpt_id"], row["kept"], row["why"]) for row in rows_as_decided(state)
+    ] == [(None, 0.0, values.by_the_trace([0.0, 1.5], FIRM))]
 
 
 def test_a_sheet_of_values_tied_to_none_is_judged_by_the_first_sounding_of_its_file() -> (
@@ -246,6 +248,6 @@ def test_a_sheet_of_values_tied_to_none_is_judged_by_the_first_sounding_of_its_f
     )
 
     assert state.values_of(header)["predrill_depth_m"] == 0.0
-    assert [(row["cpt_id"], row["kept"], row["why"]) for row in state.conflicts] == [
-        (None, 0.0, values.by_the_trace([0.0, 1.5], FIRM))
-    ]
+    assert [
+        (row["cpt_id"], row["kept"], row["why"]) for row in rows_as_decided(state)
+    ] == [(None, 0.0, values.by_the_trace([0.0, 1.5], FIRM))]

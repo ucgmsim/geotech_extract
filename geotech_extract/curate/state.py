@@ -107,6 +107,46 @@ class Merged:
     evidence: Mapping[str, object]
 
 
+@dataclass(frozen=True)
+class Conflict:
+    """A value that sheets state differently, and the one kept: as it was decided.
+
+    Its row of ``value_conflicts.csv`` is made once every pass has ended
+    (:func:`geotech_extract.curate.values.standing_rows`), for the sounding
+    that stands for its own by then.
+
+    Attributes
+    ----------
+    record_id : int
+        The record that holds the sounding, or the sheets.
+    cpt_id : int or None
+        The sounding whose sheets state the values; None for the sheets of
+        a record, and for a sheet of values.
+    column : str
+        The column of ``cpt`` the values are of.
+    stated : tuple[tuple[object, SheetKey], ...]
+        Each value with the sheet that states it (the sheet's own key, or
+        that of the sheet it was given the value by), in the order of the
+        sheets.
+    kept : object
+        The value kept; None where none is given.
+    why : str
+        Why that value is kept, or none given.
+    of_sheet : SheetKey or None
+        The sheet of values whose own values were chosen among again by
+        curation: its row then names the sounding the sheet gives the value
+        to. None for every other decision.
+    """
+
+    record_id: int
+    cpt_id: int | None
+    column: str
+    stated: tuple[tuple[object, SheetKey], ...]
+    kept: object
+    why: str
+    of_sheet: SheetKey | None = None
+
+
 class State:
     """What stands and what was decided.
 
@@ -137,11 +177,11 @@ class State:
     parts : dict[int, Any]
         For each borehole that stands: where each of its parts is taken
         from (:class:`geotech_extract.curate.boreholes.Parts`).
-    conflicts : list[dict]
-        For each value that copies of a sounding, or the sheets of a
-        record, state differently, with the one kept or none: a row of
-        ``value_conflicts.csv`` (:func:`geotech_extract.curate.values.conflict`),
-        in the order the passes made them.
+    conflicts : list[Conflict]
+        Each value that copies of a sounding, or the sheets of a record,
+        state differently, with the one kept or none
+        (:func:`geotech_extract.curate.values.conflict`), in the order the
+        passes decided them.
     """
 
     def __init__(self, picture: Picture) -> None:
@@ -160,7 +200,7 @@ class State:
         self.rejected_records: dict[int, int] = {}
         self.given: dict[SheetKey, dict[str, tuple[object, SheetKey]]] = {}
         self.parts: dict[int, Any] = {}
-        self.conflicts: list[dict] = []
+        self.conflicts: list[Conflict] = []
         self._sheets: dict[int, list[Sheet]] = {}
         # The kinds of which each test is one object with an id of its own:
         # for each, the tests each record holds.

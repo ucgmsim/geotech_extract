@@ -16,6 +16,8 @@ from geotech_extract.curate.picture import (
     Sheet,
     read,
 )
+from geotech_extract.curate.state import State
+from geotech_extract.curate.values import _row
 from geotech_extract.db import schema, shape
 
 BUILD = schema.BuildInfo(
@@ -417,3 +419,9 @@ class Traces(Readings):
             ((*test, None)[:5] for test in self._hand_tests[borehole_id]),
             key=lambda test: test[0],
         )
+
+
+def rows_as_decided(state: State) -> list[dict]:
+    """The row of the report of each value that sheets state differently, as it
+    was decided (before ``values.standing_rows`` names what stands at the end)."""
+    return [_row(state, decided) for decided in state.conflicts]

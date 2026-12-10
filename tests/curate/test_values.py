@@ -6,7 +6,7 @@ from dataclasses import replace
 from geotech_extract.curate import values
 from geotech_extract.curate.picture import Sheet
 from geotech_extract.curate.state import State
-from tests.curate.making import a_picture, a_record, a_sheet
+from tests.curate.making import a_picture, a_record, a_sheet, rows_as_decided
 
 A, B = 10_000_001, 10_000_002
 
@@ -149,7 +149,7 @@ def test_a_predrill_of_0_yields_to_a_copys_depth_and_the_choice_is_listed() -> N
 
     assert state.values_of(stands)["predrill_depth_m"] == 0.35
     assert state.given[stands.key] == {"predrill_depth_m": (0.35, copy.key)}
-    assert state.conflicts == [
+    assert rows_as_decided(state) == [
         {
             "record_id": A,
             "source_record_id": "1",
@@ -198,7 +198,7 @@ def test_each_value_the_copies_state_differently_is_listed_with_why_it_was_kept(
 
     assert [
         (row["column"], row["values"], row["kept"], row["why"])
-        for row in state.conflicts
+        for row in rows_as_decided(state)
     ] == [
         ("measured_gwl_m", "1.7; 2.0", 1.7,
          "a measured level before a derived one, and either before a stated one"),
@@ -206,7 +206,7 @@ def test_each_value_the_copies_state_differently_is_listed_with_why_it_was_kept(
         ("collapse_depth_m", "3.0; 3.5", 3.5, "the sheet of the trace"),
         ("cone_area_ratio", "0.75; 0.8", 0.8, "the sheet of the trace"),
     ]  # fmt: skip
-    assert state.conflicts[0]["sheets"] == (
+    assert rows_as_decided(state)[0]["sheets"] == (
         "2.0 in a.xls / Data; 1.7 in a.xls / Header"
     )
 
@@ -222,7 +222,7 @@ def test_of_sheets_that_rank_alike_the_value_most_state_is_kept_and_said_so() ->
 
     values.of_the_cluster(state, stands, [stands, *sheets])
 
-    assert [(row["kept"], row["why"]) for row in state.conflicts] == [
+    assert [(row["kept"], row["why"]) for row in rows_as_decided(state)] == [
         (0.75, "the value most sheets state")
     ]
 
@@ -245,7 +245,7 @@ def test_a_reason_under_a_label_of_its_own_is_taken_before_one_in_a_remark() -> 
     values.of_the_cluster(state, stands, [stands, remark, labelled])
 
     assert state.values_of(stands)["termination_class"] == "target depth"
-    assert [row["why"] for row in state.conflicts] == [
+    assert [row["why"] for row in rows_as_decided(state)] == [
         (
             "a reason under a label of its own before one in a remark, and either"
             " before a target depth that was not reached"
@@ -317,7 +317,7 @@ def test_where_the_sheets_differ_nothing_is_filled_and_they_are_listed() -> None
     values.record_wide(state, _copies)
 
     assert state.given == {}
-    assert state.conflicts == [
+    assert rows_as_decided(state) == [
         {
             "record_id": A,
             "source_record_id": "1",

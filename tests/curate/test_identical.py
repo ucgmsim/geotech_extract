@@ -16,6 +16,7 @@ from tests.curate.making import (
     a_profile,
     a_record,
     a_sheet,
+    rows_as_decided,
     trace,
 )
 
@@ -421,7 +422,7 @@ def test_the_values_a_copy_of_a_merged_record_states_differently_are_listed() ->
         "a sounding keeps what it states; a copy of another record gives it only"
         " what it states none of"
     )
-    assert state.conflicts == [
+    assert rows_as_decided(state) == [
         {
             "record_id": A,
             "source_record_id": "1",
