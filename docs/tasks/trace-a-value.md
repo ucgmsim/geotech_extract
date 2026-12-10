@@ -698,10 +698,11 @@ For the practice workspace, the first line is:
 sheets that curation weighs together state a value differently (the
 copies of a sounding, the sheets of a record, as below), and where the
 trace changed the predrill depth of one sheet that states more than one
-(see **A predrill depth judged by the trace**, below). A row gives the record, the `column`, the `values`, the
-sounding (`cpt_id`), the `sheets` that state them, the value `kept`
-(empty where none was given), and `why`. Three functions choose, in this
-order:
+(see **A predrill depth judged by the trace**, below). A row gives the
+record, the `column`, the `values`, the sounding (`cpt_id`; empty in a
+row of `record_wide`, below), the `sheets` that state them, the value
+`kept` (empty where none was given), and `why`. Three functions choose,
+in this order:
 
 - `geotech_extract/curate/values.py::of_the_cluster` chooses among the
   sheets of one sounding in one record: the sheet of its trace, the
@@ -719,14 +720,14 @@ order:
   gave it, and takes one from the copy only where it holds none.
 - `geotech_extract/curate/values.py::record_wide`, last, gives a sounding
   a value that it still lacks, and only where the sheets it weighs agree.
-  In a record of one sounding, it weighs all the sheets of the record,
-  also those of the records merged into it. In a record of several
-  soundings, it weighs only the copies of a sounding that stand beside
-  it, never a sheet of values: there, a sheet of values that is weighed
-  with no sounding gives no row.
+  In a record that holds one sounding after the folds, it weighs all the
+  sheets of the record, also those of the records merged into it. In a
+  record of several soundings, it weighs only the copies of a sounding
+  that stand beside it, never a sheet of values: there, a sheet of values
+  that is weighed with no sounding gives no row.
   Where the sheets disagree, it gives no value, and its row has an empty
-  `kept`: the sounding keeps what it held, its own value or one that an
-  earlier step gave it.
+  `cpt_id` and an empty `kept`: the sounding keeps what it held, its own
+  value or one that an earlier step gave it.
 
 The practice workspace has no such row.
 
@@ -875,11 +876,12 @@ record's own sheets:
   `same sounding in one record`). A folded copy has no row in `cpt`, so
   its sheet comes in as a sheet with no trace.
 
-The summary does not weigh the sheets of values of a record merged into
-this one, nor the sheet of a copy that a merge folded, though
-`read.findings` lists them, under that record's `record_id`. The value of
-such a copy can still reach the summary, through a sounding's value in
-`cpt`. The summary uses `geotech_extract/curate/values.py::among`, with
+The summary weighs no sheet of a record merged into this one: not its
+sheets of values, nor the sheet of any of its soundings or copies,
+whatever their rule in `merged_test`, though `read.findings` lists them,
+under that record's `record_id`. The value of a copy that a merge folded
+can still reach the summary, through a sounding's value in `cpt`. The
+summary uses `geotech_extract/curate/values.py::among`, with
 the order of section 9: the rank, then the sheet of the trace, then the
 value most sheets state, then the first sheet. Two things differ. It
 gives `among` no labels, so a value ranks by its kind alone (a measured

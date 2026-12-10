@@ -13,13 +13,14 @@ data of has a row that says so.
 groundwater level, the predrill depth, ...) again, once for each record,
 among the record's own sheets (:func:`_chosen`, with
 :func:`geotech_extract.curate.values.among`): its soundings, with their
-values in ``cpt`` as curation left them, its sheets of values, and the
-sheets of the copies folded within the record. It does not weigh the sheets
-of values of a record merged into it, nor the sheet of a copy that a merge
-folded; the value of such a copy can still come in through a sounding's
-value in ``cpt``. So a value of the summary can differ from the value in the
-table ``cpt``, also in a record of one sounding: the summary and curation
-follow two rules (``docs/tasks/trace-a-value.md``, sections 9 and 11).
+values in ``cpt`` as curation left them; its sheets of values; and the
+sheets of the copies folded within the record. It weighs no sheet of a
+record merged into it: not its sheets of values, nor the sheet of any of its
+soundings or copies. The value of a copy that a merge folded can still come
+in through a sounding's value in ``cpt``. So a value of the summary can
+differ from the value in the table ``cpt``, also in a record of one
+sounding: the summary and curation follow two rules
+(``docs/tasks/trace-a-value.md``, sections 9 and 11).
 
 Be careful: the summary is handed to researchers. Its columns (``COLUMNS``),
 their order and the words of ``availability`` are public: do not rename or
@@ -546,14 +547,14 @@ def write_summary(curated: Path, site_context: Path, index: Path, summary: Path)
         those of its soundings.
 
         The values beside a sounding are chosen among the record's own
-        sheets (its soundings, with their values in ``cpt``, its sheets of
-        values, and the sheets of the copies folded within the record,
+        sheets (its soundings, with their values in ``cpt``; its sheets of
+        values; and the sheets of the copies folded within the record,
         which come in as sheets with no trace), as the extraction chooses
         among the files of a record. The values of a sounding that
-        curation left out are not among them, nor the sheets of values of
-        a record merged into this one, nor the sheet of a copy that a merge
-        folded: the value of such a copy comes in only through a
-        sounding's value in ``cpt``.
+        curation left out are not among them, nor any sheet of a record
+        merged into this one (its sheets of values, the sheets of its
+        soundings and copies): the value of a copy that a merge folded
+        comes in only through a sounding's value in ``cpt``.
 
         The files are those of the record's tests (for a borehole, also the
         files its tests and its layers were taken from) and those of its
