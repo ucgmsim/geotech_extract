@@ -1432,6 +1432,40 @@ def depths_of_tests(tests: Sequence[SptReading]) -> tuple[list[float], str]:
     )
 
 
+class _Fit(NamedTuple):
+    """How well one place of the text of a log's tests moves them onto half metres.
+
+    Two fits compare as their fields in this order: the better fit puts
+    more tests on half metres, then gives more different depths, then has
+    an offset nearer the usual one.
+    """
+
+    on: int
+    """How many tests then stand on a whole half metre."""
+
+    different: int
+    """How many different depths the tests then have."""
+
+    closeness: float
+    """The distance of the offset from the usual offset of the place, made negative."""
+
+
+class _Settling(NamedTuple):
+    """The best way found so far to move the tests of a log onto half metres."""
+
+    fit: _Fit
+    """How well it fits."""
+
+    place: _Place
+    """The place of the text of a test that is moved."""
+
+    offset: float
+    """The distance, in metres, taken off where each test stands."""
+
+    depths: list[float]
+    """The depth of each test, so moved."""
+
+
 def _settled_by_their_places(tests: Sequence[SptReading]) -> tuple[list[float], str]:
     """Settle the depths of the tests of a log from where their text stands.
 
@@ -1447,7 +1481,7 @@ def _settled_by_their_places(tests: Sequence[SptReading]) -> tuple[list[float], 
         moved as one onto whole half metres, or as read off the page (see
         :func:`depths_of_tests`).
     """
-    best: tuple[tuple[int, int, float], _Place, float, list[float]] | None = None
+    best: _Settling | None = None
     for place in _PLACES:
         places = [getattr(test, place.attribute) for test in tests]
         if len(set(places)) < len(places):
@@ -1455,19 +1489,18 @@ def _settled_by_their_places(tests: Sequence[SptReading]) -> tuple[list[float], 
             continue
         on, offset = _offset_onto_regular_depths(places, place.offsets)
         depths = [_on_a_regular_depth(stands_at - offset) for stands_at in places]
-        quality = (on, len(set(depths)), -abs(offset - place.usual_offset))
-        if best is None or quality > best[0]:
-            best = (quality, place, offset, depths)
+        fit = _Fit(on, len(set(depths)), -abs(offset - place.usual_offset))
+        if best is None or fit > best.fit:
+            best = _Settling(fit, place, offset, depths)
     if best is not None:
-        (on, _different, _closeness), place, offset, depths = best
-        if on >= max(
+        if best.fit.on >= max(
             _FEWEST_TESTS_ON_REGULAR_DEPTHS, _SHARE_ON_REGULAR_DEPTHS * len(tests)
         ):
             how = (
-                f"where each test stands by {place.name}, less {offset:.2f} m, "
-                f"which puts {on} of {len(tests)} tests on whole half metres"
+                f"where each test stands by {best.place.name}, less {best.offset:.2f} m, "
+                f"which puts {best.fit.on} of {len(tests)} tests on whole half metres"
             )
-            return depths, how
+            return best.depths, how
     why = (
         "too few tests to move as one"
         if len(tests) < _FEWEST_TESTS_ON_REGULAR_DEPTHS
