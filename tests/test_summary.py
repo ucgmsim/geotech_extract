@@ -686,8 +686,9 @@ def test_the_summary_and_curation_differ_also_where_records_were_merged(
 
     connection = sqlite3.connect(made.folder / "curated.db")
     try:
-        # Q stays empty: in a record of several soundings, no sheet of
-        # values gives a value. Each sounding that stands keeps its own.
+        # Q stays empty: the sheet of values of the third file is weighed
+        # with no sounding, and in a record of several soundings record_wide
+        # weighs no sheet of values. Each sounding that stands keeps its own.
         assert connection.execute(
             "select cpt_id, record_id, measured_gwl_m, measured_gwl_kind"
             " from cpt order by cpt_id"
@@ -750,7 +751,8 @@ def test_the_summary_and_curation_differ_also_where_records_were_merged(
         ),
     }
     # The summary takes the 3.0 of record 2's sheet of values, and weighs
-    # neither the sheet of values of record 4 nor the copy of record 6.
+    # neither the sheet of values of record 4 nor the sheet of the copy of
+    # record 6.
     assert table.loc[[2, 3, 5], "measured_gwl_m"].tolist() == [3.0, 2.5, 2.5]
     assert table.loc[[2, 3, 5], "measured_gwl_kind"].tolist() == [
         "measured",
@@ -769,6 +771,137 @@ def test_the_summary_and_curation_differ_also_where_records_were_merged(
             ]
     finally:
         con.close()
+
+
+def test_a_sounding_keeps_a_value_that_an_earlier_step_of_curation_gave_it(
+    made: Made,
+) -> None:
+    """Four cases in which a step of curation gives a sounding its value.
+
+    The test holds, for each case, the value in ``cpt``, the rows of
+    ``value_conflicts.csv`` and the summary's value, as the code behaves
+    today. Sections 9 and 11 of ``docs/tasks/trace-a-value.md`` say what
+    happens in these cases: if this test fails, read them again. If the
+    owner changes a rule, change this test with it: a failure here is no
+    reason to keep the rule.
+
+    Record 1 holds one sounding three times: A, which stands, states no
+    level; B states 3.0 (measured); C states 2.0 (stated). Record 3 holds
+    the sounding P of record 2 again, and is merged into it: P states no
+    level, its copy states 4.0 (measured), and a sheet of values of record 3
+    states 5.0 (stated). Record 4 has one sounding D, whose own sheet states
+    2.0 (stated); a sheet of its file states 3.0 (measured), and a sheet of
+    another file 4.0 (stated). Record 5 holds one sounding twice: G, which
+    stands, states no level, and its copy 3.0 (measured); record 6 holds it
+    again, states 4.0 (measured), and is merged into record 5.
+    """
+    level = "groundwater level"
+
+    def sounding(
+        record: int,
+        file: str,
+        factor: float,
+        value: float | None = None,
+        kind: str = "",
+    ) -> int:
+        """Add a sounding, and the finding of its level if it states one."""
+        if value is None:
+            return made.extracted.sounding(record, file, None, trace(DEPTHS, factor))
+        added = made.extracted.sounding(
+            record,
+            file,
+            None,
+            trace(DEPTHS, factor),
+            measured_gwl_m=value,
+            measured_gwl_kind=kind,
+        )
+        made.extracted.link(
+            "cpt", added, made.extracted.finding(record, file, None, level, value, kind)
+        )
+        return added
+
+    one = made.record(1)
+    a = sounding(one, "A.csv", 1.0)
+    sounding(one, "B.csv", 1.0, 3.0, "measured")
+    sounding(one, "C.csv", 1.0, 2.0, "stated")
+    two = made.record(2, latitude=-43.0)
+    p = sounding(two, "P.csv", 3.0)
+    three = made.record(3, latitude=-43.0)
+    sounding(three, "Q.csv", 3.0, 4.0, "measured")
+    made.extracted.finding(three, "N3.xlsx", "Notes", level, 5.0, "stated")
+    four = made.record(4, latitude=-41.0)
+    d = made.extracted.sounding(
+        four,
+        "D.xlsx",
+        "Data",
+        trace(DEPTHS, 2.0),
+        measured_gwl_m=2.0,
+        measured_gwl_kind="stated",
+    )
+    made.extracted.link(
+        "cpt", d, made.extracted.finding(four, "D.xlsx", "Data", level, 2.0, "stated")
+    )
+    made.extracted.finding(four, "D.xlsx", "Header", level, 3.0, "measured")
+    made.extracted.finding(four, "N4.xlsx", "Notes", level, 4.0, "stated")
+    five = made.record(5, latitude=-37.0)
+    g = sounding(five, "G1.csv", 4.0)
+    sounding(five, "G2.csv", 4.0, 3.0, "measured")
+    six = made.record(6, latitude=-37.0)
+    sounding(six, "G3.csv", 4.0, 4.0, "measured")
+
+    table = made.summary()
+
+    connection = sqlite3.connect(made.folder / "curated.db")
+    try:
+        # A takes the cluster's 3.0; P the 4.0 of its copy in record 3; D
+        # the cluster's 3.0 in place of its own 2.0; G the cluster's 3.0,
+        # which it keeps over the 4.0 of its copy in record 6.
+        assert connection.execute(
+            "select cpt_id, measured_gwl_m, measured_gwl_kind from cpt order by cpt_id"
+        ).fetchall() == [
+            (a, 3.0, "measured"),
+            (p, 4.0, "measured"),
+            (d, 3.0, "measured"),
+            (g, 3.0, "measured"),
+        ]
+    finally:
+        connection.close()
+    by_rank = "a measured level before a derived one, and either before a stated one"
+    not_given = "the sheets of the sounding differ: none of them is given the value"
+    with (made.folder / "reports" / "value_conflicts.csv").open() as file:
+        conflicts = sorted(
+            (
+                row["source_record_id"],
+                row["values"],
+                row["cpt_id"],
+                row["kept"],
+                row["why"],
+            )
+            for row in csv.DictReader(file)
+        )
+    assert conflicts == [
+        ("1", "2.0; 3.0", str(a), "3.0", by_rank),
+        # record_wide gives P nothing more: P keeps the 4.0 of the merge.
+        ("2", "4.0; 5.0", "", "", not_given),
+        ("4", "2.0; 3.0", str(d), "3.0", by_rank),
+        # record_wide gives D nothing more: D keeps the cluster's 3.0.
+        ("4", "3.0; 4.0", "", "", not_given),
+        (
+            "5",
+            "3.0; 4.0",
+            str(g),
+            "3.0",
+            (
+                "a sounding keeps what it states; a copy of another record gives it"
+                " only what it states none of"
+            ),
+        ),
+    ]
+    assert table.loc[[1, 2, 4, 5], "measured_gwl_m"].tolist() == [3.0, 4.0, 3.0, 3.0]
+    assert set(table.loc[[1, 2, 4, 5], "measured_gwl_kind"]) == {"measured"}
+    # The copy's 4.0 is in the summary of record 2 through P's value in cpt;
+    # the summary names only P's file.
+    assert table.loc[2, "source_files"] == "P.csv"
 
 
 def test_the_files_of_the_tests_come_before_those_of_the_sheets(made: Made) -> None:
@@ -840,13 +973,10 @@ def test_a_value_of_a_sounding_that_was_left_out_is_not_the_records(made: Made) 
 def test_the_summary_and_curation_choose_by_two_rules(made: Made) -> None:
     """Two cases in which the summary gives another value than curation keeps.
 
-    The summary and curation follow two rules. Curation chooses a value
-    among the sheets of one sounding (a sheet of values counts there only
-    if it is weighed with the sounding), judges a predrill depth by the
-    trace, and fills an empty value only where the sheets agree. The
-    summary chooses again among the record's own sheets, also those of a
-    copy folded within the record, with no trace. Section 11 of
-    ``docs/tasks/trace-a-value.md`` describes it.
+    The summary and curation follow two rules. Section 9 of
+    ``docs/tasks/trace-a-value.md`` gives curation's. The summary chooses
+    again among the record's own sheets, also those of a copy folded within
+    the record, with no trace: section 11 describes it.
 
     This test holds the behaviour as it is today. Whether the summary
     should take curation's value is for the person who owns the data to
