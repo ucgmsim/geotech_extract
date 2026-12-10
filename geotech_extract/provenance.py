@@ -5,14 +5,18 @@ commit made by ``git archive``. The copy has no history to ask, so the
 repository has a file, ``.git_archival.txt``, into which ``git archive``
 writes the commit it copies.
 
-Who calls it: :mod:`geotech_extract.pipeline` (``gex build-db``,
+Where it sits in a run: :mod:`geotech_extract.pipeline` (``gex build-db``,
 ``gex curate``, ``gex vs30``), :mod:`geotech_extract.statements` (the
 statement of each step of ``gex index`` and ``gex extract``), and
-:mod:`geotech_extract.curate.run` for the time. What it gives is stored:
-the commit, with its marks (``UNCOMMITTED``, ``OTHER_RESULTS``), goes into
-``build_info.git_commit``, ``curation_run.git_commit``,
-``vs30_run.git_commit`` and the ``git_commit`` of each statement. So do
-not change the words of the marks.
+:mod:`geotech_extract.curate.run` for the time. It asks ``git`` when it
+runs in a checkout, and reads ``.git_archival.txt`` in a copy.
+
+Be careful: what it gives is stored. The commit, with its marks
+(``UNCOMMITTED``, ``OTHER_RESULTS``), goes into ``build_info.git_commit``,
+``curation_run.git_commit``, ``vs30_run.git_commit`` and the
+``git_commit`` of each statement. So do not change the words of the marks.
+``tests/test_provenance.py`` pins each case, and that the data dictionary
+says what the mark of a checkout with changes means.
 """
 
 import subprocess

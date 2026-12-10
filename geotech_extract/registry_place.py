@@ -6,6 +6,22 @@ before it, wherever the configuration puts it
 reached by the builds of other workspaces. So what is at its place is looked
 at before its lock is made and again under the lock, and the registry is held
 alone, by one rule, while it is read and written.
+
+Where it sits in a run: ``gex build-db`` (``pipeline.build_databases``) and
+``gex restore-registry`` (``pipeline.restore_registry``) call
+:func:`checked_registry` before any work and then hold the registry with
+:func:`holding_the_registry`. It finds the place with ``source_places`` and
+holds the lock with ``locks.hold``.
+
+When you would change it: when a guide that a refusal names
+(``A_WORKSPACE_OF_YOUR_OWN``, ``RUN_A_SYNC_AND_A_BUILD``) moves, or a
+refusal must say more of what to do.
+
+Be careful: these refusals protect the registry of ids, which gives the ids
+that researchers cite (AGENTS.md, rule 3). A command that
+:func:`checked_registry` refuses makes nothing, not even the lock.
+``tests/test_pipeline.py`` pins each refusal, and that a registry has one
+lock however its path is written.
 """
 
 import contextlib

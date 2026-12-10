@@ -3,7 +3,7 @@
 Every function takes a connection made by :func:`open_database` and gives
 a pandas table with the columns of the database, under their names. A
 test or a record that was merged into another is followed to the one that
-holds its data now, so the numbers of a source keep working after two of
+holds its data, so the numbers of a source keep working after two of
 its records were found to be one investigation.
 
 >>> from geotech_extract import read
@@ -11,21 +11,28 @@ its records were found to be one investigation.
 >>> read.soundings(con)  # doctest: +SKIP
 >>> read.cpt_readings(con, source_record_id="1234")  # doctest: +SKIP
 
-A database holds four kinds of test: soundings (:func:`soundings`,
-:func:`cpt_readings`), boreholes (:func:`boreholes`, :func:`spt_tests`,
-:func:`soil_layers`, :func:`density_layers`), velocity profiles
-(:func:`velocity_profiles`, :func:`velocity_readings`) and dilatometer
-tests (:func:`dilatometer_tests`, :func:`dilatometer_readings`).
+A database holds four kinds of test: soundings, boreholes, velocity
+profiles and dilatometer tests. Each kind has a function for its tests, and
+one or more for what a test holds (its readings, or the SPT tests and the
+layers of a borehole), as :func:`soundings` and :func:`cpt_readings` above.
 
-Who uses it: researchers' own scripts, the scripts of the guides (such as
-``docs/tasks/trace-a-value.md``), and :mod:`geotech_extract.summary`, which
-reads the curated database through it. So every public name here, every
-parameter of a public function, and every column and word that a function
-returns is public: do not rename or change them. The functions only read;
-the connection that :func:`open_database` makes cannot write.
+Where it sits in a run: ``gex vs30`` reads the tests of a build through it
+(``vs30.run``), and ``gex summary`` reads the curated database
+(:mod:`geotech_extract.summary`). Researchers' own scripts and the scripts
+of the guides (such as ``docs/tasks/trace-a-value.md``) use it too.
 
-A record is asked for by NZGD's id of it (its number in its source, the
-column ``source_record_id``), not by the package's ``record_id``. The
+When you would change it: when the databases gain a table or a column that
+researchers should read without SQL.
+
+Be careful: every public name here, every parameter of a public function,
+and every column and word that a function returns is public: do not rename
+or change them. ``tests/test_docs.py`` checks that each name of this module
+that a guide uses exists. The functions only read; the connection that
+:func:`open_database` makes cannot write.
+
+The details follow. A record is asked for by NZGD's id of it (its number in
+its source, the column ``source_record_id``), not by the package's
+``record_id``. The
 functions that give tests, readings or findings follow a merged test or
 record to the one that stands: the test or the record that is kept.
 :func:`resolve` and :func:`resolve_record` say what became of an id: of a

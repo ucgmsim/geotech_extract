@@ -6,10 +6,19 @@ names and the model values of the site context, and the columns of the
 catalog beside them. A record of the index that the database holds no
 data of has a row that says so.
 
-``gex summary`` calls :func:`write_summary` (through
+Where it sits in a run: ``gex summary`` calls :func:`write_summary` (through
 :func:`geotech_extract.pipeline.summarise`), which writes
 ``reports/record_summary.csv``. It reads the curated database through
-:mod:`geotech_extract.read`. It chooses the values beside a sounding (the
+:mod:`geotech_extract.read`, the site context, and the record index.
+
+When you would change it: when the summary should carry another column.
+docs/tasks/trace-a-value.md, section 11, says where each column comes from.
+
+Be careful: the summary is handed to researchers. Its columns (``COLUMNS``),
+their order and the words of ``availability`` are public: do not rename or
+change them. ``tests/test_summary.py`` pins the columns and their order.
+
+The details follow. It chooses the values beside a sounding (the
 groundwater level, the predrill depth, ...) again, once for each record,
 among the record's own sheets (:func:`_chosen`, with
 :func:`geotech_extract.curate.values.among`): its soundings, with their
@@ -21,10 +30,6 @@ in through a sounding's value in ``cpt``. So a value of the summary can
 differ from the value in the table ``cpt``, also in a record of one
 sounding: the summary and curation follow two rules
 (``docs/tasks/trace-a-value.md``, sections 9 and 11).
-
-Be careful: the summary is handed to researchers. Its columns (``COLUMNS``),
-their order and the words of ``availability`` are public: do not rename or
-change them.
 """
 
 import json

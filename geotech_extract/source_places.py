@@ -1,8 +1,15 @@
 """Where a workspace's source is: its files, its catalog, and the registry of ids.
 
-Each is named by the workspace's configuration ([source]), or put under
-source.root where the sync keeps the source, or else kept by the
-workspace itself. Nothing is read here but whether a folder is there.
+Each is named by the workspace's configuration (its table ``[source]``), or
+put under ``source.root`` where the sync keeps the source, or else kept by
+the workspace itself. Nothing is read here but whether a folder is there.
+
+``gex index`` finds the catalog with it, ``gex extract`` the source files,
+and ``gex build-db`` and ``gex restore-registry`` the registry of ids
+(through ``registry_place``). The places under the root come from
+``sync.layout``. Be careful: the place of the registry of ids decides which
+ids a build gives (AGENTS.md, rule 3; docs/tasks/a-workspace-of-your-own.md).
+``tests/test_pipeline.py`` pins the places.
 """
 
 from collections.abc import Mapping

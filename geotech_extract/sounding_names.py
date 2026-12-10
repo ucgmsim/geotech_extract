@@ -1,4 +1,25 @@
-"""Compare the names of soundings and boreholes; write the stored name of a sheet."""
+"""Compare the names of soundings and boreholes; write the stored name of a sheet.
+
+A name such as ``SCPT-01`` or ``BH04`` is read as labels: letters, then a
+number. :func:`sounding_relation` says whether two names are of the same
+sounding. :func:`sheet_relation` is stricter, and says whether a sheet of a
+workbook, or a location of an AGS file, is of the sounding that its record's
+investigation names.
+
+Where it sits in a run: in ``gex extract``, the velocity and dilatometer
+stages (``velocity.run``, ``dilatometer.run``) tie each profile and test to
+the record's sounding with it. In ``gex curate``, ``curate.identical`` and
+``curate.near`` keep apart two records whose names conflict. The CPT stage
+(``cpt.grids``) and ``gex build-db`` (``db.soundings``) write the name of a
+sheet with :func:`stored_sheet_name`.
+
+When you would change it: when the source files hold a form of a name that
+these rules read wrongly.
+
+Be careful: the words of a match (``matched``, ``only``, ``unmatched``) are
+stored in the databases. ``tests/test_sounding_names.py`` pins them and each
+rule.
+"""
 
 import itertools
 import re

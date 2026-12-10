@@ -1,8 +1,13 @@
 """Times as the package writes them: in UTC, ``YYYY-MM-DDTHH:MM:SSZ``.
 
 Nothing here reads the clock (the sync's rows are worked out from what they
-are given, and import this module): the time now is
+are given, and import this module): the time of a step is read by
 :func:`geotech_extract.provenance.utc_now`.
+
+The sync, the locks, ``gex build-db`` (``db.records``) and every stamp of a
+step (``provenance``) write their times with it. Be careful: these times are
+stored. ``tests/test_times.py`` pins their form (a year before 1000 has four
+digits too), and that the module reads no clock.
 """
 
 from datetime import UTC, datetime

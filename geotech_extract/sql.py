@@ -11,6 +11,13 @@ the sync's folder can read it.
 
 This module imports nothing of the package, so that the sync and the readers
 can use it without the shape of the databases.
+
+Be careful: this is one of the delicate files of the sync
+(docs/how-the-sync-works.md). :func:`connect_writing_nothing` mostly opens
+the store as a file that does not change, which takes no lock: that is safe
+only because each caller holds the sync's lock shared, or, as
+``gex sync status`` does, looks at the lock before and after it reads.
+``tests/test_sql.py`` pins that a database opened read-only is not written.
 """
 
 import contextlib

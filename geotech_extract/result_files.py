@@ -2,13 +2,23 @@
 
 A stage writes these words and these columns, and the build of the databases
 reads them: both sides import them from here, so that each is stated once.
-``gex compare`` reads the names of the columns of the CSV files
-(``CSV_COLUMNS``).
 The module imports nothing, so that the loaders of the databases need not
 load a stage to read what it wrote.
 
+Where it sits in a run: the stages of ``gex extract`` write with these
+names, and the loaders of ``gex build-db`` (in ``db/``) read with them.
+``gex compare`` reads :data:`CHOSEN_RECORDS`, and with ``--no-values`` it
+names a column of a CSV file only if the name is in ``CSV_COLUMNS``: a file
+written without its header line would give a row of values as its header.
+
+When you would change it: when a stage writes a new column in a CSV file of
+the results: add it to ``CSV_COLUMNS``.
+
 Be careful: a change to a word or a column here changes the result files
 that the stages write, and what the build reads from them.
+``tests/test_result_files.py`` pins the words, the order of the columns of
+the findings, that the module imports nothing, and that ``CSV_COLUMNS`` is
+the set of columns that the stages write.
 """
 
 TRACE = "trace"
