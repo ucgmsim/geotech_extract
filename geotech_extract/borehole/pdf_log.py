@@ -1149,9 +1149,25 @@ def _depth_on_another_line(text: str) -> float | None:
     return float(match.group(1)) if match else None
 
 
+class _TestInABlock(NamedTuple):
+    """An SPT result found in a block of text (see :func:`_tests_of`)."""
+
+    first_line: TextLine
+    """The first of the lines of the test."""
+
+    blows: int
+    """The blow count."""
+
+    stated_depth: float | None
+    """The depth that the lines of the test give, if they give one."""
+
+    refusal_as_written: str | None
+    """The count as the line writes it, if the test was refused."""
+
+
 def _tests_of(
     from_the_top: list[TextLine],
-) -> Iterator[tuple[TextLine, int, float | None, str | None]]:
+) -> Iterator[_TestInABlock]:
     """Find the SPT results in one block of text.
 
     Parameters
@@ -1161,7 +1177,7 @@ def _tests_of(
 
     Yields
     ------
-    tuple[TextLine, int, float | None, str | None]
+    _TestInABlock
         For each line with a blow count: the first of the lines of its
         test, the count, the depth that the lines of
         the test give, if they give one, and the count as the line writes
@@ -1226,11 +1242,11 @@ def _tests_of(
             and not _SIGN_OF_A_COUNT.search(texts[under])
         ):
             under += 1
-        yield (
-            from_the_top[first],
-            count,
-            stated,
-            _refusal_as_written(
+        yield _TestInABlock(
+            first_line=from_the_top[first],
+            blows=count,
+            stated_depth=stated,
+            refusal_as_written=_refusal_as_written(
                 texts[place], texts[above:place], texts[place + 1 : under]
             ),
         )
