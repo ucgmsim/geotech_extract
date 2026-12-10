@@ -41,6 +41,11 @@ SOURCE = "nzgd"
 """The one source ``gex sync`` knows."""
 KEY_VARIABLE = "NZGD_API_KEY"
 """The environment variable that holds the API key."""
+PRACTICE_MARKER = "practice-folder.txt"
+"""The file that marks a practice data folder, ``<root>/nzgd/practice-folder.txt``,
+beside ``state/``: a made-up sync, made by ``python -m tests.sync.practice`` for
+the guides. :func:`read_key` never reads the key for such a folder. It is never
+inside ``mirror/``, which the sync compares with NZGD's listing."""
 PLAN_FILE = "plan.tsv"
 """The name of a run's plan, in the run's folder."""
 REPORT_FILE = "report.txt"
@@ -150,8 +155,24 @@ def check_source(workspace: Workspace, config: RunConfig) -> None:
         )
 
 
-def read_key() -> str:
-    """Read the API key from the environment.
+def read_key(layout: SourceLayout, transport: Transport | None) -> str:
+    """Read the API key from the environment, unless the data folder is for practice.
+
+    A practice data folder holds :data:`PRACTICE_MARKER` (as a file, a
+    folder or a link, readable or not). ``gex sync run`` and ``gex sync
+    verify`` never hand a transport of their own, so on such a folder they
+    are refused here, before the key is read and before any run is begun or
+    taken up: nothing is asked of NZGD. The practice command of the tests
+    hands its made-up NZGD as the transport, and so it can run on its own
+    folder.
+
+    Parameters
+    ----------
+    layout : SourceLayout
+        The source's folders: the marker is looked for in ``layout.root``.
+    transport : Transport or None
+        What the caller sends its requests with; None for NZGD itself (the
+        standard library's HTTPS client).
 
     Returns
     -------
@@ -160,12 +181,22 @@ def read_key() -> str:
 
     Raises
     ------
+    SyncStop
+        If ``transport`` is None and the data folder holds the marker: the
+        words say it is a practice data folder and name the practice
+        command. Or if the key holds a character a request header cannot
+        carry: the words hold nothing of the key, and no error is chained.
     MissingSecretError
         If ``NZGD_API_KEY`` is not set.
-    SyncStop
-        If the key holds a character a request header cannot carry. The
-        words hold nothing of the key, and no error is chained.
     """
+    if transport is None and os.path.lexists(layout.root / PRACTICE_MARKER):
+        raise SyncStop(
+            f"{layout.root} is a practice data folder (it holds {PRACTICE_MARKER}):"
+            f" gex sync never reads {KEY_VARIABLE} for it, so nothing is asked of"
+            " NZGD. Practise this step with the practice command, from the"
+            " repository: python -m tests.sync.practice run <the practice folder>."
+            " Nothing was asked, and no run was changed"
+        )
     key = get_secret(KEY_VARIABLE)
     if not sendable_key(key):
         raise SyncStop(

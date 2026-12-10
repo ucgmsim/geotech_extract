@@ -152,6 +152,7 @@ from pathlib import Path
 
 from geotech_extract.catalog_columns import CATALOG_FIELDS
 from geotech_extract.sync.common import make_client, read_key
+from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.store import Store
 
 # A field of NZGD is in every record of the page, and its name is letters and
@@ -162,7 +163,10 @@ NAME = re.compile(r"[A-Za-z][A-Za-z0-9]{0,39}")
 # The client counts its requests in a store of the sync. Give it a new, empty
 # store in a folder that is deleted at the end: the sync's own store is not used.
 with tempfile.TemporaryDirectory() as folder, Store(Path(folder) / "s.sqlite") as store:
-    api = make_client(store, read_key(), None, time.time, time.sleep)
+    # read_key refuses a practice data folder; this new folder is not one.
+    # None is the transport: NZGD itself.
+    key = read_key(SourceLayout(Path(folder)), None)
+    api = make_client(store, key, None, time.time, time.sleep)
     # The first page of the listing, up to 50 records.
     rows = api.page(0)
 

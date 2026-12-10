@@ -2131,6 +2131,12 @@ Changes that alter what the package produces or how it is used.
   recipe Add a column name or a layout shows that nothing
   else changed with it, in place of `diff -rq`. Nothing that a build stores
   changes.
+- A practice data folder: a data folder whose `<root>/nzgd/` holds the file
+  `practice-folder.txt` is a made-up sync, for practice. `gex sync run` and
+  `gex sync verify` never read the API key for it: where they would read
+  it, they are refused, in one line that says so and names the practice
+  command, before any run is begun or taken up, so nothing is asked of
+  NZGD. On every other folder they do what they did.
 - `gex sync status` says how the sync stands, and what the next
   `gex sync run` will do: the last run, its phase, whether it ended, stopped
   or was interrupted and why, where its report, plan and log are, and the

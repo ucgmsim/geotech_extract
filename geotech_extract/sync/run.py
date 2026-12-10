@@ -321,7 +321,7 @@ def run(
     with hold(layout.lock, shared=False, holder=command):
         # Without a store a run is begun, at LIST: the key is read first, so
         # that nothing is made without it.
-        key = None if layout.store.is_file() else common.read_key()
+        key = None if layout.store.is_file() else common.read_key(layout, transport)
         with Store(layout.store) as store:
             common.refuse_while_another_waits(store, model.KIND_RUN)
             unfinished = store.unfinished_run(model.KIND_RUN)
@@ -339,7 +339,7 @@ def run(
             if key is None and (
                 unfinished is None or unfinished.phase not in model.APPLYING_PHASES
             ):
-                key = common.read_key()
+                key = common.read_key(layout, transport)
             current, warning = take_up.current_run(store, now, wanted, unfinished)
             carrier = transport if transport is not None else common.default_transport()
             running = _Running(

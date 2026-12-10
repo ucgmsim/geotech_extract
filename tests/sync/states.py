@@ -15,6 +15,11 @@ the sync into one of :data:`STATES`; :func:`go_on` gives the next
 ``gex sync run``, on the site as it is now. The workspace's ``config.toml``
 names the data folder by a relative path, so a copy of ``<folder>`` is a
 sync of its own.
+
+With ``practice=True``, :func:`build` first marks the data folder as a
+practice one (:func:`mark_as_practice`): ``gex sync run`` and ``gex sync
+verify`` then never read the key for it. The practice command of the
+guides, ``python -m tests.sync.practice``, makes its folders so.
 """
 
 import os
@@ -67,6 +72,12 @@ CHANGED_NOW = 11
 """The number of the file of :data:`RECORDS_NOW` that NZGD changed since
 :data:`RECORDS_BEFORE` (its time, its size and its bytes)."""
 
+PRACTICE_TEXT = (
+    "This data folder was made by python -m tests.sync.practice. Its files are"
+    " made up. gex sync never reads the API key for it.\n"
+)
+"""What the marker of a practice data folder holds (``common.PRACTICE_MARKER``)."""
+
 DAY = 24 * 3600.0
 """A day, in seconds."""
 _CHANGED_ON = "2026-06-01T00:00:00.0"
@@ -88,6 +99,19 @@ def make_workspace(folder: Path, types: Sequence[str]) -> tuple[Workspace, RunCo
         encoding="utf-8",
     )
     return workspace, load_config(workspace.config_path)
+
+
+def mark_as_practice(folder: Path) -> Path:
+    """Mark the data folder of ``<folder>`` as a practice one, and give its marker.
+
+    The marker, ``<folder>/data/nzgd/practice-folder.txt``, holds
+    :data:`PRACTICE_TEXT`. The data folder is made if it is not there.
+    """
+    data = folder / "data" / common.SOURCE
+    data.mkdir(parents=True, exist_ok=True)
+    marker = data / common.PRACTICE_MARKER
+    marker.write_text(PRACTICE_TEXT, encoding="utf-8")
+    return marker
 
 
 def _content(number: int, *, changed: bool = False) -> bytes:
@@ -182,17 +206,23 @@ class _InterruptedAtTheFirstFile:
         return self.inner.open(method, url, headers, timeout)
 
 
-def build(folder: Path, state: str, *, now: float) -> tuple[Workspace, RunConfig]:
+def build(
+    folder: Path, state: str, *, now: float, practice: bool = False
+) -> tuple[Workspace, RunConfig]:
     """Make a sync folder in a state of :data:`STATES`, by real runs.
 
     The last run of the state begins at ``now``; the run done before it, a
-    day earlier. Returns the workspace and its configuration, as its
-    config.toml now says (:data:`MISTYPED` for ``stopped-at-plan``,
-    :data:`TYPES` for the others).
+    day earlier. With ``practice``, the data folder is marked as a practice
+    one (:func:`mark_as_practice`) before the first run. Returns the
+    workspace and its configuration, as its config.toml now says
+    (:data:`MISTYPED` for ``stopped-at-plan``, :data:`TYPES` for the
+    others).
     """
     if state not in STATES:
         raise ValueError(f"no such state: {state!r}; the states are {STATES}")
     workspace, config = make_workspace(folder, TYPES)
+    if practice:
+        mark_as_practice(folder)
     first = now if state == "done" else now - DAY
     time = FakeTime(first)
     run_once(workspace, config, before_site(time), time)

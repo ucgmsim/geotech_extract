@@ -1303,6 +1303,18 @@ def test_the_help_of_gex_sync_run_names_its_flags() -> None:
     assert "only when a request must be made" not in words
 
 
+@pytest.mark.parametrize("command", ["run", "verify"])
+def test_the_help_of_gex_sync_run_and_verify_says_a_practice_folder_is_refused(
+    command: str,
+) -> None:
+    words = _help("sync", command)
+
+    assert (
+        "On a practice data folder, which holds practice-folder.txt, the key is"
+        " never read: the command is refused where it would read it." in words
+    )
+
+
 def test_gex_sync_run_with_the_flag_and_no_run_waiting_is_refused_in_one_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

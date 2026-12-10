@@ -1022,7 +1022,11 @@ gex sync run my-workspace               # the plan, carried out
 
 The API key is read from the environment variable `NZGD_API_KEY` and from
 nowhere else. It is sent in one request header and is not written to a
-file, a log or the store.
+file, a log or the store. It is never read for a practice data folder, one
+whose `<root>/nzgd/` holds the file practice-folder.txt (the guides make
+one, of made-up records, with python -m tests.sync.practice): there
+`gex sync run` and `gex sync verify` are refused, in one line, where they
+would read it, so that nothing is asked of NZGD.
 
 The workspace's `config.toml` says where the source's data live and which
 of its records to mirror:

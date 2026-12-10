@@ -1,17 +1,24 @@
 import logging
-from collections.abc import Generator
+import os
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 import pytest
 
+from geotech_extract.credentials import MissingSecretError
 from geotech_extract.sync import common, model
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import Run
 from geotech_extract.sync.store import Store, StoreError
+from tests.sync.fake_api import KEY, FakeNzgd
 
 NOW = "2026-12-04T10:00:00Z"
 _log = logging.getLogger("geotech_extract.sync.made_up")
+
+needs_permissions = pytest.mark.skipif(
+    os.geteuid() == 0, reason="a file's permissions do not bind root"
+)
 
 
 @pytest.fixture
@@ -165,6 +172,96 @@ def test_a_run_whose_folder_is_a_link_is_not_abandoned(
     assert unfinished.phase == model.LIST
     assert store.events(unfinished.run_id) == []
     assert list(elsewhere.iterdir()) == []
+
+
+# The key, and a practice data folder.
+
+
+def _a_file(marker: Path) -> None:
+    marker.write_text("made up\n", encoding="utf-8")
+
+
+def _a_folder(marker: Path) -> None:
+    marker.mkdir()
+
+
+def _a_link_to_nothing(marker: Path) -> None:
+    marker.symlink_to(marker.parent / "nothing-here")
+
+
+def _unreadable(marker: Path) -> None:
+    marker.write_text("made up\n", encoding="utf-8")
+    marker.chmod(0)
+
+
+MARKERS = [
+    pytest.param(_a_file, id="a file"),
+    pytest.param(_a_folder, id="a folder"),
+    pytest.param(_a_link_to_nothing, id="a link to nothing"),
+    pytest.param(_unreadable, id="unreadable", marks=needs_permissions),
+]
+"""The marker of a practice data folder, in each form it may take."""
+
+
+@pytest.mark.parametrize("make_marker", MARKERS)
+def test_read_key_refuses_a_practice_folder_before_it_reads_the_variable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    make_marker: Callable[[Path], None],
+) -> None:
+    layout = SourceLayout(tmp_path / "nzgd")
+    layout.root.mkdir()
+    make_marker(layout.root / common.PRACTICE_MARKER)
+    # Not set: were it read first, the stop would be MissingSecretError.
+    monkeypatch.delenv(common.KEY_VARIABLE, raising=False)
+
+    with pytest.raises(SyncStop) as stop:
+        common.read_key(layout, None)
+
+    assert common.PRACTICE_MARKER == "practice-folder.txt"
+    assert str(stop.value) == (
+        f"{layout.root} is a practice data folder (it holds practice-folder.txt):"
+        " gex sync never reads NZGD_API_KEY for it, so nothing is asked of NZGD."
+        " Practise this step with the practice command, from the repository:"
+        " python -m tests.sync.practice run <the practice folder>. Nothing was"
+        " asked, and no run was changed"
+    )
+    monkeypatch.setenv(common.KEY_VARIABLE, KEY)
+    with pytest.raises(SyncStop, match="is a practice data folder"):
+        common.read_key(layout, None)
+
+
+def test_read_key_reads_the_key_of_a_practice_folder_for_a_transport_given(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = SourceLayout(tmp_path / "nzgd")
+    layout.root.mkdir()
+    _a_file(layout.root / common.PRACTICE_MARKER)
+    monkeypatch.setenv(common.KEY_VARIABLE, KEY)
+
+    assert common.read_key(layout, FakeNzgd([])) == KEY
+
+
+def test_read_key_without_the_marker_is_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = SourceLayout(tmp_path / "nzgd")
+    layout.create()
+    # The marker counts only beside state/, never inside a folder of the sync.
+    for folder in (layout.state, layout.mirror, layout.staging):
+        _a_file(folder / common.PRACTICE_MARKER)
+    monkeypatch.setenv(common.KEY_VARIABLE, KEY)
+
+    assert common.read_key(layout, None) == KEY
+    assert common.read_key(layout, FakeNzgd([])) == KEY
+    monkeypatch.setenv(common.KEY_VARIABLE, "made up\nkey")
+    with pytest.raises(SyncStop, match="cannot be sent in a request header"):
+        common.read_key(layout, None)
+    monkeypatch.delenv(common.KEY_VARIABLE)
+    with pytest.raises(MissingSecretError):
+        common.read_key(layout, None)
+    with pytest.raises(MissingSecretError):
+        common.read_key(SourceLayout(tmp_path / "no folder here"), None)
 
 
 def test_a_clock_of_words_tells_the_clocks_time_each_time_it_is_asked() -> None:

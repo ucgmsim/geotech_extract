@@ -736,7 +736,9 @@ app.add_typer(sync_app, name="sync")
     "by the next where it stopped. Files that could not be fetched do not fail "
     "the command: the report names them, and the next run fetches them. The API "
     "key is read from NZGD_API_KEY by a run until its apply: a run taken up at "
-    "its apply or its catalog needs none.",
+    "its apply or its catalog needs none. On a practice data folder, which holds "
+    "practice-folder.txt, the key is never read: the command is refused where it "
+    "would read it.",
 )
 def sync_run_command(
     workspace: WorkspaceArgument,
@@ -833,7 +835,9 @@ def sync_run_command(
     "for good stops a verify once: the next call passes it by. It is refused "
     "while a gex sync run, or an adoption begun by an earlier version, has not "
     "ended; a run does not wait for it. "
-    "The API key is read from NZGD_API_KEY.",
+    "The API key is read from NZGD_API_KEY. On a practice data folder, which "
+    "holds practice-folder.txt, the key is never read: the command is refused "
+    "where it would read it.",
 )
 def sync_verify_command(
     workspace: WorkspaceArgument,

@@ -206,7 +206,7 @@ def verify(
         unfinished = store.unfinished_run(model.KIND_VERIFY)
         if unfinished is not None and unfinished.types != types:
             raise SyncStop(_of_other_types(store, unfinished, types))
-        key = common.read_key()
+        key = common.read_key(layout, transport)
         now = common.clock_text(clock)
         current = unfinished or store.begin_run(
             model.KIND_VERIFY, geotech_extract.__version__, now(), types=types
