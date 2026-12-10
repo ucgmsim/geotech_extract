@@ -18,7 +18,7 @@ from typing import Annotated, NoReturn
 import typer
 
 import geotech_extract
-from geotech_extract import pipeline, statements
+from geotech_extract import compare_outputs, pipeline, statements
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.errors import PipelineError
@@ -629,6 +629,65 @@ def restore_registry(workspace: WorkspaceArgument) -> None:
         The workspace directory.
     """
     _run_step(workspace, pipeline.restore_registry)
+
+
+@app.command(
+    "compare",
+    help="Compare two folders of results (or folders that hold results/) and say "
+    "what differs: for each kind of result, the files that differ and those on "
+    "one side only, the records whose results differ, and the first values that "
+    "changed. It writes nothing. Left out: the times, commit and version in the "
+    "statements. Exit status 0 if they are equal, 1 if they differ, 2 if they "
+    "cannot be compared.",
+)
+def compare_command(
+    before: Annotated[
+        Path,
+        typer.Argument(help="A: the results before, or a folder that holds them."),
+    ],
+    after: Annotated[
+        Path,
+        typer.Argument(help="B: the results after, or a folder that holds them."),
+    ],
+    no_values: Annotated[
+        bool,
+        typer.Option(
+            "--no-values",
+            help="Print no value taken from a file: only counts, record ids, the "
+            "names of result files and of columns. Give it whenever what is "
+            "printed will leave the computer or be read by an assistant: a value "
+            "can be a file name or a sheet name, which can hold a person's name.",
+        ),
+    ] = False,
+) -> None:
+    """Compare two folders of results, and say what differs.
+
+    Parameters
+    ----------
+    before : Path
+        A: a folder of results, or a folder that holds ``results/``.
+    after : Path
+        B: the same, to compare with A.
+    no_values : bool
+        Print no value taken from a file.
+
+    Raises
+    ------
+    typer.Exit
+        With status 0 if the two are equal, 1 if they differ, and 2, after
+        one line ``Error: ...`` on standard error, if they cannot be
+        compared. Status 2 and not 1, which the other commands give for an
+        error: so a script can tell "they differ" from "they cannot be
+        compared", as with ``diff``.
+    """
+    try:
+        equal, lines = compare_outputs.compare(before, after, values=not no_values)
+    except (compare_outputs.CompareError, OSError) as error:
+        typer.echo(" ".join(redact(f"Error: {error}").splitlines()), err=True)
+        raise typer.Exit(code=2) from error
+    for line in lines:
+        say(line)
+    raise typer.Exit(code=0 if equal else 1)
 
 
 sync_app = typer.Typer(

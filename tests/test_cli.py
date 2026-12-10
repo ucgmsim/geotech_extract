@@ -74,6 +74,7 @@ def test_the_help_lists_the_commands_of_a_build_in_their_order() -> None:
         "combine",
         "summary",
         "restore-registry",
+        "compare",
     ]
     assert sorted(listed) == sorted(registered)
     assert "dedup" not in result.output

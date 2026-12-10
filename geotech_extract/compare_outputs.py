@@ -1,0 +1,1400 @@
+"""Compare two folders of results of an extraction, and say what differs.
+
+``gex compare BEFORE AFTER`` calls :func:`compare`. It is how a change is
+checked: keep a copy of ``results/`` before the change, extract again, and
+compare the copy (A) with the new results (B). It writes nothing.
+
+How two folders of results are compared (:func:`compare_results`):
+
+- The files are paired by their names under ``results/``. Two files are
+  equal when their bytes are equal. A ``.gz`` file is compared decompressed,
+  because a gzip file records when it was written. A statement is compared
+  leaf by leaf, without its times, commit and version
+  (``LEFT_OUT_OF_STATEMENTS``).
+- Each file is of a kind (``KIND_OF``): ``cpt``, ``spt``, ``velocity``, ...
+  The report has one line for each kind, with its counts.
+- A file whose name, before its first dot, is a whole number is the file of
+  that record (``cpt_trace/9.parquet``). A CSV file with a column
+  ``nzgd_id`` holds rows of many records: it is compared record by record.
+  So the report names the records whose results differ.
+- Only a file that differs is opened, to say how it differs, and only the
+  first ``SHOWN`` files of each kind are described.
+
+When one folder holds the results of chosen records only (it holds the file
+``result_files.CHOSEN_RECORDS``), only the files and the rows of those
+records are compared.
+
+With ``values=False`` no value taken from a file is printed: only counts,
+record ids, the names of result files, of columns, and of the keys of a JSON
+file. A value can be a file name or a sheet name, and such a name can hold a
+person's name.
+"""
+
+import filecmp
+import gzip
+import json
+import os
+import zlib
+from pathlib import Path
+
+import pandas as pd
+
+from geotech_extract.fileio import sha256_file
+from geotech_extract.result_files import CHOSEN_RECORDS
+
+LEFT_OUT_OF_STATEMENTS = ("started_at", "ended_at", "git_commit", "package_version")
+"""The keys of a statement that are not compared: they differ in every run.
+Only the keys at the top of a statement are left out."""
+
+SHOWN = 20
+"""The most files of a kind that are described, and the most record ids or
+names of files that a line lists. The others are counted."""
+
+VALUES_SHOWN = 3
+"""The most differences (cells, or leaves of a JSON file) shown for one file.
+The others are counted."""
+
+KIND_OF = {
+    "cpt_trace": "cpt",
+    "failed_cpt_trace": "cpt",
+    "supplemental_values": "cpt",
+    "cpt_sheets.csv": "cpt",
+    "spt": "spt",
+    "velocity": "velocity",
+    "dilatometer": "dilatometer",
+    "statements": "statements",
+    "record_index.csv.gz": "index",
+}
+"""The kind of a result file, by the first part of its name under
+``results/``. A name that is not here is of the kind ``other``."""
+
+EXTRACTION_KINDS = ("cpt", "spt", "velocity", "dilatometer")
+"""The kinds of the stages of ``gex extract`` (``pipeline.EXTRACT_KINDS``),
+which a file of chosen records names."""
+
+OTHER = "other"
+"""The kind of a file whose name is not in ``KIND_OF``."""
+
+KINDS_IN_ORDER = ("cpt", "spt", "velocity", "dilatometer", "statements", "index", OTHER)
+"""The kinds, in the order of their lines in the report: each kind of
+``KIND_OF`` once, then ``other``."""
+
+_BLOCK = 1024 * 1024
+"""How many bytes of a decompressed file are compared at a time."""
+
+
+class CompareError(RuntimeError):
+    """Two folders that cannot be compared. The words say why."""
+
+
+def compare(
+    before: Path, after: Path, *, values: bool = True
+) -> tuple[bool, list[str]]:
+    """Compare two folders of results, and say what differs.
+
+    Parameters
+    ----------
+    before : Path
+        A: a folder of results, or a folder that holds ``results/``.
+    after : Path
+        B: the same, to compare with A.
+    values : bool
+        False to print no value taken from a file.
+
+    Returns
+    -------
+    tuple[bool, list[str]]
+        Whether the two are equal, and the lines of the report.
+
+    Raises
+    ------
+    CompareError
+        If a path is not there, or is not a folder, or the two cannot be
+        compared (see :func:`compare_results`).
+    """
+    for path in (before, after):
+        if not path.exists():
+            raise CompareError(f"{path} is not there")
+    for path in (before, after):
+        if not path.is_dir():
+            raise CompareError(
+                f"{path} is not a folder: give two folders of results, or two"
+                " folders that hold results/"
+            )
+    return compare_results(before, after, values=values)
+
+
+def compare_results(
+    before: Path, after: Path, *, values: bool = True
+) -> tuple[bool, list[str]]:
+    """Compare two folders of results, and give the lines of the report.
+
+    The lines, in order: ``A:`` and ``B:``, the folders compared; when a
+    folder holds chosen records, which, and what is left out; then, for each
+    kind, a line of counts, the records whose results differ, the files on
+    one side only, and a line for each file that differs; the last line is
+    ``Equal.`` or ``Different: ...``.
+
+    Parameters
+    ----------
+    before : Path
+        A: a folder of results, or a folder that holds ``results/``.
+    after : Path
+        B: the same, to compare with A.
+    values : bool
+        False to print no value taken from a file.
+
+    Returns
+    -------
+    tuple[bool, list[str]]
+        Whether the two are equal, and the lines of the report.
+
+    Raises
+    ------
+    CompareError
+        If a folder is neither a folder of results nor holds one, a file of
+        chosen records cannot be used, or a gzip file is not whole.
+    """
+    # filecmp remembers what it found of two files. Start afresh, so that a
+    # file changed since an earlier call is read again.
+    filecmp.clear_cache()
+    folder_a = _results_folder(before)
+    folder_b = _results_folder(after)
+    files_a = _files(folder_a)
+    files_b = _files(folder_b)
+    names = sorted(set(files_a) | set(files_b), key=_order)
+    lines = [f"A: {folder_a}", f"B: {folder_b}"]
+
+    chosen_a = _chosen_records(folder_a)
+    chosen_b = _chosen_records(folder_b)
+    records = None
+    if chosen_a is not None or chosen_b is not None:
+        records, kinds = _chosen_of_both(chosen_a, chosen_b)
+        names, left_out = _of_the_chosen(names, files_a, files_b, records, kinds)
+        lines += _chosen_lines(chosen_a, chosen_b, records, kinds, files_a, files_b)
+        if left_out:
+            lines.append(f"left out: {_listed(left_out)}")
+
+    differ = 0
+    only_a = 0
+    only_b = 0
+    for kind in KINDS_IN_ORDER:
+        of_the_kind = [name for name in names if _kind(name) == kind]
+        if not of_the_kind:
+            continue
+        found = _compare_kind(kind, of_the_kind, files_a, files_b, records, values)
+        lines += _kind_lines(kind, found, files_a, files_b, values)
+        differ += len(found["differ"])
+        only_a += len(found["only_a"])
+        only_b += len(found["only_b"])
+
+    equal = differ == 0 and only_a == 0 and only_b == 0
+    if equal:
+        lines.append("Equal.")
+    else:
+        lines.append(
+            f"Different: {_count(differ, 'file differs', 'files differ')},"
+            f" {only_a} only in A, {only_b} only in B"
+            f" (of {_count(len(names), 'file', 'files')})."
+        )
+    return equal, lines
+
+
+def _results_folder(path: Path) -> Path:
+    """Give the folder of results that a path stands for.
+
+    Parameters
+    ----------
+    path : Path
+        A folder of results, or a folder that holds ``results/`` (a
+        workspace).
+
+    Returns
+    -------
+    Path
+        The folder of results.
+
+    Raises
+    ------
+    CompareError
+        If the folder holds neither ``results/`` nor a name of ``KIND_OF``.
+    """
+    if (path / "results").is_dir():
+        return path / "results"
+    for name in KIND_OF:
+        if (path / name).exists():
+            return path
+    raise CompareError(
+        f"{path} is neither a folder of results nor a folder that holds results/"
+    )
+
+
+def _files(folder: Path) -> dict[str, Path]:
+    """Give every file under a folder of results, by its name under the folder.
+
+    The file of chosen records is not among them: it says what the folder
+    holds, and is not a result.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder of results.
+
+    Returns
+    -------
+    dict[str, Path]
+        Each file, by its name under the folder, with ``/`` between its parts
+        (``cpt_trace/9.parquet``).
+    """
+    found = {}
+    for top, _, names in os.walk(folder):
+        for name in names:
+            path = Path(top) / name
+            relative = path.relative_to(folder).as_posix()
+            if relative != CHOSEN_RECORDS:
+                found[relative] = path
+    return found
+
+
+def _kind(name: str) -> str:
+    """Give the kind of a result file, by its name.
+
+    Parameters
+    ----------
+    name : str
+        The name of the file under ``results/``.
+
+    Returns
+    -------
+    str
+        Its kind in ``KIND_OF``, or ``other``.
+    """
+    return KIND_OF.get(name.split("/")[0], OTHER)
+
+
+def _record_of(name: str) -> int | None:
+    """Give NZGD's id of the record whose file this is.
+
+    A file is a record's when its name, before its first dot, is a whole
+    number: ``cpt_trace/9.parquet`` is record 9's.
+
+    Parameters
+    ----------
+    name : str
+        The name of the file under ``results/``.
+
+    Returns
+    -------
+    int or None
+        The id; None for a file that is no one record's.
+    """
+    return _whole_number(name.split("/")[-1].split(".")[0])
+
+
+def _whole_number(text: str) -> int | None:
+    """Read a text that is a whole number, written with the digits 0 to 9.
+
+    Parameters
+    ----------
+    text : str
+        The text.
+
+    Returns
+    -------
+    int or None
+        The number; None if the text is not one.
+    """
+    if text.isascii() and text.isdigit():
+        return int(text)
+    return None
+
+
+def _order(name: str) -> tuple[str, bool, int, str]:
+    """Give the place of a file in the report.
+
+    Parameters
+    ----------
+    name : str
+        The name of the file under ``results/``.
+
+    Returns
+    -------
+    tuple[str, bool, int, str]
+        What the files are sorted by: their folder; in a folder, the files of
+        records first, by the number of the record; then the name.
+    """
+    folder, _, file_name = name.rpartition("/")
+    record = _record_of(name)
+    if record is None:
+        return (folder, True, 0, file_name)
+    return (folder, False, record, file_name)
+
+
+def _is_table(name: str) -> bool:
+    """Say whether a file is a CSV file, gzipped or not.
+
+    Parameters
+    ----------
+    name : str
+        The name of the file.
+
+    Returns
+    -------
+    bool
+        True for a name that ends with ``.csv`` or ``.csv.gz``.
+    """
+    return name.endswith((".csv", ".csv.gz"))
+
+
+def _count(number: int, one: str, many: str) -> str:
+    """Write a number with its word, such as ``1 file`` or ``2 files``.
+
+    Parameters
+    ----------
+    number : int
+        The number.
+    one : str
+        The word after 1.
+    many : str
+        The word after any other number.
+
+    Returns
+    -------
+    str
+        The number and its word.
+    """
+    if number == 1:
+        return f"{number} {one}"
+    return f"{number} {many}"
+
+
+def _listed(items: list) -> str:
+    """Write up to ``SHOWN`` items with a comma between two, and count the others.
+
+    Parameters
+    ----------
+    items : list
+        The items: names, or record ids.
+
+    Returns
+    -------
+    str
+        Such as ``1, 2, 3`` or ``1, 2, ... 20 and 5 more``.
+    """
+    words = ", ".join(str(item) for item in items[:SHOWN])
+    if len(items) > SHOWN:
+        words += f" and {len(items) - SHOWN} more"
+    return words
+
+
+def _compare_kind(
+    kind: str,
+    names: list[str],
+    files_a: dict[str, Path],
+    files_b: dict[str, Path],
+    records: set[int] | None,
+    values: bool,
+) -> dict:
+    """Compare the files of one kind, and find the records whose results differ.
+
+    Parameters
+    ----------
+    kind : str
+        The kind.
+    names : list of str
+        The names of its files, on either side, in the order of the report.
+    files_a, files_b : dict of str to Path
+        The files of A and of B, by their names.
+    records : set of int or None
+        The chosen records, whose rows alone are compared; None for all.
+    values : bool
+        False to print no value taken from a file.
+
+    Returns
+    -------
+    dict
+        ``equal`` (a count); ``differ``, ``only_a`` and ``only_b`` (the
+        names of the files that differ, or are on one side only);
+        ``records_differ``, ``records_only_a`` and ``records_only_b`` (sets
+        of record ids); and ``descriptions`` (how each CSV file of many
+        records that was read differs, by its name).
+    """
+    found = {
+        "equal": 0,
+        "differ": [],
+        "only_a": [],
+        "only_b": [],
+        "descriptions": {},
+    }
+    seen_a = set()  # the records that have results in A
+    seen_b = set()
+    changed = set()  # the records whose results differ
+    equal_tables = []  # the CSV files of many records that were not read
+    for name in names:
+        path_a = files_a.get(name)
+        path_b = files_b.get(name)
+        record = _record_of(name)
+        if record is not None:
+            # The name says whose file it is: nothing is opened.
+            if path_a is not None:
+                seen_a.add(record)
+            if path_b is not None:
+                seen_b.add(record)
+
+        rows = None
+        if path_a is None or path_b is None:
+            same = False
+        elif kind == "statements":
+            same = _same_statement(path_a, path_b)
+        elif records is not None and record is None:
+            # A CSV file of many records, of which only the chosen are
+            # compared: its rows decide, or its bytes if it has no records.
+            rows = _compare_rows(path_a, path_b, records, values)
+            same = rows["same"] if rows is not None else _same_bytes(path_a, path_b)
+        else:
+            same = _same_bytes(path_a, path_b)
+        if rows is None and not same and record is None and _is_table(name):
+            # A CSV file of many records that differs, or is on one side
+            # only: read it, to know whose rows differ.
+            rows = _compare_rows(path_a, path_b, records, values)
+        if rows is not None:
+            seen_a |= rows["records_a"]
+            seen_b |= rows["records_b"]
+            changed |= rows["changed"]
+            found["descriptions"][name] = rows["description"]
+        elif same and record is None and _is_table(name):
+            equal_tables.append(name)
+
+        if same:
+            found["equal"] += 1
+        elif path_a is not None and path_b is not None:
+            found["differ"].append(name)
+        elif path_a is not None:
+            found["only_a"].append(name)
+        else:
+            found["only_b"].append(name)
+        if record is not None and not same:
+            changed.add(record)
+
+    gone = seen_a - seen_b  # records with results in A and none in B
+    new = seen_b - seen_a
+    if gone or new:
+        # A record may also have rows in a CSV file that is equal on both
+        # sides, and was not read: then it has results on both sides.
+        for name in equal_tables:
+            on_both = _records_in(files_a[name])
+            gone -= on_both
+            new -= on_both
+    found["records_differ"] = changed - gone - new
+    found["records_only_a"] = gone
+    found["records_only_b"] = new
+    return found
+
+
+def _kind_lines(
+    kind: str,
+    found: dict,
+    files_a: dict[str, Path],
+    files_b: dict[str, Path],
+    values: bool,
+) -> list[str]:
+    """Write the lines of one kind: its counts, its records and its files that differ.
+
+    Parameters
+    ----------
+    kind : str
+        The kind.
+    found : dict
+        What :func:`_compare_kind` found.
+    files_a, files_b : dict of str to Path
+        The files of A and of B, by their names.
+    values : bool
+        False to print no value taken from a file.
+
+    Returns
+    -------
+    list[str]
+        The lines. Those under the line of counts begin with two spaces.
+    """
+    differ = found["differ"]
+    only_a = found["only_a"]
+    only_b = found["only_b"]
+    both = found["equal"] + len(differ)
+    if kind == "statements" and not differ and not only_a and not only_b:
+        return [
+            f"statements: {both} in both, equal (times, commit and version left out)"
+        ]
+
+    line = (
+        f"{kind}: {_count(both, 'file', 'files')} in both: {found['equal']} equal,"
+        f" {_count(len(differ), 'differs', 'differ')}; {len(only_a)} only in A;"
+        f" {len(only_b)} only in B"
+    )
+    if kind == "statements":
+        line += " (times, commit and version left out)"
+    lines = [line]
+    for words, key in (
+        ("records whose results differ", "records_differ"),
+        ("records only in A", "records_only_a"),
+        ("records only in B", "records_only_b"),
+    ):
+        if found[key]:
+            lines.append(f"  {words}: {_listed(sorted(found[key]))}")
+    if only_a:
+        lines.append(f"  files only in A: {_listed(only_a)}")
+    if only_b:
+        lines.append(f"  files only in B: {_listed(only_b)}")
+    for name in differ[:SHOWN]:
+        description = found["descriptions"].get(name)
+        if description is None:
+            description = _describe(kind, name, files_a[name], files_b[name], values)
+        lines.append(f"  {name}: {description}")
+    if len(differ) > SHOWN:
+        lines.append(f"  and {len(differ) - SHOWN} more files that differ")
+    return lines
+
+
+def _same_bytes(path_a: Path, path_b: Path) -> bool:
+    """Say whether two files hold the same bytes; two ``.gz`` files decompressed.
+
+    ``filecmp.cmp`` compares the sizes first, then the bytes.
+
+    Parameters
+    ----------
+    path_a, path_b : Path
+        The two files.
+
+    Returns
+    -------
+    bool
+        True if they hold the same bytes.
+
+    Raises
+    ------
+    CompareError
+        If a ``.gz`` file is not a whole gzip file.
+    """
+    if not path_a.name.endswith(".gz"):
+        return filecmp.cmp(path_a, path_b, shallow=False)
+    with gzip.open(path_a, "rb") as file_a, gzip.open(path_b, "rb") as file_b:
+        while True:
+            block_a = _decompressed_block(file_a, path_a)
+            block_b = _decompressed_block(file_b, path_b)
+            if block_a != block_b:
+                return False
+            if not block_a:
+                return True
+
+
+def _decompressed_block(file: gzip.GzipFile, path: Path) -> bytes:
+    """Read the next block of a gzip file, decompressed.
+
+    Parameters
+    ----------
+    file : gzip.GzipFile
+        The file, open.
+    path : Path
+        Its path, for the words of an error.
+
+    Returns
+    -------
+    bytes
+        Up to ``_BLOCK`` bytes; none at the end of the file.
+
+    Raises
+    ------
+    CompareError
+        If the file is not a whole gzip file.
+    """
+    try:
+        return file.read(_BLOCK)
+    except (gzip.BadGzipFile, EOFError, zlib.error) as error:
+        raise CompareError(f"{path} is not a whole gzip file: {error}") from error
+
+
+def _describe(kind: str, name: str, path_a: Path, path_b: Path, values: bool) -> str:
+    """Say how two files of the same name differ.
+
+    A statement and a JSON file are described by their leaves, a Parquet
+    file and a CSV file by their rows, columns and cells; another file, or
+    one that cannot be read in its form, by its size.
+
+    Parameters
+    ----------
+    kind : str
+        The kind of the files.
+    name : str
+        Their name under ``results/``.
+    path_a, path_b : Path
+        The file in A and in B.
+    values : bool
+        False to print no value taken from a file.
+
+    Returns
+    -------
+    str
+        The words that follow the name in the report.
+    """
+    if kind == "statements":
+        return _describe_json(path_a, path_b, values, LEFT_OUT_OF_STATEMENTS)
+    if name.endswith(".json"):
+        return _describe_json(path_a, path_b, values, ())
+    if name.endswith(".parquet"):
+        frame_a = _read_parquet(path_a)
+        frame_b = _read_parquet(path_b)
+    elif _is_table(name):
+        frame_a = _read_table(path_a)
+        frame_b = _read_table(path_b)
+    else:
+        return _bytes_differ(path_a, path_b)
+    if frame_a is None or frame_b is None:
+        return _bytes_differ(path_a, path_b)
+    return _describe_frame(frame_a, frame_b, path_a, path_b, values)
+
+
+def _bytes_differ(path_a: Path, path_b: Path) -> str:
+    """Say that two files differ, with their sizes.
+
+    Parameters
+    ----------
+    path_a, path_b : Path
+        The file in A and in B.
+
+    Returns
+    -------
+    str
+        ``bytes differ (A <size>, B <size>)``, the sizes in bytes.
+    """
+    return f"bytes differ (A {path_a.stat().st_size}, B {path_b.stat().st_size})"
+
+
+def _read_parquet(path: Path) -> pd.DataFrame | None:
+    """Read a Parquet file.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Its table; None if it is not a Parquet file.
+    """
+    try:
+        return pd.read_parquet(path)
+    except ValueError:  # not a Parquet file
+        return None
+
+
+def _read_table(path: Path) -> pd.DataFrame | None:
+    """Read a CSV file, gzipped or not, each value as text.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+
+    Returns
+    -------
+    pandas.DataFrame or None
+        Its table, an empty cell as an empty text; None if it is not a
+        table (empty, not text, or not CSV).
+
+    Raises
+    ------
+    CompareError
+        If a gzipped file is not whole.
+    """
+    try:
+        return pd.read_csv(path, dtype=str, keep_default_na=False)
+    except ValueError:  # empty, or not a table, or not text
+        return None
+    except (gzip.BadGzipFile, EOFError, zlib.error) as error:
+        raise CompareError(f"{path} is not a whole gzip file: {error}") from error
+
+
+def _shown(value: object) -> str:
+    """Write a value of a cell as the report shows it.
+
+    Parameters
+    ----------
+    value : object
+        The value.
+
+    Returns
+    -------
+    str
+        A text in quotes, as Python writes it (``'trace'``, and ``''`` for
+        an empty one); a number as it is (``13.95``, ``nan``).
+    """
+    if isinstance(value, str):
+        return repr(value)
+    return str(value)
+
+
+def _rows(frame: pd.DataFrame, columns: list) -> list[list]:
+    """Give the rows of a table, each as a list of its values.
+
+    Parameters
+    ----------
+    frame : pandas.DataFrame
+        The table.
+    columns : list
+        The columns to give, in this order.
+
+    Returns
+    -------
+    list[list]
+        A list of the values of ``columns`` for each row, in order.
+    """
+    by_column = [frame[column].tolist() for column in columns]
+    rows = []
+    for position in range(len(frame)):
+        rows.append([values[position] for values in by_column])
+    return rows
+
+
+def _add(found: dict, item: str) -> None:
+    """Count a difference, and keep its words if fewer than ``VALUES_SHOWN`` are kept.
+
+    Parameters
+    ----------
+    found : dict
+        The count: ``count``, how many differences were found, and
+        ``shown``, the words of the first ``VALUES_SHOWN`` of them.
+    item : str
+        The words of the difference, such as ``row 5, qc: 1.2 -> 1.3``.
+    """
+    found["count"] += 1
+    if len(found["shown"]) < VALUES_SHOWN:
+        found["shown"].append(item)
+
+
+def _found_parts(found: dict) -> list[str]:
+    """Give the differences kept, then how many more there are.
+
+    Parameters
+    ----------
+    found : dict
+        The count: ``count``, how many differences were found, and
+        ``shown``, the words of the first ``VALUES_SHOWN`` of them.
+
+    Returns
+    -------
+    list[str]
+        The words of each difference kept, and ``and <n> more`` if there are
+        more.
+    """
+    parts = list(found["shown"])
+    if found["count"] > len(found["shown"]):
+        parts.append(f"and {found['count'] - len(found['shown'])} more")
+    return parts
+
+
+def _add_cells(
+    found: dict,
+    rows_a: list[list],
+    rows_b: list[list],
+    columns: list,
+    where: str,
+    values: bool,
+) -> None:
+    """Count each cell that differs between two lists of rows.
+
+    Rows are compared by their place, from 0 as pandas counts them, as far
+    as both lists have rows. A cell differs where the two values are not
+    written the same (see :func:`_shown`): 1 and 1.0 differ.
+
+    Parameters
+    ----------
+    found : dict
+        The count: ``count``, how many differences were found, and
+        ``shown``, the words of the first ``VALUES_SHOWN`` of them.
+    rows_a, rows_b : list of list
+        The rows of A and of B, each the values of ``columns``.
+    columns : list
+        The names of the columns.
+    where : str
+        The words that begin each difference, such as ``record 9, ``.
+    values : bool
+        False to name the cell without its values.
+    """
+    for row in range(min(len(rows_a), len(rows_b))):
+        for column, value_a, value_b in zip(
+            columns, rows_a[row], rows_b[row], strict=True
+        ):
+            if _shown(value_a) != _shown(value_b):
+                item = f"{where}row {row}, {column}"
+                if values:
+                    item += f": {_shown(value_a)} -> {_shown(value_b)}"
+                _add(found, item)
+
+
+def _column_parts(columns_a: list, columns_b: list) -> list[str]:
+    """Say how the columns of two tables differ.
+
+    Parameters
+    ----------
+    columns_a, columns_b : list
+        The names of the columns of A and of B, in order.
+
+    Returns
+    -------
+    list[str]
+        The columns on one side only, and whether the others stand in
+        another order; empty if the columns are the same.
+    """
+    parts = []
+    only_a = [str(column) for column in columns_a if column not in columns_b]
+    only_b = [str(column) for column in columns_b if column not in columns_a]
+    if only_a:
+        parts.append(f"columns only in A: {', '.join(only_a)}")
+    if only_b:
+        parts.append(f"columns only in B: {', '.join(only_b)}")
+    common_a = [column for column in columns_a if column in columns_b]
+    common_b = [column for column in columns_b if column in columns_a]
+    if common_a != common_b:
+        parts.append("the columns stand in another order")
+    return parts
+
+
+def _describe_frame(
+    frame_a: pd.DataFrame,
+    frame_b: pd.DataFrame,
+    path_a: Path,
+    path_b: Path,
+    values: bool,
+) -> str:
+    """Say how two tables differ, row by row: Parquet files, or CSV files of no record.
+
+    Parameters
+    ----------
+    frame_a, frame_b : pandas.DataFrame
+        The table of A and of B.
+    path_a, path_b : Path
+        Their files, for their sizes.
+    values : bool
+        False to name each cell that differs without its values.
+
+    Returns
+    -------
+    str
+        The rows of each, the columns on one side only, the columns whose
+        type changed, and the first ``VALUES_SHOWN`` cells that differ
+        (``row 5, qc: 1.234 -> 1.235``), with ``; `` between two.
+    """
+    columns_a = list(frame_a.columns)
+    columns_b = list(frame_b.columns)
+    common = [column for column in columns_a if column in columns_b]
+    parts = [f"rows A {len(frame_a)}, B {len(frame_b)}"]
+    parts += _column_parts(columns_a, columns_b)
+    for column in common:
+        type_a = str(frame_a[column].dtype)
+        type_b = str(frame_b[column].dtype)
+        if type_a != type_b:
+            parts.append(f"type of {column}: {type_a} -> {type_b}")
+    found = {"count": 0, "shown": []}
+    _add_cells(
+        found, _rows(frame_a, common), _rows(frame_b, common), common, "", values
+    )
+    parts += _found_parts(found)
+    if len(parts) == 1 and len(frame_a) == len(frame_b):
+        parts.append(f"the values are the same; {_bytes_differ(path_a, path_b)}")
+    return "; ".join(parts)
+
+
+def _rows_by_record(table: pd.DataFrame, columns: list) -> dict[int, list[list]] | None:
+    """Give the rows of each record of a CSV file of many records.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame
+        The table, each value as text, with a column ``nzgd_id``.
+    columns : list
+        The columns of each row to give.
+
+    Returns
+    -------
+    dict of int to list of list, or None
+        The rows of each record, in the order of the file, by NZGD's id;
+        None if an ``nzgd_id`` is not a whole number.
+    """
+    by_record = {}
+    for text, row in zip(table["nzgd_id"].tolist(), _rows(table, columns), strict=True):
+        record = _whole_number(text)
+        if record is None:
+            return None
+        if record not in by_record:
+            by_record[record] = []
+        by_record[record].append(row)
+    return by_record
+
+
+def _records_in(path: Path) -> set[int]:
+    """Give the records that have rows in a CSV file.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+
+    Returns
+    -------
+    set of int
+        NZGD's ids of its rows; none if it is not a CSV file of records.
+    """
+    table = _read_table(path)
+    if table is None or "nzgd_id" not in table.columns:
+        return set()
+    by_record = _rows_by_record(table, [])
+    if by_record is None:
+        return set()
+    return set(by_record)
+
+
+def _compare_rows(
+    path_a: Path | None,
+    path_b: Path | None,
+    records: set[int] | None,
+    values: bool,
+) -> dict | None:
+    """Compare a CSV file of many records, record by record.
+
+    Each file is read as text, and the list of rows of each record is
+    compared, in the columns of both. A file on one side only is compared
+    with no rows.
+
+    Parameters
+    ----------
+    path_a, path_b : Path or None
+        The file in A and in B; None on a side without it.
+    records : set of int or None
+        The chosen records, whose rows alone are compared; None for all.
+    values : bool
+        False to print no value taken from a file.
+
+    Returns
+    -------
+    dict or None
+        ``same`` (the same columns, and the same rows for each record),
+        ``records_a`` and ``records_b`` (the records with rows on each
+        side), ``changed`` (the records whose rows differ) and
+        ``description`` (the words of the report). None if a file is not a
+        table, or has no column ``nzgd_id``, or one that is not of whole
+        numbers.
+    """
+    table_a = None
+    table_b = None
+    if path_a is not None:
+        table_a = _read_table(path_a)
+        if table_a is None or "nzgd_id" not in table_a.columns:
+            return None
+    if path_b is not None:
+        table_b = _read_table(path_b)
+        if table_b is None or "nzgd_id" not in table_b.columns:
+            return None
+    # A side without the file has the columns of the other, and no rows.
+    if table_a is None and table_b is not None:
+        table_a = table_b.iloc[0:0]
+    if table_b is None and table_a is not None:
+        table_b = table_a.iloc[0:0]
+    if table_a is None or table_b is None:
+        return None
+    if records is not None:
+        chosen = [str(record) for record in records]
+        table_a = table_a[table_a["nzgd_id"].isin(chosen)]
+        table_b = table_b[table_b["nzgd_id"].isin(chosen)]
+
+    columns_a = list(table_a.columns)
+    columns_b = list(table_b.columns)
+    common = [column for column in columns_a if column in columns_b]
+    rows_a = _rows_by_record(table_a, common)
+    rows_b = _rows_by_record(table_b, common)
+    if rows_a is None or rows_b is None:
+        return None
+    changed = set()
+    for record in set(rows_a) | set(rows_b):
+        if rows_a.get(record) != rows_b.get(record):
+            changed.add(record)
+
+    parts = [f"rows A {len(table_a)}, B {len(table_b)}"]
+    parts += _column_parts(columns_a, columns_b)
+    found = {"count": 0, "shown": []}
+    for record in sorted(changed):
+        of_a = rows_a.get(record, [])
+        of_b = rows_b.get(record, [])
+        if len(of_a) != len(of_b):
+            _add(found, f"record {record}: rows A {len(of_a)}, B {len(of_b)}")
+        _add_cells(found, of_a, of_b, common, f"record {record}, ", values)
+    parts += _found_parts(found)
+    if len(parts) == 1 and path_a is not None and path_b is not None:
+        parts.append(
+            f"the rows of each record are the same; {_bytes_differ(path_a, path_b)}"
+        )
+    return {
+        "same": columns_a == columns_b and not changed,
+        "records_a": set(rows_a),
+        "records_b": set(rows_b),
+        "changed": changed,
+        "description": "; ".join(parts),
+    }
+
+
+def _leaves(value: object, path: str, leaves: dict[str, str]) -> None:
+    """Add each leaf of a JSON value to ``leaves``, by its path.
+
+    A leaf is a value that holds no other: a number, a text, true, false,
+    null, or an empty list or object. Its path names the keys and the
+    places in lists that lead to it: ``/tests/0/n_value``. The function
+    calls itself for each value inside a list or an object.
+
+    Parameters
+    ----------
+    value : object
+        The value, as ``json.loads`` gives it.
+    path : str
+        The path of the value; empty for the whole file.
+    leaves : dict of str to str
+        Where each leaf is added, as JSON text (``"trace"``, ``12``).
+    """
+    if isinstance(value, dict) and value:
+        for key, item in value.items():
+            _leaves(item, f"{path}/{key}", leaves)
+    elif isinstance(value, list) and value:
+        for place, item in enumerate(value):
+            _leaves(item, f"{path}/{place}", leaves)
+    else:
+        leaves[path or "/"] = json.dumps(value, ensure_ascii=False)
+
+
+def _statement_leaves(path: Path, left_out: tuple[str, ...]) -> dict[str, str] | None:
+    """Give the leaves of a JSON file, without some keys at its top.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+    left_out : tuple of str
+        The keys at the top of the file that are not given, such as
+        ``LEFT_OUT_OF_STATEMENTS``.
+
+    Returns
+    -------
+    dict of str to str, or None
+        Each leaf, by its path, as JSON text (see :func:`_leaves`); None if
+        the file is not JSON.
+    """
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:  # not JSON, or not text
+        return None
+    if isinstance(document, dict):
+        for key in left_out:
+            document.pop(key, None)
+    leaves = {}
+    _leaves(document, "", leaves)
+    return leaves
+
+
+def _same_statement(path_a: Path, path_b: Path) -> bool:
+    """Say whether two statements are equal, but for their times, commit and version.
+
+    Parameters
+    ----------
+    path_a, path_b : Path
+        The statement in A and in B.
+
+    Returns
+    -------
+    bool
+        True if their leaves are equal without ``LEFT_OUT_OF_STATEMENTS``;
+        where one is not JSON, if their bytes are equal.
+    """
+    leaves_a = _statement_leaves(path_a, LEFT_OUT_OF_STATEMENTS)
+    leaves_b = _statement_leaves(path_b, LEFT_OUT_OF_STATEMENTS)
+    if leaves_a is None or leaves_b is None:
+        return _same_bytes(path_a, path_b)
+    return leaves_a == leaves_b
+
+
+def _describe_json(
+    path_a: Path, path_b: Path, values: bool, left_out: tuple[str, ...]
+) -> str:
+    """Say how two JSON files differ: their first leaves that differ, by path.
+
+    Parameters
+    ----------
+    path_a, path_b : Path
+        The file in A and in B.
+    values : bool
+        False to name each leaf that differs without its values.
+    left_out : tuple of str
+        The keys at the top of the files that are not compared.
+
+    Returns
+    -------
+    str
+        Such as ``/tests/0/n_value: 12 -> 13``; a leaf on one side only is
+        shown beside ``(none)``, or followed by ``(only in A)`` without
+        values. A file that is not JSON is described by its size.
+    """
+    leaves_a = _statement_leaves(path_a, left_out)
+    leaves_b = _statement_leaves(path_b, left_out)
+    if leaves_a is None or leaves_b is None:
+        return _bytes_differ(path_a, path_b)
+    found = {"count": 0, "shown": []}
+    for path, leaf in leaves_a.items():
+        if path not in leaves_b:
+            _add(
+                found, f"{path}: {leaf} -> (none)" if values else f"{path} (only in A)"
+            )
+        elif leaf != leaves_b[path]:
+            _add(found, f"{path}: {leaf} -> {leaves_b[path]}" if values else path)
+    for path, leaf in leaves_b.items():
+        if path not in leaves_a:
+            _add(
+                found, f"{path}: (none) -> {leaf}" if values else f"{path} (only in B)"
+            )
+    parts = _found_parts(found)
+    if not parts:
+        return f"the leaves are the same; {_bytes_differ(path_a, path_b)}"
+    return "; ".join(parts)
+
+
+def _chosen_records(folder: Path) -> dict | None:
+    """Read the file of chosen records of a folder of results, if it holds one.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder of results.
+
+    Returns
+    -------
+    dict or None
+        What the file holds (see ``result_files.CHOSEN_RECORDS``); None if
+        the folder holds no such file.
+
+    Raises
+    ------
+    CompareError
+        If the file cannot be read, names no list of records or a kind that
+        is not known, or its extraction did not end.
+    """
+    path = folder / CHOSEN_RECORDS
+    if not path.is_file():
+        return None
+    try:
+        chosen = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise CompareError(
+            f"{path} cannot be read as a file of chosen records"
+        ) from error
+    if not isinstance(chosen, dict) or not _whole_numbers(chosen.get("records")):
+        raise CompareError(f"{path} names no list of chosen records")
+    if chosen.get("ended_at") is None:
+        raise CompareError(
+            f"{folder} holds chosen records whose extraction did not end"
+        )
+    kinds = chosen.get("kinds")
+    if isinstance(kinds, list):
+        for kind in kinds:
+            if kind not in EXTRACTION_KINDS:
+                raise CompareError(
+                    f"{path} names a kind of extraction that is not known: {kind}"
+                )
+    return chosen
+
+
+def _whole_numbers(value: object) -> bool:
+    """Say whether a value of a JSON file is a list of whole numbers.
+
+    Parameters
+    ----------
+    value : object
+        The value.
+
+    Returns
+    -------
+    bool
+        True for a list whose items are all whole numbers (not true or
+        false).
+    """
+    if not isinstance(value, list):
+        return False
+    for item in value:
+        if not isinstance(item, int) or isinstance(item, bool):
+            return False
+    return True
+
+
+def _chosen_of_both(
+    chosen_a: dict | None, chosen_b: dict | None
+) -> tuple[set[int], list[str]]:
+    """Give the chosen records, and the kinds extracted for them.
+
+    Parameters
+    ----------
+    chosen_a, chosen_b : dict or None
+        The files of chosen records of A and of B; one at least is not None.
+
+    Returns
+    -------
+    tuple[set[int], list[str]]
+        The records, and the kinds that the files name (where both name
+        kinds, those of both). A file that names no kind stands for every
+        kind of extraction.
+
+    Raises
+    ------
+    CompareError
+        If both sides hold chosen records, and not the same.
+    """
+    sides = [chosen for chosen in (chosen_a, chosen_b) if chosen is not None]
+    records = set(sides[0]["records"])
+    kinds = list(EXTRACTION_KINDS)
+    for chosen in sides:
+        if set(chosen["records"]) != records:
+            raise CompareError("the two folders hold other chosen records")
+        named = chosen.get("kinds")
+        if isinstance(named, list) and named:
+            kinds = [kind for kind in kinds if kind in named]
+    return records, kinds
+
+
+def _has_record_column(path: Path) -> bool:
+    """Say whether a CSV file has the column ``nzgd_id``, by its first line alone.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+
+    Returns
+    -------
+    bool
+        True if its first line names the column.
+    """
+    try:
+        return "nzgd_id" in pd.read_csv(path, nrows=0).columns
+    except ValueError:  # empty, or not a table
+        return False
+
+
+def _of_the_chosen(
+    names: list[str],
+    files_a: dict[str, Path],
+    files_b: dict[str, Path],
+    records: set[int],
+    kinds: list[str],
+) -> tuple[list[str], list[str]]:
+    """Choose the files to compare when a side holds chosen records only.
+
+    Compared: the file of a chosen record, and a CSV file of many records,
+    of a kind extracted for them. Left out, and named: a statement, the
+    record index, and any other file of no record. Not compared, and not
+    named: the file of another record, and a file of a kind not extracted
+    for them.
+
+    Parameters
+    ----------
+    names : list of str
+        The names of the files on either side, in the order of the report.
+    files_a, files_b : dict of str to Path
+        The files of A and of B, by their names.
+    records : set of int
+        The chosen records.
+    kinds : list of str
+        The kinds extracted for them.
+
+    Returns
+    -------
+    tuple[list[str], list[str]]
+        The names to compare, and the names left out, in the order given.
+    """
+    compared = []
+    left_out = []
+    for name in names:
+        kind = _kind(name)
+        record = _record_of(name)
+        if kind not in EXTRACTION_KINDS:
+            left_out.append(name)
+        elif kind not in kinds:
+            continue
+        elif record is not None:
+            if record in records:
+                compared.append(name)
+        elif _is_table(name) and _has_record_column(files_a.get(name) or files_b[name]):
+            compared.append(name)
+        else:
+            left_out.append(name)
+    return compared, left_out
+
+
+def _chosen_lines(
+    chosen_a: dict | None,
+    chosen_b: dict | None,
+    records: set[int],
+    kinds: list[str],
+    files_a: dict[str, Path],
+    files_b: dict[str, Path],
+) -> list[str]:
+    """Say which side holds chosen records, which, and whether the indexes agree.
+
+    Parameters
+    ----------
+    chosen_a, chosen_b : dict or None
+        The files of chosen records of A and of B; one at least is not None.
+    records : set of int
+        The chosen records.
+    kinds : list of str
+        The kinds extracted for them.
+    files_a, files_b : dict of str to Path
+        The files of A and of B, by their names.
+
+    Returns
+    -------
+    list[str]
+        A line that names the chosen records; and a note where the record
+        index of the other side is not the one the chosen records were
+        extracted from, by its SHA-256.
+    """
+    if chosen_a is not None and chosen_b is not None:
+        who = "A and B hold"
+    elif chosen_a is not None:
+        who = "A holds"
+    else:
+        who = "B holds"
+    of_kinds = ""
+    if kinds != list(EXTRACTION_KINDS):
+        of_kinds = f" of the kinds {', '.join(kinds)}"
+    words = f"{who} the chosen records {_listed(sorted(records))}{of_kinds}"
+    lines = [f"{words}: only their files and their rows are compared"]
+
+    if chosen_a is not None and chosen_b is not None:
+        if chosen_a.get("record_index_sha256") != chosen_b.get("record_index_sha256"):
+            lines.append(
+                "note: the chosen records of A and B were extracted from other record"
+                " indexes (another SHA-256)"
+            )
+        return lines
+    if chosen_a is not None:
+        recorded = chosen_a.get("record_index_sha256")
+        side, other, index = "A", "B", files_b.get("record_index.csv.gz")
+    elif chosen_b is not None:
+        recorded = chosen_b.get("record_index_sha256")
+        side, other, index = "B", "A", files_a.get("record_index.csv.gz")
+    else:
+        return lines
+    if index is None:
+        lines.append(
+            f"note: {other} holds no record index to check the chosen records of {side}"
+            " against"
+        )
+    elif sha256_file(index) != recorded:
+        lines.append(
+            f"note: the record index of {other} is not the one that the chosen records"
+            f" of {side} were extracted from (another SHA-256)"
+        )
+    return lines
