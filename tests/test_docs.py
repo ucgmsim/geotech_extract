@@ -14,8 +14,9 @@ its reader. The tests here check, in every document:
   (``from geotech_extract.sync.common import read_key``) is in that module;
   each ``read.<name>(`` in it is in ``read``. The scripts are not run;
 - each ``py`` block is an excerpt of the code, not a script: it has at most
-  six lines, and the pointer nearest above it, in its section, names the
-  definition that holds its lines, together and as they are;
+  six lines, one of them at least with a name in it, and the pointer
+  nearest above it, in its section, names the definition that holds its
+  lines, together and as they are (a class holds the lines of its methods);
 - each pointer ``path/to/file.py::name``, wherever it stands in a piece of
   code, names a file and a name defined at the top of that file or in a
   class of it;
@@ -39,9 +40,9 @@ its reader. The tests here check, in every document:
   class, a constant, a field), or a script that the page tells its reader
   to save, just before the script (``run_query.py``); a name that ends with
   ``_`` begins one of these (``model_``). It may also be a name of Python
-  itself: a keyword (``yield``), a built-in name (``help``), a module that is
-  installed (``fcntl``), or a name in such a module (``functools.partial``),
-  which the page on changing the code explains. Words in lower case with spaces
+  itself that ``NAMES_OF_PYTHON`` lists, such as ``yield`` or
+  ``functools.partial``, which the page on changing the code explains.
+  Words in lower case with spaces
   are among these or inside a string of the code. A section,
   ``[parameters.cpt]``, is a section of ``config.toml``. A path that begins
   with a folder of a workspace or of the sync's folder (``results/``,
@@ -71,13 +72,11 @@ sentence says in words.
 """
 
 import ast
-import builtins
 import functools
 import importlib
 import importlib.util
 import inspect
 import json
-import keyword
 import os
 import re
 import shlex
@@ -174,6 +173,29 @@ EXCERPT = "py"
 ``python`` block is a script that a reader copies and runs."""
 MOST_EXCERPT_LINES = 6
 """The most lines an excerpt of the code may have."""
+_A_NAME = re.compile(r"[A-Za-z_]\w*")
+
+NAMES_OF_PYTHON = frozenset(
+    {
+        # keywords
+        "as",
+        "class",
+        "def",
+        "yield",
+        # a built-in function, and names in modules of Python's own library
+        "help",
+        "fcntl.flock",
+        "functools.lru_cache",
+        "functools.partial",
+    }
+)
+"""The names of Python itself that a guide may write as a piece of code.
+
+The page on changing the code explains them. Each is listed here by hand,
+and none is looked up: to look a name up, its module would be imported,
+and importing a module runs its code. Add a name here when a guide
+explains it.
+"""
 
 
 class Block(NamedTuple):
@@ -759,36 +781,6 @@ def _is_a_known_path(path: str, known: set[str]) -> bool:
     return False
 
 
-def _is_a_name_of_python(name: str) -> bool:
-    """Say whether a name is one of Python itself, or of a module that is installed.
-
-    It is a keyword (``yield``, ``with``), a built-in name (``help``), a
-    module (``fcntl``), or a name in a module, found through it
-    (``functools.partial``, ``pytest.mark.parametrize``). The module is
-    imported to look. The page on changing the code names these.
-    """
-    if keyword.iskeyword(name) or keyword.issoftkeyword(name):
-        return True
-    if hasattr(builtins, name):
-        return True
-    parts = name.split(".")
-    try:
-        if importlib.util.find_spec(parts[0]) is None:
-            return False
-        found: object = importlib.import_module(parts[0])
-    except ImportError:
-        return False
-    for number, part in enumerate(parts[1:], start=2):
-        if hasattr(found, part):
-            found = getattr(found, part)
-            continue
-        try:  # a module under the one before, which is not imported with it
-            found = importlib.import_module(".".join(parts[:number]))
-        except ImportError:
-            return False
-    return True
-
-
 def _unknown(
     kind: str, code: str, practice: SimpleNamespace, scripts: set[str]
 ) -> str | None:
@@ -822,7 +814,7 @@ def _unknown(
         kind == "name"
         and code not in practice.names | scripts
         and not begins
-        and not _is_a_name_of_python(code)
+        and code not in NAMES_OF_PYTHON
     ):
         return (
             "no table, column, word of the vocabulary, file, column of a result"
@@ -1024,12 +1016,14 @@ def _pointer_above(block: Block) -> tuple[str, str] | None:
 def _excerpt_problem(block: Block) -> str | None:
     """Say what is wrong with an excerpt of the code, if anything.
 
-    An excerpt has at most MOST_EXCERPT_LINES lines. The pointer nearest
-    above it, in its section, names a definition of a file (a function, a
-    class or a name given a value), and the excerpt's lines stand in that
-    definition, its decorators included, together and as they are. Only the
-    indent of the lines may differ: an excerpt of a method can begin at the
-    left.
+    An excerpt has at most MOST_EXCERPT_LINES lines, and a name of the code
+    in one of them at least: a block that is empty, or only a bracket, shows
+    nothing. The pointer nearest above it, in its section, names a
+    definition of a file (a function, a class or a name given a value), and
+    the excerpt's lines stand in that definition, its decorators included,
+    together and as they are. A class holds its methods, so the pointer may
+    name the class above the lines of one of its methods. Only the indent of
+    the lines may differ: an excerpt of a method can begin at the left.
     """
     pointer = _pointer_above(block)
     if pointer is None:
@@ -1042,6 +1036,8 @@ def _excerpt_problem(block: Block) -> str | None:
     shown = block.text.rstrip("\n").split("\n")
     if len(shown) > MOST_EXCERPT_LINES:
         return f"it has {len(shown)} lines, more than {MOST_EXCERPT_LINES}"
+    if not any(_A_NAME.search(line) for line in shown):
+        return "no line of it holds a name of the code: it shows nothing"
     decorators = getattr(definition, "decorator_list", [])
     first = min([definition.lineno, *(node.lineno for node in decorators)])
     lines = file.read_text().split("\n")[first - 1 : definition.end_lineno]
@@ -1073,6 +1069,16 @@ def test_changing_the_code_shows_excerpts_of_the_code() -> None:
     """The page on changing the code shows the Python it explains, from the code."""
     blocks = _fenced_blocks(CHANGING_THE_CODE) if CHANGING_THE_CODE.exists() else []
     assert sum(block.language == EXCERPT for block in blocks) >= 15
+
+
+def test_claude_md_only_brings_in_agents_md() -> None:
+    """CLAUDE.md is the one line that brings AGENTS.md in, and AGENTS.md is there.
+
+    Claude Code reads CLAUDE.md; every other assistant reads AGENTS.md. A
+    rule written in CLAUDE.md would reach one assistant only.
+    """
+    assert (ROOT / "CLAUDE.md").read_text() == "@AGENTS.md\n"
+    assert (ROOT / "AGENTS.md").is_file()
 
 
 def test_a_path_named_in_a_guide_exists() -> None:
