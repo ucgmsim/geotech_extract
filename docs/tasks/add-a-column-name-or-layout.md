@@ -3,27 +3,46 @@
 - **What this page is for:** it teaches the package a name of a column of
   a CPT table that it does not know, so that a sheet that gave no trace
   gives one. It also says how to teach it a new label of a supplemental
-  value. Then it shows how to prove that nothing else changed.
+  value. Then it shows how to prove that the right columns were read, and
+  that nothing else changed.
 - **When you need it:** a sheet of a CPT record gave no trace, and its
   row in `results/cpt_sheets.csv` says that the header names no column it
   knows; or a label that should be read is listed in
   `results/supplemental_values/supplemental_unread.csv`.
 - **Before you start:** a workspace that was built at least once (it has
   `results/`, `databases/` and its registry of ids), room on the disk for
-  a copy of its `results/` and `databases/`, and the Python of the
-  environment where the package is installed.
+  a copy of its `results/`, `databases/` and `reports/`, and the Python of
+  the environment where the package is installed.
+
+**The commands on this page.** `gex` and `python` are the commands of the
+environment where the package is installed. If you work in a clone of the
+repository, write `uv run gex` and `uv run python` in place of them, in
+the folder of the clone. Then give the workspace by its full path, and
+write the full path of the workspace in each script, because a short path
+starts at the folder where you run the command.
 
 A table of a sounding is read only if its header names a listed
 [column name combination](../glossary.md#column-name-combination): the
 names of the depth, the cone resistance, the sleeve friction and the pore
-pressure that are known to stand together in one header. A name is never
-looked for inside other words, and no column is chosen by its values. So
-a new way to write a header needs a new combination in the list.
+pressure that are known to stand together in one header. (This holds
+while `take_unlisted_column_name_combinations` is `false`, as the package
+sets it.) A name is never looked for inside other words, and no column is
+chosen by its values. So a new way to write a header needs a new
+combination in the list. On this page, a "layout" is such a set of names
+in a header. Other layouts, such as a table in another place or in another
+form, need a change of the code: see
+[Where this page ends](#where-this-page-ends).
 
-The example on this page is a made-up workbook whose header is
-`Penetration (m) | Cone tip resistance (MPa) | Sleeve resistance (MPa) | Pore pressure u2 (MPa)`.
+The example on this page is a made-up workbook of record 40, whose header
+is:
+
+```text
+Penetration (m) | Cone tip resistance (MPa) | Sleeve resistance (MPa) | Pore pressure u2 (MPa)
+```
+
 None of these four names is a listed name of its quantity, so the sheet
-gives no trace.
+gives no trace. The outputs on this page come from a made-up workspace
+that holds this workbook. Your numbers will differ.
 
 ## Steps
 
@@ -37,8 +56,11 @@ import pandas as pd
 
 WORKSPACE = "my-workspace"
 
+# Read the report of the sheets, and keep the sheets that gave no trace.
 sheets = pd.read_csv(f"{WORKSPACE}/results/cpt_sheets.csv")
 no_trace = sheets[sheets["outcome"] == "no trace"]
+
+# Print three lines for each such sheet: where it is, why, and its header.
 for sheet in no_trace.to_dict("records"):
     print(sheet["nzgd_id"], sheet["file_name"], sheet["sheet_name"])
     print("   reason:", sheet["reason"])
@@ -60,8 +82,9 @@ lines of the sheet of the example:
    header: Penetration (m) | Cone tip resistance (MPa) | Sleeve resistance (MPa) | Pore pressure u2 (MPa)
 ```
 
-`header` holds the cells of the row that came nearest to a header,
-joined by ` | `. This page is for three reasons:
+`header` holds the cells of the row that came nearest to a header, joined
+by ` | `. Keep the list: you compare with it in step 5. This page is for
+three reasons:
 
 - `no row names two of the depth, the cone resistance and the sleeve friction`
 - `the header names no cone resistance` (or no depth, or no sleeve
@@ -70,49 +93,65 @@ joined by ` | `. This page is for three reasons:
   each name is known, but not in this combination. The reason gives the
   names as the package compares them.
 
-Other reasons (a file that cannot be opened, too few numbers, depths
-that do not change) are not about names: a new combination does not help.
+For any other reason, see [Where this page ends](#where-this-page-ends).
 
 ### 2. Write the four names as the package compares them
 
-Write each cell of the header so:
+The package reads each cell of the header so:
 
 - in lower case;
 - without its unit: `(m)`, `[MPa]`, `in kPa`, or a unit as the last word;
-- without a column number or a symbol in brackets, such as `(qc)`;
+- without a column number in brackets, such as `(1)`;
+- without a symbol in brackets, such as `(qc)`, but only if that symbol is
+  itself a listed name of the same quantity;
 - with each underscore, and each run of spaces, as one space.
+
+A cell is read as a name only if each thing in its brackets is a known
+unit of the right kind, a column number, or a listed name of the same
+quantity. Else the cell names nothing, even with your combination listed.
+These three cells name nothing:
+
+- `Cone tip resistance (qt) (MPa)`: `qt` is not a listed name of the cone
+  resistance. Do not list it as one: `qt` is the corrected cone
+  resistance, another quantity.
+- `Depth (mtrs)`: `mtrs` is not a known unit.
+- `Penetration (MPa)`: a depth cannot be in MPa.
+
+Such a header cannot be mended on this page: see
+[Where this page ends](#where-this-page-ends).
 
 Put the names in this order: depth, cone resistance, sleeve friction,
 pore pressure. The place of a name in the combination says its quantity.
-For a table without a pore pressure, give `""` as the fourth name. Give
-only the pore pressure at the shoulder of the cone (u2): the package
-stores no other. The example gives:
+**A name in the wrong place is not refused: the package then reads the
+wrong column.** Step 8 shows how to see it. For a table without a pore
+pressure, give `""` as the fourth name. Give only the pore pressure at the
+shoulder of the cone (u2): the package stores no other. The example gives:
 
 ```text
 ["penetration", "cone tip resistance", "sleeve resistance", "pore pressure u2"]
 ```
 
 A name can stand for one quantity only. Search
-`geotech_extract/resources/defaults.toml` for each of your names, with
-its quotes (`"penetration"`). If a name is listed there in another place
-of a combination, it stands for another quantity: do not use it (see
-[If it refuses](#if-it-refuses)). In the example, only
-`"pore pressure u2"` is listed already, and in the fourth place, as in
-yours: that is right.
+`geotech_extract/resources/defaults.toml` and the `config.toml` of your
+workspace for each of your names, with its quotes (`"penetration"`). If a
+name is listed there in another place of a combination, it stands for
+another quantity: do not use it (see [If it refuses](#if-it-refuses)). In
+the example, only `"pore pressure u2"` is listed already. It is listed in
+the fourth place, as in yours. That is right.
 
-### 3. Keep a copy of the results and the databases
+### 3. Keep a copy of the results, the databases and the reports
 
 You compare with this copy in step 8. Make it before you change
 anything:
 
 ```bash
 mkdir my-workspace-before
-cp -r my-workspace/results my-workspace/databases my-workspace-before/
+cp -r my-workspace/results my-workspace/databases my-workspace/reports my-workspace-before/
 ```
 
 The copy of a build of all of NZGD's data is large. See the size first
-with `du -sh my-workspace/results my-workspace/databases`, and the free
-room with `df -h .`.
+with `du -sh my-workspace/results my-workspace/databases my-workspace/reports`,
+and the free room with `df -h .`.
 
 ### 4. Add the combination: in the workspace, or in the package
 
@@ -123,7 +162,8 @@ the workspace come after those of the package.
   to try a name, or for files that only this workspace reads.
 - **The package's list, `geotech_extract/resources/defaults.toml`.**
   Every workspace reads it, and git keeps it. Use it for a name seen in
-  NZGD's files, once you know that it is right.
+  NZGD's files, once you know that it is right. A wrong combination there
+  is read wrongly in every later build of every workspace.
 
 **In the workspace.** Add these lines at the end of
 `my-workspace/config.toml`:
@@ -137,7 +177,8 @@ column_name_combinations = [
 
 If `config.toml` already has a line `[parameters.cpt]`, put only the
 line `column_name_combinations = [...]` under it. A TOML file cannot name
-one table twice.
+one table twice. If it already has a `column_name_combinations` list, add
+your combination as the last line of that list.
 
 **In the package.** Open `geotech_extract/resources/defaults.toml` in the
 repository. Find `column_name_combinations = [` under
@@ -152,11 +193,10 @@ where it was seen:
 
 The record's [NZGD's id](../glossary.md#nzgds-id) is enough. Do not
 write a file name or a person's name in the comment: they can hold
-personal data. Put the
-combination last because, when one header holds two combinations, the one
-listed first is taken: at the end, yours is taken only where no other
-fits. Then run the tests of the CPT stage and of the settings, in the
-repository:
+personal data. Put the combination last. If a header fits two
+combinations, the package takes the one higher in the list. At the end,
+yours is used only when no other fits. Then run the tests of the CPT
+stage and of the settings, in the repository:
 
 ```bash
 uv run pytest tests/cpt tests/test_parameters.py tests/test_config.py
@@ -174,16 +214,24 @@ You see a bar of progress, and no line that begins with `Error:`. Only
 the stage `cpt` reads the combinations, so you do not run
 `gex index my-workspace` again, nor the other stages.
 
-### 6. Build the databases again
+The command ends without an error even when every sheet failed. So run
+the script of step 1 again now, and compare with the list of step 1:
+
+- Your sheet is no longer in the list.
+- No other sheet is new in the list.
+- No reason begins with `ValueError:`. If one does, read
+  [A name listed for two quantities](#a-name-listed-for-two-quantities).
+
+### 6. Make the as-extracted database again
 
 ```bash
 gex build-db my-workspace
 ```
 
-This build reads the registry of ids of the builds before it, so every
-test keeps its id and only the new sounding gets a new one. The option
-that begins a new registry gives every test a new id: it is given once,
-for the very first build, and never again. So do not add
+`gex build-db my-workspace` reads the registry of ids of the builds before it, so
+every test keeps its id and only the new sounding gets a new one. The
+option that begins a new registry gives every test a new id: it is given
+once, for the very first build, and never again. So do not add
 `--first-build` here. You see two lines, such as:
 
 ```text
@@ -191,10 +239,10 @@ as_extracted.db: Summary(records=15, soundings=14, boreholes=0, profiles=0, dila
 site_context.db: {'record_place_name': 15, 'model': 5, 'record_model_value': 75}
 ```
 
-`soundings` is one more than before for each sheet that now gives a
-trace, and `retired` is 0.
+`retired` must be 0. `soundings` counts the soundings of
+`as_extracted.db`; step 8 shows which are new.
 
-### 7. Curate again, and run again the optional steps you use
+### 7. Curate again, and run again the optional commands you use
 
 ```bash
 gex curate my-workspace
@@ -204,22 +252,89 @@ The last line it prints begins with `curated.db:` and counts the records
 and the soundings. If the workspace had them, run again
 `gex summary my-workspace`, `gex vs30 my-workspace` and
 `gex combine my-workspace`. Before you combine, move the old
-`databases/combined.db` away: the command never writes over a file.
+`databases/combined.db` away: the command never writes over a file. If
+you made the combined file with the Vs30 estimates, move
+`databases/combined_with_vs30.db` away, and run
+`gex combine my-workspace --with-vs30` again.
 
-### 8. Show that the sheet gives a trace, and that nothing else changed
+### 8. Check the sheet, its columns, and that nothing else changed
 
-**The sheet.** Run the script of step 1 again. Your sheet is no longer
-in the list. Its row in `results/cpt_sheets.csv` now has `outcome`
-`trace`, your four names in `combination`, `True` in
-`combination_listed`, and the number of readings in `rows`.
+**The sheet.** Run the script of step 1 again. Your sheet is not in the
+list. Its row in `results/cpt_sheets.csv` now has `outcome` `trace`, your
+four names in `combination`, `True` in `combination_listed`, and the
+number of readings in `rows`.
 
-**The results.** Compare the two folders:
+**The columns.** Check that each name was read for the right quantity.
+Save this script as `check_columns.py`. Set `NZGD_ID` to NZGD's id of the
+record of your sheet:
+
+```python
+import pandas as pd
+
+WORKSPACE = "my-workspace"
+NZGD_ID = 40  # NZGD's id of the record of your sheet
+
+# The header that the package took for each quantity, from the report of the sheets.
+sheets = pd.read_csv(f"{WORKSPACE}/results/cpt_sheets.csv")
+for sheet in sheets[sheets["nzgd_id"] == NZGD_ID].to_dict("records"):
+    print(sheet["file_name"], sheet["sheet_name"], sheet["outcome"])
+    for quantity in ["depth", "qc", "fs", "u"]:
+        print(f"   {quantity:6} {sheet[quantity + '_header']}")
+
+# The middle value of each column of the trace, in metres and MPa.
+trace = pd.read_parquet(f"{WORKSPACE}/results/cpt_trace/{NZGD_ID}.parquet")
+print(trace[["Depth", "qc", "fs", "u"]].median().round(4).to_string())
+```
+
+```bash
+python check_columns.py
+```
+
+`qc` is the cone resistance, `fs` the sleeve friction and `u` the pore
+pressure. Open the sheet, and check that each header is the column of
+that quantity. In a trace, the cone resistance is many times the sleeve
+friction. For the example, with the right combination:
+
+```text
+CPT_40_Raw01.xlsx CPT Results trace
+   depth  Penetration (m)
+   qc     Cone tip resistance (MPa)
+   fs     Sleeve resistance (MPa)
+   u      Pore pressure u2 (MPa)
+Depth    0.4100
+qc       5.7715
+fs       0.0325
+u        0.0195
+```
+
+With `"sleeve resistance"` in the second place and
+`"cone tip resistance"` in the third, the sheet also gives a trace, and
+nothing refuses it. But the columns are exchanged:
+
+```text
+CPT_40_Raw01.xlsx CPT Results trace
+   depth  Penetration (m)
+   qc     Sleeve resistance (MPa)
+   fs     Cone tip resistance (MPa)
+   u      Pore pressure u2 (MPa)
+Depth    0.4100
+qc       0.0325
+fs       5.7715
+u        0.0195
+```
+
+If you see this, put the names in the right order, and run steps 5 to 8
+again.
+
+**The results and the reports.** Compare the folders with the copy:
 
 ```bash
 diff -rq my-workspace-before/results my-workspace/results
+diff -rq my-workspace-before/reports my-workspace/reports
 ```
 
-For the example, you see four lines:
+For the example, the first command prints four lines, and the second
+prints nothing:
 
 ```text
 Files my-workspace-before/results/cpt_sheets.csv and my-workspace/results/cpt_sheets.csv differ
@@ -231,8 +346,9 @@ Files my-workspace-before/results/statements/cpt.json and my-workspace/results/s
 These are the report of the sheets, the new trace of the record (it was
 in `failed_cpt_trace/` before), and the statement of the stage. The files
 of `supplemental_values/` can differ too, but only in the rows of the same
-record. Any other file in the list is a change to look at. To see the
-rows of the report that changed:
+record. A report of curation can differ where the new sounding takes part
+in a decision. Any other file in the list is a change to look at. To see
+the rows of the report of the sheets that changed:
 
 ```bash
 diff my-workspace-before/results/cpt_sheets.csv my-workspace/results/cpt_sheets.csv
@@ -241,7 +357,8 @@ diff my-workspace-before/results/cpt_sheets.csv my-workspace/results/cpt_sheets.
 Only the row of your sheet should be there.
 
 **The databases.** Save this script as `compare_databases.py` beside the
-first one:
+others. For each table, it prints the rows that are only in the copy and
+the rows that are only in the new database:
 
 ```python
 import sqlite3
@@ -250,25 +367,37 @@ BEFORE = "my-workspace-before/databases/curated.db"
 AFTER = "my-workspace/databases/curated.db"
 EVERY_BUILD = {"build_info", "curation_run"}  # every build changes these
 
+# Open the new database read-only, and open the copy beside it under the name "earlier".
 con = sqlite3.connect(f"file:{AFTER}?mode=ro", uri=True)
 con.execute("ATTACH DATABASE ? AS earlier", (f"file:{BEFORE}?mode=ro",))
+
+# The names of the tables of the database.
 tables = con.execute(
     "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
 ).fetchall()
+
 for (table,) in tables:
     if table in EVERY_BUILD:
         continue
-    # Every build writes its own id in last_build_id, and numbers its
-    # findings anew in finding_id: leave these two columns out.
+    # The names of the columns of the table. Every build writes its own id in
+    # last_build_id, and numbers its findings anew in finding_id: leave these out.
     names = [row[1] for row in con.execute(f"PRAGMA table_info({table})")]
     left_out = ("last_build_id", "finding_id")
     columns = ", ".join(name for name in names if name not in left_out)
+
+    # The rows of the copy that the new database lacks, and the other way round.
     before = f"SELECT {columns} FROM earlier.{table}"
     after = f"SELECT {columns} FROM main.{table}"
     gone = con.execute(f"{before} EXCEPT {after}").fetchall()
     new = con.execute(f"{after} EXCEPT {before}").fetchall()
-    if gone or new:
-        print(f"{table}: {len(gone)} rows only before, {len(new)} rows only after")
+
+    # The numbers of rows, which also show a row that is now there twice.
+    count_before = con.execute(f"SELECT COUNT(*) FROM earlier.{table}").fetchone()[0]
+    count_after = con.execute(f"SELECT COUNT(*) FROM main.{table}").fetchone()[0]
+
+    if gone or new or count_before != count_after:
+        print(f"{table}: {len(gone)} rows only before, {len(new)} rows only after,"
+              f" {count_before} rows before and {count_after} after")
         for row in gone[:3]:
             print("   before:", row)
         for row in new[:3]:
@@ -283,59 +412,64 @@ and run it again:
 python compare_databases.py
 ```
 
-For the example, both databases show only the new sounding:
+For the example, `curated.db` shows only the new sounding:
 
 ```text
-cpt: 0 rows only before, 1 rows only after
-cpt_reading: 0 rows only before, 40 rows only after
-cpt_trace_source: 0 rows only before, 1 rows only after
-id_registry: 0 rows only before, 1 rows only after
-value_source: 0 rows only before, 1 rows only after
+cpt: 0 rows only before, 1 rows only after, 6 rows before and 7 after
+cpt_reading: 0 rows only before, 40 rows only after, 210 rows before and 250 after
+cpt_trace_source: 0 rows only before, 1 rows only after, 6 rows before and 7 after
+id_registry: 0 rows only before, 1 rows only after, 28 rows before and 29 after
+value_source: 0 rows only before, 1 rows only after, 6 rows before and 7 after
 ```
+
+`as_extracted.db` shows the same five tables, with more rows before and
+after, because it holds every reading before curation.
 
 Under each line, up to three of the rows are printed: they all have the
 new `cpt_id`. A row "only before" means that a value of another test
 changed, or that a test is gone. Look at each such row before you use the
-databases.
+databases. The script does not see one change: a value that is the same,
+but now comes from another finding. To see the findings of one test, use
+[Trace a value](trace-a-value.md).
 
-## If it refuses
+## Before you hand the databases over
 
-| What you see | The usual cause | What to do |
-| --- | --- | --- |
-| `Error: parameters.cpt.column_name_combinations: [...] is not four names (depth, cone resistance, sleeve friction, and a pore pressure or an empty text)` | A combination has fewer than four names, or no name for the depth, the cone resistance or the sleeve friction. | Give four names. Give `""` as the fourth for a table without a pore pressure. |
-| `Error: my-workspace/config.toml is not valid TOML: Cannot declare ('parameters', 'cpt') twice ...` | `config.toml` names `[parameters.cpt]` twice. | Put `column_name_combinations` under the `[parameters.cpt]` that was there. |
-| `Error: my-workspace/config.toml: parameters.cpt.column_name_combination is not a known parameter` | A typing mistake in the name of the setting. | Write `column_name_combinations`, with the `s`. |
-| Step 5 ends with no error, but every sheet has a reason such as `ValueError: 'depth' is listed for depth and for u` | A name of your combination is listed already for another quantity. Then no sheet gives a trace. | Use another name for that column. Run step 5 again before anything else. |
-| ``Error: the stage cpt was run with other settings than those of the configuration now (parameters.cpt.column_name_combinations): run `gex extract --only cpt` to extract with these, or set them back`` | You changed the list and did not extract again. | Run step 5, then step 6. |
-| `Error: a registry of ids is at my-workspace/state/id_registry.db: this is not the first build.` | You gave `--first-build`. | Run `gex build-db my-workspace` without it. |
-| `Error: ... is of the build ... and ... of the build ...: only the databases of one build hold the same records` | You made the summary, the Vs30 estimates or the combined file after step 6, and did not curate between them. | Run `gex curate my-workspace`, then the step again. |
-| `Error: my-workspace/databases/combined.db is already there; a combined file is made new, so move that one away or give another name` | The combined database of the last build is there. | Move it away, then run `gex combine my-workspace` again. |
-| The sheet still gives no trace, with the reason `the names '...' have not been seen together in a header` | The names are known, but they do not fit your combination: a name is written in another way, or the order is not depth, cone resistance, sleeve friction, pore pressure. | Write your combination with the names this reason gives, in that order. |
+The databases of a build say which commit of the package made them, in
+the column `git_commit` of the table `build_info`. After a change of the
+package, steps 5 to 7 alone give a build of mixed commits: the other
+stages' results were made by the commit before. Do this in the same
+workspace (a new workspace has no registry of ids):
 
-**A build that would retire many ids.** Step 6 is refused when it would
-retire more than one in twenty of the ids of a kind. A retired id is
-never given again. The option that lets such a build through retires the
-ids of every test that the build does not find, for good. It is right
-only when those tests have truly left the source. After a change on this
-page, that is never so: the extraction lost the tests. Do not give the
-option. The refusal reads:
+1. Commit the change, with a message that says what was added and why.
+2. Run every command from `gex index my-workspace` to
+   `gex curate my-workspace`:
 
-```text
-Error: this build would retire 14 of the 14 ids of kind cpt that the last build held, more than 5%: the results of a stage are not whole, or what a reading is known by has changed. If the readings are truly gone, build again and allow it: `gex build-db --allow-mass-retirement`.
-```
+   ```bash
+   gex index my-workspace
+   gex extract my-workspace
+   gex build-db my-workspace
+   gex curate my-workspace
+   ```
 
-Run the script of step 1. If many sheets lost their trace, read their
-reasons (often the `ValueError` above), mend the list, and run step 5
-again.
+   Then run `gex vs30 my-workspace` and `gex combine my-workspace` again
+   if you hand over their files.
+3. Read `git_commit`. Save these lines as `which_commit.py` and run
+   `python which_commit.py`:
 
-**A missing registry of ids.** Step 6 refuses with
-`Error: a database is at my-workspace/databases/as_extracted.db and no registry of ids at ...`
-when the registry was moved or deleted. Put it back if you can. Else run
-`gex restore-registry my-workspace`, as the words of the refusal say. An
-option that begins a new registry exists, but it would give every test a
-new id. It is right only for the very first build of a set of data, never
-here: do not give `--first-build`. Read
-[first build](../glossary.md#first-build) first.
+   ```python
+   import sqlite3
+
+   DATABASE = "my-workspace/databases/curated.db"
+
+   con = sqlite3.connect(f"file:{DATABASE}?mode=ro", uri=True)
+   print(con.execute("SELECT git_commit FROM build_info").fetchone()[0])
+   con.close()
+   ```
+
+   It must print a commit with nothing in brackets after it, such as
+   `12a5e6e9b5760205bd97755e6b364d363b02e9a6`. After steps 5 to 7 alone, the
+   same commit was followed by `(results not made by this commit)`. Before
+   the commit, it was `(uncommitted changes; results not made by this commit)`.
 
 ## A new label of a supplemental value
 
@@ -349,14 +483,15 @@ for its quantity. The labels are not a setting: they are the table
    in lower case, with each number written as `#`; `records` counts the
    records that hold it; `examples` names a few of them, as
    `<NZGD id>:<file>[<sheet>]`.
-2. Keep a copy of the results and the databases (step 3 above).
+2. Keep a copy of the results, the databases and the reports (step 3
+   above).
 3. Add an entry to `LABELS`: the label in lower case, without a closing
    colon, and the entry of a label of the same kind. Copy an entry near
    it in the table. The class
    `geotech_extract/cpt/supplemental_labels.py::Label` explains each part
    of an entry. Write a comment that says where it was seen, as in step 4.
-   For a cell `Groundwater at: 7` of the record 1 of the practice
-   workspace, the two lines are:
+   For a made-up label cell `Groundwater at:`, with `7` in the cell to its
+   right, in a text file of record 1, the two lines are:
 
    ```text
        # Seen in a text file of record 1.
@@ -365,36 +500,215 @@ for its quantity. The labels are not a setting: they are the table
 
 4. Run the tests: `uv run pytest tests/cpt`. A test may expect that
    label to be not understood: read it, and change it only if the label
-   is right. In the practice workspace, four tests expect
-   `groundwater at:` to be not understood, so four tests fail.
-5. Run steps 5 to 8 above. Run step 5 yourself: step 6 does not ask for
-   it, because a change of the code is not a change of the settings.
-   In step 8, `diff -rq` lists `statements/cpt.json` and the files of
-   `supplemental_values/`. `compare_databases.py` lists the new rows of
-   `finding`. It lists rows of `value_source` and of the table of the
-   test only where the new value was chosen.
+   is right. For `groundwater at`, four of the repository's tests expect
+   it to be not understood, so four tests fail.
+5. Run steps 5 to 8 above. Run step 5 yourself: `gex build-db my-workspace` does not
+   ask for it, because a change of the code is not a change of the
+   settings. In step 8, the first `diff -rq` lists `statements/cpt.json`
+   and the files of `supplemental_values/`. `compare_databases.py` lists
+   the new rows of `finding`. It lists rows of `value_source` and of the
+   table of the test only where the new value was chosen.
+
+## If it refuses
+
+### A combination that is not four names
+
+You see:
+
+```text
+Error: parameters.cpt.column_name_combinations: [...] is not four names (depth, cone resistance, sleeve friction, and a pore pressure or an empty text)
+```
+
+The cause: a combination has fewer than four names, or no name for the
+depth, the cone resistance or the sleeve friction.
+
+What to do: give four names. Give `""` as the fourth for a table without
+a pore pressure.
+
+### A table named twice in config.toml
+
+You see:
+
+```text
+Error: my-workspace/config.toml is not valid TOML: Cannot declare ('parameters', 'cpt') twice ...
+```
+
+The cause: `config.toml` names `[parameters.cpt]` twice.
+
+What to do: put `column_name_combinations` under the `[parameters.cpt]`
+that was there.
+
+### A setting that is not known
+
+You see:
+
+```text
+Error: my-workspace/config.toml: parameters.cpt.column_name_combination is not a known parameter
+```
+
+The cause: a typing mistake in the name of the setting.
+
+What to do: write `column_name_combinations`, with the `s`.
+
+### A name listed for two quantities
+
+You see: step 5 ends with no error, but in the script of step 1 every
+sheet has a reason such as:
+
+```text
+ValueError: 'depth' is listed for depth and for u
+```
+
+The cause: a name of your combination is listed already in another place,
+for another quantity. Then no sheet gives a trace.
+
+What to do: use another name for that column. Run step 5 again before
+anything else.
+
+### The stage was run with other settings
+
+You see:
+
+```text
+Error: the stage cpt was run with other settings than those of the configuration now (parameters.cpt.column_name_combinations): run `gex extract --only cpt` to extract with these, or set them back
+```
+
+The cause: you changed the list and did not extract again.
+
+What to do: run step 5, then step 6.
+
+### gex build-db would retire many ids
+
+You see:
+
+```text
+Error: this build would retire 14 of the 14 ids of kind cpt that the last build held, more than 5%: the results of a stage are not whole, or what a reading is known by has changed. If the readings are truly gone, build again and allow it: `gex build-db --allow-mass-retirement`.
+```
+
+The cause: the extraction lost tests. After a change on this page, this
+is most often the `ValueError` of
+[A name listed for two quantities](#a-name-listed-for-two-quantities).
+
+What to do: do NOT give the option that the message names. That option
+lets `gex build-db my-workspace` go on, and it retires for ever the ids of every test
+that it does not find. It is right only when those tests have truly left
+the source, and after a change on this page that is never so. Instead,
+run the script of step 1, read the reasons, mend the list, and run step 5
+again. Then run step 6.
+
+### The first build is not this one
+
+You see:
+
+```text
+Error: a registry of ids is at my-workspace/state/id_registry.db: this is not the first build.
+```
+
+The cause: you gave `--first-build`.
+
+What to do: run `gex build-db my-workspace` without it.
+
+### The registry of ids is missing
+
+You see:
+
+```text
+Error: a database is at my-workspace/databases/as_extracted.db and no registry of ids at ...
+```
+
+The cause: the registry was moved or deleted.
+
+What to do: put it back if you can. Else run
+`gex restore-registry my-workspace`, as the words of the refusal say. An
+option that begins a new registry exists, but it would give every test a
+new id. It is right only for the very first build of a set of data, never
+here: do not give `--first-build`. Read
+[first build](../glossary.md#first-build) first.
+
+### The databases are of two builds
+
+You see:
+
+```text
+Error: ... is of the build ... and ... of the build ...: only the databases of one build hold the same records
+```
+
+The cause: you made the summary, the Vs30 estimates or the combined file
+after step 6, and did not curate between them.
+
+What to do: run `gex curate my-workspace`, then the command again.
+
+### The combined file is already there
+
+You see:
+
+```text
+Error: my-workspace/databases/combined.db is already there; a combined file is made new, so move that one away or give another name
+```
+
+The cause: the combined database of the last build is there.
+
+What to do: move it away, then run `gex combine my-workspace` again.
+
+### The names are known, but not together
+
+You see: the sheet still gives no trace, with the reason
+`the names '...' have not been seen together in a header`.
+
+The cause: each name is known, but your combination does not hold these
+names: a name is written in another way in your combination.
+
+What to do: write your combination with the names that this reason gives.
+
+A combination with the right names in the wrong order is NOT refused: the
+sheet gives a trace with the wrong columns. Only the check "The columns"
+of step 8 shows it.
+
+## Where this page ends
+
+This page mends a header whose names are not listed. It cannot mend:
+
+- a cell with a unit that the package does not know (`Depth (mtrs)`), or
+  with another word or symbol in brackets. The known units are in
+  `geotech_extract/cpt/names.py::_UNITS`;
+- a sheet that gave no trace for any other reason, such as a file that
+  cannot be opened, two sheets whose names are one once a hyphen is an
+  underscore, all data in the first column, or too few numbers;
+- a table whose header names a listed combination, but which the package
+  still does not read.
+
+Some of these reasons are right: a record that holds only reports as PDF
+files has no table to read. The others need a change of the code. [Changing the code](../changing-the-code.md)
+says how to make one safely. The rules that the code follows are in the
+README, section [Usage](../../README.md#usage), in the paragraphs on the
+CPT traces.
 
 ## How to check the result
 
-- The sheet gives a trace: step 8, "The sheet".
-- Nothing else changed: step 8, "The results" and "The databases".
-- In the package's list, the tests of step 4 pass. Commit the change,
-  with a message that says what was added and why.
-- Before you hand over databases made with a change of the package,
-  commit it, then run every step again. A build from results made by
-  another commit says so in `build_info.git_commit`: see
-  [Run a sync and a build](run-a-sync-and-a-build.md).
+- The sheet gives a trace, and its columns are the right ones: step 8,
+  "The sheet" and "The columns".
+- Nothing else changed: step 8, "The results and the reports" and "The
+  databases".
+- In the package's list, the tests of step 4 pass.
+- Before a hand-over, `git_commit` has nothing in brackets: see
+  [Before you hand the databases over](#before-you-hand-the-databases-over).
 
 ## Where the code is
 
-| What it does | Code |
-| --- | --- |
-| Finds the table of a sounding in a sheet, and gives the reason when there is none | `geotech_extract/cpt/tables.py::find_table` |
-| Reads what one cell of a header names: the name and the unit | `geotech_extract/cpt/names.py::read_cell` |
-| Makes the list of names from the combinations, and refuses a name of two quantities | `geotech_extract/cpt/names.py::lexicon` |
-| Checks the combinations of the settings | `geotech_extract/parameters.py::cpt_parameters` |
-| Adds the lists of a workspace to the lists of the package | `geotech_extract/config.py::LISTS_ADDED_TO` |
-| Lists the labels of the supplemental values | `geotech_extract/cpt/supplemental_labels.py::LABELS` |
+- `geotech_extract/cpt/tables.py::find_table`: finds the table of a
+  sounding in a sheet, and gives the reason when there is none.
+- `geotech_extract/cpt/names.py::read_cell`: reads what one cell of a
+  header names, the name and the unit.
+- `geotech_extract/cpt/names.py::lexicon`: makes the list of names from
+  the combinations, and refuses a name of two quantities.
+- `geotech_extract/parameters.py::cpt_parameters`: checks the
+  combinations of the settings.
+- `geotech_extract/config.py::LISTS_ADDED_TO`: names the lists of the
+  package that a workspace adds to.
+- `geotech_extract/config.py::deep_merge`: adds the lists of a workspace
+  to the lists of the package.
+- `geotech_extract/cpt/supplemental_labels.py::LABELS`: lists the labels
+  of the supplemental values.
 
 The same two places hold three other lists that grow with what is seen in
 source files: `known_missing_value_placeholders` under `[parameters.cpt]`
