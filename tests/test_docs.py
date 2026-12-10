@@ -1369,7 +1369,7 @@ NEVER_COPY_OR_DELETE_THE_MARKER = (
 
 @pytest.mark.parametrize(
     "page",
-    [RECOVER_RECIPE, ROOT / "docs" / "glossary.md"],
+    [RUN_RECIPE, RECOVER_RECIPE, ROOT / "docs" / "glossary.md"],
     ids=lambda page: page.name,
 )
 def test_a_page_says_never_to_copy_or_delete_the_marker_and_why(page: Path) -> None:

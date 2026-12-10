@@ -166,6 +166,11 @@ gex sync run "$SYNC"
 Error: .../nzgd is a practice data folder (it holds practice-folder.txt): gex sync never reads NZGD_API_KEY for it, so nothing is asked of NZGD. ...
 ```
 
+  Never delete the file practice-folder.txt, and never copy it into
+  another folder: it is the only thing that keeps gex sync from asking
+  NZGD for this folder, and a copy makes another folder look like one for
+  practice.
+
 - Step 7: `gex sync status "$SYNC"` says that the last run ended as done,
   as in step 2.
 
