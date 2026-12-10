@@ -18,8 +18,8 @@ from geotech_extract.vs30.profile import (
     vs30_of,
 )
 
-# The package's defaults: Foster et al. (2019)'s 0.2 (audit section 20) and two
-# usable readings.
+# The package's defaults: Foster et al. (2019)'s 0.2, a standard deviation of
+# ln Vs30, and two usable readings.
 PROFILE_LN_STDDEV = 0.2
 MIN_READINGS = 2
 AUDIT_REL = 5e-5
@@ -129,9 +129,9 @@ def test_the_methods_and_their_order() -> None:
 
 
 def test_the_average_of_a_two_layer_staircase_by_hand() -> None:
-    # Audit section 17; Boore (2004) eq. 1 and 2: VsZ = z / tt(z). Readings at
-    # 1 m (100 m/s) and 4 m (250 m/s): the first holds from 0 to the midpoint
-    # of 2.5 m, the second from 2.5 m to the depth of the average.
+    # Boore (2004) eq. 1 and 2: VsZ = z / tt(z). Readings at 1 m (100 m/s)
+    # and 4 m (250 m/s): the first holds from 0 to the midpoint of 2.5 m, the
+    # second from 2.5 m to the depth of the average.
     depth_m = np.array([1.0, 4.0])
     vs_m_per_s = np.array([100.0, 250.0])
 
@@ -161,9 +161,10 @@ def test_the_average_of_three_readings_takes_both_midpoints() -> None:
 
 
 def test_the_average_shares_a_depth_between_its_readings() -> None:
-    # Audit section 17, the midpoint rule: of readings at 1 m (110), 4 m (150),
-    # 4 m (400) and 12 m (260), the first at 4 m holds from 2.5 m down to 4 m,
-    # the second from 4 m to the midpoint of 8 m. The review's figure: 198.34.
+    # The midpoint rule: of readings at 1 m (110), 4 m (150), 4 m (400) and
+    # 12 m (260), the first at 4 m holds from 2.5 m down to 4 m, the second
+    # from 4 m to the midpoint of 8 m. Worked out apart from the package:
+    # 198.34.
     depth_m = np.array([1.0, 4.0, 4.0, 12.0])
     vs_m_per_s = np.array([110.0, 150.0, 400.0, 260.0])
 
@@ -247,13 +248,12 @@ def test_a_profile_the_average_cannot_take_is_refused(
         time_averaged_velocity(np.array(depth_m), np.array(vs_m_per_s), to_depth_m)
 
 
-# ---------------------------------------------- the audit's worked examples
+# ------------------------------------------------------- the worked examples
 
 
 def test_boore_2004_from_15_m() -> None:
-    # Audit section 18; Boore (2004) Table 2: constant 210 m/s to 15 m gives
-    # 249.51. The slope of Boore 2004 is b = 1.0263 (row of 15 m) and its
-    # sigma 0.045925 (audit section 18 prints it).
+    # Boore (2004) Table 2: constant 210 m/s to 15 m gives 249.51. The slope
+    # of Boore 2004 is b = 1.0263 (row of 15 m) and its sigma 0.045925.
     depth_m, vs_m_per_s = constant_profile(210.0, 15.0)
 
     results = estimates(depth_m, vs_m_per_s)
@@ -269,9 +269,9 @@ def test_boore_2004_from_15_m() -> None:
 
 
 def test_boore_2011_and_boore_2004_from_10_m() -> None:
-    # Audit section 19: constant 200 m/s to 10 m gives 331.00 by Boore,
-    # Thompson and Cadet (2011) eq. 2 and Table 2, and 257.2 by Boore (2004)
-    # Table 2 (four digits printed, so rel 5e-4).
+    # Constant 200 m/s to 10 m gives 331.00 by Boore, Thompson and Cadet
+    # (2011) eq. 2 and Table 2, and 257.2 by Boore (2004) Table 2 (four
+    # digits printed, so rel 5e-4).
     depth_m, vs_m_per_s = constant_profile(200.0, 10.0)
 
     results = estimates(depth_m, vs_m_per_s)
@@ -282,8 +282,8 @@ def test_boore_2011_and_boore_2004_from_10_m() -> None:
 
 
 def test_boore_2011_from_5_m() -> None:
-    # Audit section 19; Boore, Thompson and Cadet (2011) eq. 2 and Table 2:
-    # constant 150 m/s to 5 m gives 328.67.
+    # Boore, Thompson and Cadet (2011) eq. 2 and Table 2: constant 150 m/s to
+    # 5 m gives 328.67.
     depth_m, vs_m_per_s = constant_profile(150.0, 5.0)
 
     results = estimates(depth_m, vs_m_per_s)
@@ -294,8 +294,8 @@ def test_boore_2011_from_5_m() -> None:
 
 
 def test_a_constant_profile_to_30_m_is_its_velocity() -> None:
-    # audit_numbers_output.txt, "boore_2004 z=30 VsZ=210.0": Vs30 210.00 and a
-    # standard deviation of 0.2000, the profile's alone.
+    # Constant 210 m/s to 30 m: Vs30 210.00 and a standard deviation of
+    # 0.2000, the profile's alone.
     depth_m, vs_m_per_s = constant_profile(210.0, 30.0)
 
     results = estimates(depth_m, vs_m_per_s)
@@ -306,10 +306,9 @@ def test_a_constant_profile_to_30_m_is_its_velocity() -> None:
 
 
 def test_the_standard_deviation_takes_boore_2011s_slope() -> None:
-    # Audit section 20: d log Vs30 / d log VsZ = c1 + 2 c2 log10 VsZ is 0.81 at
-    # 5 m and 150 m/s (audit_numbers_output.txt: 0.807). The row of 5 m of
-    # Boore, Thompson and Cadet (2011) Table 2: c1 = 1.318, c2 = -0.1174,
-    # sigma = 0.119 (log10).
+    # d log Vs30 / d log VsZ = c1 + 2 c2 log10 VsZ is 0.81 at 5 m and 150 m/s
+    # (0.807). The row of 5 m of Boore, Thompson and Cadet (2011) Table 2:
+    # c1 = 1.318, c2 = -0.1174, sigma = 0.119 (log10).
     depth_m, vs_m_per_s = constant_profile(150.0, 5.0)
     slope = 1.318 + 2 * -0.1174 * math.log10(150.0)
     assert round(slope, 2) == 0.81
@@ -327,9 +326,9 @@ def test_the_standard_deviation_takes_boore_2011s_slope() -> None:
 @pytest.mark.parametrize(
     ("table", "row_m", "printed"),
     [
-        # Audit section 18 (Boore 2004, row of 15 m) and section 19 (Boore 2011,
-        # rows of 10 and 5 m): sqrt(0.2^2 + (ln 10 sigma)^2), the old code's
-        # standard deviation without the slope, printed to four places.
+        # Boore (2004), row of 15 m, and Boore et al. (2011), rows of 10 and 5
+        # m: sqrt(0.2^2 + (ln 10 sigma)^2), the old code's standard deviation
+        # without the slope, printed to four places.
         ("2004", 15, 0.2262),
         ("2011", 10, 0.2782),
         ("2011", 5, 0.3392),
@@ -363,12 +362,11 @@ def test_the_tables_have_a_row_for_every_whole_metre() -> None:
 def test_the_first_and_last_rows_of_both_tables() -> None:
     # Boore (2004) Table 2, d = 10 and 29 m (a, b, sigma); Boore, Thompson and
     # Cadet (2011) Table 2, z = 5 and 29 m (c0, c1, c2, sigma): the digits of
-    # the audit's own transcription of both tables, made with the papers at
-    # hand (audit_numbers.py lines 262 to 286), which every cell of both module
-    # tables equals; the audit found vs_calc's tables equal to it (sections 18
-    # and 19). The first rows also meet the audit's worked examples above
-    # (257.2 from d = 10; 328.67 and 0.3392 from z = 5), and 0.045925, the
-    # sigma of d = 15 m, is printed in section 18.
+    # a transcription of both tables made apart from the package, with the
+    # papers at hand, which every cell of both tables of the module equals,
+    # as every cell of vs_calc's tables does. The first rows also meet the
+    # worked examples above (257.2 from d = 10; 328.67 and 0.3392 from
+    # z = 5), and 0.045925 is the sigma of d = 15 m.
     boore_2004 = profile.BOORE_2004_COEFFICIENTS
     boore_2011 = profile.BOORE_2011_COEFFICIENTS
     assert boore_2004[10] == (0.042062, 1.0292, 0.07126)
@@ -389,8 +387,8 @@ def test_the_tables_cannot_be_changed() -> None:
 
 
 def test_a_profile_to_30_4_m_is_averaged_to_30_m() -> None:
-    # Audit section 17: readings at 10 m (150 m/s), 20 m (250 m/s) and 30.4 m
-    # (400 m/s) hold 0 to 15 m, 15 to 25.2 m and 25.2 to 30 m.
+    # The midpoint rule: readings at 10 m (150 m/s), 20 m (250 m/s) and
+    # 30.4 m (400 m/s) hold 0 to 15 m, 15 to 25.2 m and 25.2 to 30 m.
     results = estimates([10.0, 20.0, 30.4], [150.0, 250.0, 400.0])
 
     by_hand = 30.0 / (15.0 / 150.0 + 10.2 / 250.0 + 4.8 / 400.0)
@@ -402,8 +400,8 @@ def test_a_profile_to_30_4_m_is_averaged_to_30_m() -> None:
 @pytest.mark.parametrize(
     ("deepest_m", "direct", "boore_2004", "boore_2011"),
     [
-        # Review focus 5. A whole number is the row expected (30 for direct: the
-        # average to 30 m); a string is the reason expected.
+        # A whole number is the row expected (30 for direct: the average to
+        # 30 m); a string is the reason expected.
         (4.99, DOES_NOT_REACH_30_M, SHALLOWER_THAN_10_M, SHALLOWER_THAN_5_M),
         (5.0, DOES_NOT_REACH_30_M, SHALLOWER_THAN_10_M, 5),
         (9.99, DOES_NOT_REACH_30_M, SHALLOWER_THAN_10_M, 9),
@@ -532,9 +530,9 @@ def test_readings_out_of_order_are_put_in_order_of_depth() -> None:
 
 
 def test_readings_at_one_depth_both_make_the_profile() -> None:
-    # Audit section 17, the midpoint rule: the midpoint of two readings at 4 m
-    # is 4 m, so the first given holds from 2.5 m down to 4 m and the second
-    # from 4 m to the midpoint of 8 m with the reading at 12 m (as vs_calc's
+    # The midpoint rule: the midpoint of two readings at 4 m is 4 m, so the
+    # first given holds from 2.5 m down to 4 m and the second from 4 m to the
+    # midpoint of 8 m with the reading at 12 m (as vs_calc's
     # convert_to_midpoint does). d = 12.
     results = estimates([1.0, 4.0, 4.0, 12.0], [110.0, 150.0, 400.0, 260.0])
 

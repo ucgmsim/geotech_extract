@@ -331,9 +331,10 @@ def _withheld(count: int, reasons: int) -> str:
     Returns
     -------
     str
-        The paragraph of the design (4 December 2026), word for word but
-        for its first sentence, which names the reasons it is of: the last
-        one or two of the list.
+        The notice that the author asked every run to give
+        (docs/methods/vs30.md, rule 5): fixed words, but for its first
+        sentence, which names the reasons it is of: the last one or two of
+        the list.
     """
     estimates = "1 estimate" if count == 1 else f"{count:,} estimates"
     of_them = "reason" if reasons == 1 else "two reasons"
@@ -443,12 +444,12 @@ def soundings_of(
     value as not-a-number); the cone's area ratio, the measured and the
     assumed depth of the water and the predrill depth of ``cpt``, as the
     database holds them; the NLM 2025 depth of the water at its record,
-    from the site context; and whether its water was not met, by departure
-    D2 (see the module). A finding's sheet is the sounding's when it is the
-    sheet's name as the database stores a sounding's
-    (``db.soundings.as_stored``: each hyphen an underscore), a file without
-    sheets matching a file without sheets. The ids are read some hundreds
-    at a time, each kind of row in one query.
+    from the site context; and whether its water was not met, by the rule
+    that the opening of this module gives. A finding's sheet is the
+    sounding's when it is the sheet's name as the database stores a
+    sounding's (``db.soundings.as_stored``: each hyphen an underscore), a
+    file without sheets matching a file without sheets. The ids are read
+    some hundreds at a time, each kind of row in one query.
 
     Parameters
     ----------
@@ -753,7 +754,7 @@ def _modelled_water_depths(
 def _water_not_encountered(
     curated: sqlite3.Connection, soundings: Iterable[tuple], record_ids: Sequence[int]
 ) -> set[int]:
-    """Give the soundings whose water was not met, by departure D2.
+    """Give the soundings whose water was not met, by the rule of the module's opening.
 
     Parameters
     ----------

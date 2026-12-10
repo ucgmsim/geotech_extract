@@ -108,9 +108,11 @@ _REFERENCE_ENERGY_RATIO_PERCENT = 60.0
 # and 1.0 holds below 30 m too.
 _ROD_LENGTH_FROM_M = (3.0, 4.0, 6.0, 10.0)
 _ROD_LENGTH_FACTORS = (0.75, 0.8, 0.85, 0.95, 1.0)
-# CB: 1.0 for 65-115 mm, 1.05 for 150 mm, 1.15 for 200 mm. A diameter takes
-# the factor of the nearest of the three sizes (the plan's ruling D5): under
-# 133 mm 1.0, from 133 to under 175 mm 1.05, from 175 mm 1.15.
+# CB: 1.0 for 65-115 mm, 1.05 for 150 mm, 1.15 for 200 mm. The table gives
+# no factor between these sizes, so a diameter takes the factor of the
+# nearest of the three, and each limit lies about halfway between two sizes:
+# under 133 mm 1.0, from 133 to under 175 mm 1.05, from 175 mm 1.15 (commit
+# d835b0d, 3 December 2026; no study is recorded).
 _BOREHOLE_DIAMETER_FROM_MM = (133.0, 175.0)
 _BOREHOLE_DIAMETER_FACTORS = (1.0, 1.05, 1.15)
 
@@ -399,12 +401,12 @@ def n60(
 ) -> float:
     """Correct a test's blow count to an energy ratio of 60 %.
 
-    ``N60 = N (ER/60) CB CR`` by Youd and Idriss (2001), Table 2, p. 300
-    (the audit, section 14). CR is the table's rod-length factor, the rod
-    length taken as the test's depth: 0.75 under 3 m, 0.8 from 3 m, 0.85
-    from 4 m, 0.95 from 6 m, 1.0 from 10 m. CB is the factor of the nearest
-    of the table's three borehole diameters (the plan's ruling D5): 1.0
-    under 133 mm, 1.05 from 133 mm, 1.15 from 175 mm. There is no sampler
+    ``N60 = N (ER/60) CB CR`` by Youd and Idriss (2001), Table 2, p. 300.
+    CR is the table's rod-length factor, the rod length taken as the test's
+    depth: 0.75 under 3 m, 0.8 from 3 m, 0.85 from 4 m, 0.95 from 6 m, 1.0
+    from 10 m. CB is the factor of the nearest of the table's three borehole
+    diameters, as the table gives none between them: 1.0 under 133 mm, 1.05
+    from 133 mm, 1.15 from 175 mm. There is no sampler
     correction and no overburden correction, and the result is not rounded.
 
     Parameters

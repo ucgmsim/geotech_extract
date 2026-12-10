@@ -23,8 +23,8 @@ def uniform_sounding(
 ) -> dict[str, np.ndarray]:
     """Make a sounding with the same readings at every depth.
 
-    The audit's worked CPT examples (its section 8) are such soundings:
-    readings every 0.5 m from 0.5 m to the depth of the example.
+    The worked CPT examples of the tests are such soundings: readings every
+    0.5 m from 0.5 m to the depth of the example.
 
     Parameters
     ----------

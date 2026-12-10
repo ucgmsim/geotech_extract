@@ -39,7 +39,8 @@ _MM_PER_M = 1000.0
 
 # The unit weight of a reading for which the equation of Robertson and Cabal
 # (2010) cannot be taken, and the least unit weight of any reading: both are
-# the old code's own (vs_calc, CPT.py; the audit, section 10).
+# the old code's own (vs_calc, CPT.py), not the paper's, and carried over with
+# no reason recorded (docs/methods/vs30.md, section Decisions).
 _DEFAULT_UNIT_WEIGHT_KN_PER_M3 = 1.9 * WATER_UNIT_WEIGHT_KN_PER_M3
 _LEAST_UNIT_WEIGHT_KN_PER_M3 = 14.0
 
@@ -288,7 +289,7 @@ def cone_state(
     u2_kpa = np.full(kept.size, np.nan)
     has_u2 = np.isfinite(kept_u2_mpa)
     u2_kpa[has_u2] = kept_u2_mpa[has_u2] * _KPA_PER_MPA
-    # Wair et al. (2012) eq. 5.1 (the audit, section 9).
+    # Wair et al. (2012), eq. 5.1.
     qt_kpa = qc_kpa + u2_kpa * (1 - net_area_ratio)
     unit_weight_kn_per_m3, from_equation = _unit_weight_kn_per_m3(
         qc_kpa, fs_kpa, qt_kpa
@@ -333,7 +334,8 @@ def robertson_2009_normalisation(state: ConeState) -> tuple[np.ndarray, np.ndarr
     reading by itself: its n is iterated until it moves by less than 1e-10
     in a round, for at most 1,000 rounds, so that a reading's values do not
     depend on the other readings given. There is no limit on
-    ``(pa/s'v)^n``: Robertson (2009) puts none (the audit, section 11).
+    ``(pa/s'v)^n``: Robertson (2009) puts none. The limit of 1.7 is Youd and
+    Idriss's (2001, p. 301), for their procedure of liquefaction.
 
     Parameters
     ----------
@@ -513,10 +515,10 @@ def _unit_weight_kn_per_m3(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Give the unit weight of the soil at each reading.
 
-    Robertson and Cabal (2010), as the CPT Guide 2022 prints it (p. 39) and
-    the old code takes it (the audit, section 10): ``g/gw = 0.27 log Rf +
-    0.36 log(qt/pa) + 1.236``, ``Rf = fs/qt 100``, with a specific gravity of
-    2.65.
+    Robertson and Cabal (2010), as their Guide to Cone Penetration Testing
+    (7th edition, 2022) prints it (p. 39) and the old code takes it
+    (vs_calc, CPT.py): ``g/gw = 0.27 log Rf + 0.36 log(qt/pa) + 1.236``,
+    ``Rf = fs/qt 100``, with a specific gravity of 2.65.
 
     Parameters
     ----------

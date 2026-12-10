@@ -39,9 +39,8 @@ from geotech_extract.vs30.profile import (
 from geotech_extract.vs30.spt_correlations import SPT_CORRELATIONS
 from tests.vs30.making import borehole_of, soil_log, sounding_of, uniform_sounding
 
-# The package's defaults (resources/defaults.toml): Foster et al. (2019)'s 0.2
-# (the audit, section 20), two usable readings, and the bounds of a measured
-# S-wave velocity.
+# The package's defaults (resources/defaults.toml): Foster et al. (2019)'s 0.2,
+# two usable readings, and the bounds of a measured S-wave velocity.
 PROFILE_LN_STDDEV = 0.2
 MIN_READINGS = 2
 VS_BOUNDS_M_PER_S = (10.0, 5000.0)
@@ -57,19 +56,20 @@ SHALLOWER_THAN_5_M = "the profile is shallower than 5 m"
 QC_MPA, FS_MPA, U2_MPA = 3.0, 0.03, 0.2
 WATER_M = 1.0
 
-# Brandenberg et al. (2010), Table 4.1 (the audit, section 12): b0, b1, b2 of
-# ln Vs = b0 + b1 ln N60 + b2 ln s'v.
+# Brandenberg et al. (2010), Table 4.1: b0, b1, b2 of ln Vs = b0 + b1 ln N60 +
+# b2 ln s'v.
 BRANDENBERG_SAND = (4.045, 0.096, 0.236)
 BRANDENBERG_CLAY = (3.996, 0.230, 0.164)
-# Kwak et al. (2015), Table 3, p. 1922 (the audit, section 13): b0, b1, b2 for
-# 1 <= N < 50; b0, b2 for N >= 50, a refusal (b1 = 0).
+# Kwak et al. (2015), Table 3, p. 1922: b0, b1, b2 for 1 <= N < 50; b0, b2 for
+# N >= 50, a refusal (b1 = 0).
 KWAK_SAND = (3.913, 0.167, 0.216)
 KWAK_CLAY = (4.119, 0.209, 0.165)
 KWAK_SAND_REFUSAL = (4.510, 0.274)
 KWAK_CLAY_REFUSAL = (4.549, 0.257)
 
 # The stress of an SPT test is taken one foot below its depth
-# (spt_stress_depth_offset_m; the audit, section 15).
+# (spt_stress_depth_offset_m), as the earlier code took it: neither SPT paper
+# says where (docs/methods/vs30.md, Decisions).
 OFFSET_M = 0.3048
 
 # Six tests in sand over clay: a refusal in the sand; in the clay an N of 45,
@@ -84,7 +84,7 @@ SAND_OVER_CLAY_TESTS = (
 )
 
 # Four tests of a borehole with no log, and their rod factors by depth (Youd
-# and Idriss 2001, Table 2; the audit, section 14).
+# and Idriss 2001, Table 2, p. 300).
 NO_LOG_TESTS = (
     SptTest(1.5, 10.0, None),
     SptTest(3.0, 15.0, None),
@@ -1572,7 +1572,7 @@ def n60_by_hand(
     energy_percent: float = 75.0,
     diameter_factor: float = 1.05,
 ) -> float:
-    """N60 = N (ER/60) CB CR: Youd and Idriss (2001), Table 2 (the audit, section 14)."""
+    """N60 = N (ER/60) CB CR: Youd and Idriss (2001), Table 2, p. 300."""
     return n_value * energy_percent / 60.0 * diameter_factor * rod_factor
 
 
@@ -2029,8 +2029,8 @@ def test_a_borehole_whose_every_test_is_left_out(params: Vs30Parameters) -> None
     )
 
 
-# Kwak et al. (2015), Table 4 (p. 1925; the audit, section 13): the push case,
-# one row for all soil groups, b0 and b2 of ln Vs = b0 + b2 ln s'v.
+# Kwak et al. (2015), Table 4 (p. 1925): the push case, one row for all soil
+# groups, b0 and b2 of ln Vs = b0 + b2 ln s'v.
 KWAK_PUSH = (4.537, 0.033)
 
 

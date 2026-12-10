@@ -548,8 +548,8 @@ def test_the_depth_of_the_water_each_sounding_takes(
         _query(database, "select test_id, water_depth_origin from vs30_input")
     )
     assert {test_id for test_id, origin in origins.items() if origin == inputs.NOT_ENCOUNTERED} == NOT_ENCOUNTERED  # fmt: skip
-    # D2's 181 soundings: the file says no water was met and its author
-    # assumed a level all the same; the assumed level is taken.
+    # The file says no water was met and its author assumed a level all the
+    # same, as for 181 soundings of the source; the assumed level is taken.
     assert _query(
         database,
         f"select water_depth_m, water_depth_origin from vs30_input where test_id = {ASSUMED}",
@@ -715,9 +715,9 @@ def test_the_run_says_the_outcomes_of_each_kind_of_test_and_each_reason(
 # What a run says of the limits on a profile's start and gaps
 
 
-# The paragraph of the design (docs: "How a user is told"), word for word but
-# for its first sentence, made exact in the fix round: eight kinds of reason
-# may stand above it, of which only the last one or two are meant.
+# The notice that the author asked every run to give (docs/methods/vs30.md,
+# rule 5), word for word but for its first sentence: eight kinds of reason may
+# stand above it, of which only the last one or two are meant.
 WITHHELD = (
     "{count} estimates were withheld for the last {reasons}. The first reading's "
     "velocity is held from the surface down to it, and each reading's halfway "
@@ -903,7 +903,7 @@ def test_a_run_with_the_gap_raised_names_that_limit(
 
 
 def test_the_count_of_the_estimates_withheld_is_written_with_its_verb() -> None:
-    """The design's own figure, and one estimate as one."""
+    """A figure of the size of a real run's, and one estimate as one."""
     assert run._withheld(14422, 2) == WITHHELD.format(
         count="14,422", reasons="two reasons"
     )

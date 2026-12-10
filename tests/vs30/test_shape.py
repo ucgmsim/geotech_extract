@@ -414,7 +414,10 @@ def test_where_a_profile_starts_and_its_largest_gap_follow_its_depth() -> None:
 
 
 def test_the_largest_gap_is_that_within_the_depth_the_method_averages_to() -> None:
-    """The decision of 4 December 2026 (the fix round): no gap the average does not use."""
+    """No gap that the average does not use: decided on 4 December 2026.
+
+    docs/methods/vs30.md (Decisions, and Tried and not kept) records it.
+    """
     gap = _described("vs30_estimate")["largest_gap_m"]
     limit = {
         column.name: column.description
@@ -592,7 +595,7 @@ def test_an_estimate_names_a_correlation_of_its_kind_of_test_and_a_vs30_method()
 def test_the_unit_weight_of_a_reading_is_said_with_its_source_default_and_floor() -> (
     None
 ):
-    """Robertson and Cabal (2010), seen in secondary sources only (the audit, section 10)."""
+    """Robertson and Cabal (2010), seen in secondary sources only."""
     described = _described("vs30_input")["readings_with_default_unit_weight"]
 
     assert "Robertson and Cabal (2010)" in described

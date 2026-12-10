@@ -11,7 +11,8 @@ WATER_KN_PER_M3 = 9.81
 
 
 def audit(value: float) -> object:
-    """A number printed in the audit, to the plan's 5e-5 relative."""
+    """A value of a worked example, computed apart from the package from the
+    published equations and printed to five or six digits: to 5e-5 relative."""
     return pytest.approx(value, rel=5e-5)
 
 
@@ -36,8 +37,8 @@ def soil_types_of_the_database() -> set[str]:
 
 
 def test_n60_of_the_worked_example() -> None:
-    # Audit section 12 (and audit_numbers_output.txt): N = 20 at 5.0 m, an
-    # energy ratio of 75 %, a borehole of 150 mm: 20 x 1.25 x 1.05 x 0.85.
+    # The worked SPT example: N = 20 at 5.0 m, an energy ratio of 75 %, a
+    # borehole of 150 mm: 20 x 1.25 x 1.05 x 0.85.
     # Youd and Idriss (2001) Table 2: CE = ER/60, CB 1.05 at 150 mm, CR 0.85
     # for 4-6 m.
     assert (
@@ -46,9 +47,9 @@ def test_n60_of_the_worked_example() -> None:
 
 
 def test_n60_is_not_rounded() -> None:
-    # Youd and Idriss (2001) Table 2, as in the audit's section 12 example,
-    # with N = 7: 7 x 1.25 x 1.05 x 0.85 = 7.809375 (the old code rounded
-    # to 7.81).
+    # Youd and Idriss (2001) Table 2, as in the worked example above, with
+    # N = 7: 7 x 1.25 x 1.05 x 0.85 = 7.809375 (the old code rounded to
+    # 7.81).
     found = spt.n60(7, 5.0, energy_ratio_percent=75, borehole_diameter_mm=150)
 
     assert found == by_hand(7 * 1.25 * 1.05 * 0.85)
@@ -58,9 +59,9 @@ def test_n60_is_not_rounded() -> None:
 @pytest.mark.parametrize(
     ("depth_m", "rod_factor"),
     [
-        # Youd and Idriss (2001) Table 2 (audit section 14), CR by rod
-        # length, taken as the test's depth: < 3 m 0.75; 3-4 m 0.8; 4-6 m
-        # 0.85; 6-10 m 0.95; 10-30 m 1.0, and 1.0 beyond 30 m.
+        # Youd and Idriss (2001) Table 2, p. 300, CR by rod length, taken as
+        # the test's depth: < 3 m 0.75; 3-4 m 0.8; 4-6 m 0.85; 6-10 m 0.95;
+        # 10-30 m 1.0, and 1.0 beyond 30 m.
         (0.0, 0.75),
         (2.99, 0.75),
         (3.0, 0.8),
@@ -82,10 +83,11 @@ def test_the_rod_length_factor_by_depth(depth_m: float, rod_factor: float) -> No
 @pytest.mark.parametrize(
     ("diameter_mm", "borehole_factor"),
     [
-        # Youd and Idriss (2001) Table 2 (audit section 14): CB 1.0 for
-        # 65-115 mm, 1.05 for 150 mm, 1.15 for 200 mm; the plan's D5 gives
-        # a diameter the factor of the nearest of the three sizes: under
-        # 133 mm 1.0, from 133 to under 175 mm 1.05, 175 mm and over 1.15.
+        # Youd and Idriss (2001) Table 2, p. 300: CB 1.0 for 65-115 mm, 1.05
+        # for 150 mm, 1.15 for 200 mm. The table gives no factor between
+        # these sizes, so a diameter takes the factor of the nearest of the
+        # three: under 133 mm 1.0, from 133 to under 175 mm 1.05, 175 mm and
+        # over 1.15.
         (50.0, 1.0),
         (115.0, 1.0),
         (132.9, 1.0),
@@ -159,7 +161,7 @@ def test_both_group_tables_cover_exactly_the_soil_types_of_the_database() -> Non
 
 
 def test_kwaks_groups() -> None:
-    # Kwak et al. (2015) p. 1921 (audit sections 13 and 22): seven groups,
+    # Kwak et al. (2015) p. 1921: seven groups,
     # rock; gravel and gravelly soil; sand and sandy soil; silt; clay and
     # volcanic ash clay; organic soil and peat; surface soil and fill soil.
     assert dict(spt.KWAK_GROUP_OF) == {
@@ -181,8 +183,8 @@ def test_kwaks_groups() -> None:
 
 
 def test_brandenbergs_groups() -> None:
-    # Brandenberg et al. (2010) Table 4.1 (audit sections 12 and 22): sand,
-    # silt and clay were fitted; every other soil type takes clay.
+    # Brandenberg et al. (2010) Table 4.1: sand, silt and clay were fitted;
+    # every other soil type takes clay (docs/methods/vs30.md, rule 7).
     others = soil_types_of_the_database() - {"sand", "silt"}
 
     assert spt.BRANDENBERG_GROUP_OF["sand"] == "sand"
@@ -489,11 +491,11 @@ def test_a_layer_that_cannot_be_used_is_refused(
 @pytest.mark.parametrize(
     ("soil", "stress_kpa"),
     [
-        # Audit section 12 (Brandenberg et al. 2010 Table 3.3 weights; the
-        # audit's section 16 table): N at 5.0 m, stress at 5.0 + 0.3048 m,
-        # water at 2.0 m. Sand 18/20: 69.676 kPa; clay 16/18: 59.066 kPa;
-        # silt 19/17 (saturated below unsaturated, as the table has it):
-        # 61.762 kPa.
+        # The worked SPT example, with the unit weights of Brandenberg et
+        # al. (2010) Table 3.3: N at 5.0 m, stress at 5.0 + 0.3048 m, water
+        # at 2.0 m. Sand 18/20: 69.676 kPa; clay 16/18: 59.066 kPa; silt
+        # 19/17 (saturated below unsaturated, as the table has it): 61.762
+        # kPa.
         ("sand", 69.676),
         ("clay", 59.066),
         ("silt", 61.762),
@@ -515,7 +517,7 @@ def test_no_layers_is_clay_throughout() -> None:
         5.3048, [], water_depth_m=2.0, unit_weights=default_unit_weights()
     )
 
-    # Audit section 12: clay (16/18) gives 59.066 kPa.
+    # The worked SPT example: clay (16/18) gives 59.066 kPa.
     assert found == audit(59.066)
 
 
@@ -527,9 +529,9 @@ def test_a_layer_the_water_cuts_is_split_there() -> None:
     )
 
     # Clay 16 kN/m3 to the water at 1.5 m, 18 from there to 3 m; sand 20
-    # below the water from 3 to 5 m; less 9.81 x 3.5 of water (audit
-    # section 15: the layers split at the water table, sigma_v summed,
-    # u = 9.81 (z - gwl)).
+    # below the water from 3 to 5 m; less 9.81 x 3.5 of water (the layers
+    # split at the water table, sigma_v summed layer by layer, u = 9.81
+    # (z - gwl)).
     assert found == by_hand(16 * 1.5 + 18 * 1.5 + 20 * 2.0 - WATER_KN_PER_M3 * 3.5)
 
 

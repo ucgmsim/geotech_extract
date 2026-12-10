@@ -7,10 +7,10 @@ from geotech_extract.vs30.cone_correlations import CONE_CORRELATIONS
 from geotech_extract.vs30.profile import VS30_METHODS
 from geotech_extract.vs30.spt_correlations import SPT_CORRELATIONS
 
-# The rulings of the plan (task 8 and its fix round): McGann et al. (2015) was
-# checked against its authors' own report, the journal paper not seen; every
-# other method against its paper (Brandenberg et al. 2010 against the journal
-# paper as well as the report, whose Table 4.1 its Table 4 equals).
+# As docs/methods/vs30.md (rule 1) says: McGann et al. (2015) was checked
+# against its authors' own report, the journal paper not seen; every other
+# method against its paper (Brandenberg et al. 2010 against the journal paper
+# as well as the report, whose Table 4.1 its Table 4 equals).
 _CHECKED_AGAINST_THE_AUTHORS_REPORT = {"mcgann_2015"}
 
 # The settings of [parameters.vs30] whose defaults a note or a range could
@@ -115,7 +115,7 @@ def test_no_note_or_range_states_the_default_of_a_setting_without_naming_it() ->
 
 
 def test_the_notes_say_what_the_package_does_that_a_reader_should_know() -> None:
-    """The points of the plan, each in the note of its method."""
+    """What a user of each method should know, each in the note of its method."""
     notes = {method.method: method.note for method in methods.METHODS}
 
     assert "Banks Peninsula loess" in notes["mcgann_2018"]
@@ -146,7 +146,7 @@ def test_the_notes_say_what_the_package_does_that_a_reader_should_know() -> None
 
 
 def test_kwaks_model_for_no_blow_is_one_for_all_groups() -> None:
-    """Kwak et al. (2015), Table 4 (p. 1925): one row for SG1 to SG7 (the audit, section 13)."""
+    """Kwak et al. (2015), Table 4 (p. 1925): one row for SG1 to SG7."""
     (kwak,) = [m for m in methods.METHODS if m.method == "kwak_2015"]
 
     assert "each for seven soil groups" not in kwak.valid_range
@@ -165,7 +165,10 @@ def test_kwaks_model_for_no_blow_is_said_to_rest_on_a_few_borings() -> None:
 
 
 def test_a_test_with_an_n_of_0_takes_kwaks_model_and_no_brandenbergs() -> None:
-    """Ruling D4 reversed: Kwak's Table 4 is used; Brandenberg has no value at N = 0."""
+    """Kwak's Table 4 is used; Brandenberg has no value at N = 0.
+
+    Rule 4 of docs/methods/vs30.md.
+    """
     notes = {method.method: method.note for method in methods.METHODS}
 
     assert "not used" not in notes["kwak_2015"]

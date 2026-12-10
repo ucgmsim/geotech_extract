@@ -4,12 +4,12 @@ import pytest
 
 from geotech_extract.vs30 import spt, spt_correlations
 
-# The audit's example (sections 12 and 13): N = 20 at 5.0 m, energy ratio
-# 75 %, borehole 150 mm, so N60 = 22.3125 exactly. The audit rounds N60 to two
-# decimals (audit_numbers.py line 198) and prints its values from 22.31; the
-# package's own n60 does not round. The tests of printed values therefore take
-# 22.31 and the tolerance of a number printed in the audit. N = 60 gives
-# N60 = 66.9375, which does not enter a refusal row.
+# The worked SPT example: N = 20 at 5.0 m, energy ratio 75 %, borehole 150 mm,
+# so N60 = 22.3125 exactly. Its values were computed apart from the package,
+# from the published equations, with N60 rounded to two decimals, 22.31, and
+# printed to five or six digits; the package's own n60 does not round. The
+# tests of those values therefore take 22.31, and a tolerance of 5e-5
+# relative. N = 60 gives N60 = 66.9375, which does not enter a refusal row.
 N60_EXAMPLE = 22.31
 N60_REFUSAL = 66.9375
 AUDIT_REL = 5e-5
@@ -18,7 +18,8 @@ AUDIT_REL = 5e-5
 @pytest.mark.parametrize(
     ("group", "stress_kpa", "expected"),
     [
-        # Section 12; PEER report 2010/03, eq. 4.1 and Table 4.1.
+        # Brandenberg et al. (2010), PEER report 2010/03, eq. 4.1 and Table
+        # 4.1.
         ("sand", 69.676, 209.48),
         ("silt", 61.762, 197.98),
         ("clay", 59.066, 216.82),
@@ -34,14 +35,15 @@ def test_brandenberg_matches_the_worked_example(
 @pytest.mark.parametrize(
     ("group", "n_value", "n60", "stress_kpa", "expected"),
     [
-        # Section 13; Kwak et al. (2015), eq. 1 and Table 3 (p. 1922).
+        # Kwak et al. (2015), eq. 1 and Table 3 (p. 1922).
         ("sand", 20, N60_EXAMPLE, 69.676, 210.23),
         ("sand", 60, N60_REFUSAL, 69.676, 290.85),
         ("clay", 60, N60_REFUSAL, 59.066, 269.67),
         ("organic", 20, N60_EXAMPLE, 6.628, 154.18),
         ("rock", 20, N60_EXAMPLE, 69.676, 255.92),
         ("fill", 20, N60_EXAMPLE, 59.066, 224.18),
-        # audit_numbers_output.txt, "SPT: N=20 at depth 5.0 m".
+        # The same, at the stresses that the old code's own unit weights
+        # give: silt 17/19 and gravel 19/21 kN/m3.
         ("gravel", 20, N60_EXAMPLE, 74.981, 256.87),
         ("silt", 20, N60_EXAMPLE, 64.371, 214.96),
         ("clay", 20, N60_EXAMPLE, 59.066, 230.66),
@@ -57,9 +59,9 @@ def test_kwak_matches_the_worked_examples(
 @pytest.mark.parametrize("group", list(spt_correlations.KWAK_COEFFICIENTS))
 @pytest.mark.parametrize("n60", [0.0, 5.0])
 def test_kwak_at_n_0_matches_the_worked_example(group: str, n60: float) -> None:
-    # Section 13 ("Push, N = 0, s'v 59.066": 106.87); Kwak et al. (2015),
-    # Table 4 (p. 1925), the push case, one row for SG1-7: b0 4.537, b1 0,
-    # b2 0.033. Whatever the group, and N60 is not taken.
+    # The push, N = 0, at s'v 59.066 kPa: 106.87. Kwak et al. (2015), Table 4
+    # (p. 1925), the push case, one row for SG1-7: b0 4.537, b1 0, b2 0.033.
+    # Whatever the group, and N60 is not taken.
     value = spt_correlations.kwak_2015(n60, 0.0, 59.066, group)
     assert value == pytest.approx(106.87, rel=AUDIT_REL)
 
@@ -225,6 +227,7 @@ def test_every_row_of_kwak_table_3_from_50(group: str, stress_kpa: float) -> Non
 
 
 def test_kwak_silt_refusal_row_matches_the_worked_example() -> None:
-    # audit_numbers_output.txt line 123: SG4 silt N = 60, 237.65 at 69.676 kPa.
+    # The worked example's SG4 silt at N = 60: 237.65 at 69.676 kPa (Kwak et
+    # al. 2015, Table 3, the row from N = 50).
     value = spt_correlations.kwak_2015(N60_REFUSAL, 60.0, 69.676, "silt")
     assert value == pytest.approx(237.65, rel=AUDIT_REL)

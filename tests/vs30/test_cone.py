@@ -26,14 +26,15 @@ ARRAY_FIELDS = (
 
 
 def audit(value: float) -> object:
-    """A number of the audit or of its output, to the plan's 5e-5 relative."""
+    """A value of a worked example, computed apart from the package from the
+    published equations and printed to five or six digits: to 5e-5 relative."""
     return pytest.approx(value, rel=5e-5)
 
 
 def example(
     qc_mpa: float, fs_mpa: float, u2_mpa: float, to_depth_m: float, water_depth_m: float
 ) -> cone.ConeState:
-    """The audit's uniform sounding (section 8): net area ratio 0.8."""
+    """A worked example's uniform sounding: net area ratio 0.8."""
     sounding = uniform_sounding(qc_mpa, fs_mpa, u2_mpa, to_depth_m)
     return cone.cone_state(**sounding, net_area_ratio=0.8, water_depth_m=water_depth_m)
 
@@ -65,7 +66,10 @@ def robertson_by_hand(
     return n, qtn, ic
 
 
-# The audit's examples (section 8; C in section 11, D in section 7).
+# The worked CPT examples A to D: uniform soundings (tests/vs30/making.py),
+# with qc, fs and u2 in MPa, the depth of the last reading and of the water
+# in m. Their values were computed apart from the package, from each paper's
+# equation as printed, at the last reading.
 EXAMPLE_A = (8.0, 0.05, 0.05, 6.0, 1.0)
 EXAMPLE_B = (1.0, 0.02, 0.25, 8.0, 1.0)
 EXAMPLE_C = (8.0, 0.05, 0.0, 2.0, 1.0)
@@ -83,10 +87,11 @@ def no_warning() -> Generator[None]:
 def test_example_a_state() -> None:
     state = example(*EXAMPLE_A)
 
-    # Audit section 8, example A, "independent" column: qt by section 9
-    # (Wair et al. 2012 eq. 5.1), the unit weight by section 10 (Robertson
-    # and Cabal 2010, as the CPT Guide 2022 prints it, p. 39), the stresses
-    # by sections 10 and 11.
+    # Example A, computed apart from the package: qt by Wair et al. (2012)
+    # eq. 5.1, the unit weight by Robertson and Cabal (2010), as their Guide
+    # to Cone Penetration Testing (2022) prints it, p. 39, the total stress
+    # summed down from the surface, and the pore pressure hydrostatic below
+    # the water.
     assert state.qt_kpa[-1] == pytest.approx(8010.0, rel=5e-4)
     assert state.unit_weight_kn_per_m3[-1] == pytest.approx(18.306, rel=5e-4)
     assert state.total_stress_kpa[-1] == pytest.approx(109.84, rel=5e-4)
@@ -100,7 +105,7 @@ def test_example_a_state() -> None:
 def test_example_b_state() -> None:
     state = example(*EXAMPLE_B)
 
-    # Audit section 8, example B, "independent" column (sections 9 to 11).
+    # Example B, computed apart from the package as example A is.
     assert state.qt_kpa[-1] == pytest.approx(1050.0, rel=5e-4)
     assert state.unit_weight_kn_per_m3[-1] == pytest.approx(16.473, rel=5e-4)
     assert state.total_stress_kpa[-1] == pytest.approx(131.78, rel=5e-4)
@@ -110,10 +115,10 @@ def test_example_b_state() -> None:
 
 def test_robertson_2009_normalisation_of_examples_a_and_b() -> None:
     for inputs, n, qtn, ic in (
-        # audit_numbers_output.txt, "independent state" of A and B (the
-        # audit's section 8); Robertson (2009) eq. [2], [5], [6], [7]. A's n
-        # is printed as 0.5568 only, too short for 5e-5: it is checked
-        # against the equations computed here instead.
+        # Examples A and B, computed apart from the package: Robertson
+        # (2009) eq. [2], [5], [6], [7]. A's n is printed as 0.5568 only,
+        # too short for 5e-5: it is checked against the equations computed
+        # here instead.
         (EXAMPLE_A, None, 104.233, 1.7752),
         (EXAMPLE_B, 0.9457, 14.1898, 2.793),
     ):
@@ -136,9 +141,8 @@ def test_robertson_2009_normalisation_of_examples_a_and_b() -> None:
             by_hand, rel=1e-6
         )
 
-    # Audit section 11 and audit_numbers_output.txt, example C uncapped:
-    # Robertson (2009) puts no limit on (pa/s'v)^n, so the 1.7 of the old
-    # code does not apply.
+    # Example C without a limit: Robertson (2009) puts no limit on
+    # (pa/s'v)^n, so the 1.7 of the old code does not apply.
     qtn_found, ic_found = cone.robertson_2009_normalisation(example(*EXAMPLE_C))
     assert qtn_found[-1] == audit(151.6538)
     assert ic_found[-1] == audit(1.6425)
@@ -166,9 +170,9 @@ def test_a_readings_normalisation_does_not_depend_on_its_companions() -> None:
 
 
 def test_stepped_normalisation_of_hegazy_examples() -> None:
-    # Audit section 7, column "published qc1N, Ic", to the fuller digits of
-    # audit_numbers_output.txt: Hegazy and Mayne (2006) eq. 2a to 4 with qc,
-    # and the limit of 1.7 of Youd and Idriss (2001, p. 301), which binds in C.
+    # The examples' published qc1N and Ic, computed apart from the package:
+    # Hegazy and Mayne (2006) eq. 2a to 4 with qc, and the limit of 1.7 of
+    # Youd and Idriss (2001, p. 301), which binds in C.
     for inputs, q1n, ic in (
         (EXAMPLE_A, 102.610, 1.7811),
         (EXAMPLE_B, 13.757, 2.8178),
@@ -189,8 +193,8 @@ def test_stepped_normalisation_without_the_limit_binding() -> None:
 
     q1n, ic = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa, limit=2.0)
 
-    # audit_numbers_output.txt, Hegazy and Mayne example C without the cap:
-    # eq. 3, (pa/s'v)^0.5 = 1.93, under a limit of 2.
+    # Example C by Hegazy and Mayne without the limit of 1.7: eq. 3,
+    # (pa/s'v)^0.5 = 1.93, under a limit of 2.
     assert q1n[-1] == audit(154.531)
     assert ic[-1] == audit(1.6361)
 
@@ -332,7 +336,8 @@ def test_the_first_step_is_eq_2c_as_printed() -> None:
     assert ic[-1] > 2.6
 
     # Example C (s'v 26.8 kPa): its first step is not clay-like, so it goes
-    # on to the second step, where the limit gives 136.00 (audit section 7).
+    # on to the second step, where the limit gives 136.00 (Hegazy and Mayne
+    # 2006, eq. 3, with the limit of Youd and Idriss 2001, p. 301).
     state = example(*EXAMPLE_C)
     total, effective = state.total_stress_kpa[-1], state.effective_stress_kpa[-1]
     _, ic_first, _, _ = stepped_by_hand(8000.0, 50.0, total, effective)
@@ -372,16 +377,16 @@ def test_an_ic_of_exactly_the_bound_goes_on_to_the_next_step(
 
 
 def test_the_first_reading_below_the_water_has_its_pore_pressure() -> None:
-    # Audit section 11: the old code left the first reading's pore pressure
-    # at 0. Sand A's inputs, water at the surface, a predrill to 1.5 m.
+    # The old code left the first reading's pore pressure at 0. Sand A's
+    # inputs, water at the surface, a predrill to 1.5 m.
     sounding = uniform_sounding(8.0, 0.05, 0.05, 20.0, 0.02, from_depth_m=1.5)
 
     state = cone.cone_state(**sounding, net_area_ratio=0.8, water_depth_m=0.0)
 
     assert state.depth_m[0] == 1.5
     assert state.pore_pressure_kpa[0] == pytest.approx(WATER_KN_PER_M3 * 1.5)
-    # audit_numbers_output.txt, "correct at 1.50 m": sigma_v 27.459,
-    # sigma'_v 12.744 (the audit's section 11).
+    # Computed apart from the package, at 1.50 m: sigma_v 27.459, sigma'_v
+    # 12.744.
     assert state.total_stress_kpa[0] == audit(27.459)
     assert state.effective_stress_kpa[0] == audit(12.744)
 
@@ -433,8 +438,8 @@ def test_readings_that_cannot_be_used_are_left_out_and_counted() -> None:
     assert np.isnan(state.u2_kpa[-1])
     assert np.isnan(state.qt_kpa[-1])
     assert np.isfinite(state.qt_kpa[:-1]).all()
-    # The total stress as the old code sums it (audit section 10): the first
-    # reading's weight from the surface, each later one's over its step.
+    # The total stress as the old code sums it: the first reading's weight
+    # from the surface, each later one's over its step.
     steps = np.array([0.5, 0.5, 0.5, 1.0, 0.5])
     assert state.total_stress_kpa == pytest.approx(
         np.cumsum(state.unit_weight_kn_per_m3 * steps)
@@ -516,7 +521,7 @@ AT_OR_BELOW_1_5_M = [1.4996, 1.5]
 def test_a_depth_is_compared_with_the_predrill_depth_to_the_nearest_millimetre(
     depth_m: list[float], predrill_depth_m: float, kept_m: list[float]
 ) -> None:
-    """The ruling of 9 December 2026, after the review of the predrill depth.
+    """Rule 6 of docs/methods/vs30.md, decided on 9 December 2026.
 
     Each depth in metres times 1000, rounded to a whole number: a reading is
     left out where its millimetres are fewer than the predrill depth's. The
@@ -603,7 +608,7 @@ def test_a_reading_without_fs_is_kept_with_the_default_weight_and_no_fs() -> Non
     assert state.depth_m.size == 12
     assert state.depth_m.size == sounding["depth_m"].size
     assert np.isnan(state.fs_kpa[-2:]).all()
-    # Audit section 10: the default where the equation of Robertson and Cabal
+    # The old code's default where the equation of Robertson and Cabal
     # (2010) cannot be taken, and counted.
     assert state.unit_weight_kn_per_m3[-2:] == pytest.approx(1.9 * WATER_KN_PER_M3)
     assert state.readings_with_default_unit_weight == 2
@@ -631,8 +636,8 @@ def test_qc_or_fs_of_zero_or_less_is_kept_with_the_default_weight() -> None:
         q1n, ic_stepped = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
 
     assert state.depth_m.size == depth.size
-    # Audit section 10: the old code's 1.9 times water where the equation of
-    # Robertson and Cabal (2010) cannot be taken; each such reading counted.
+    # The old code's 1.9 times water where the equation of Robertson and
+    # Cabal (2010) cannot be taken; each such reading counted.
     assert state.unit_weight_kn_per_m3[1:] == pytest.approx(1.9 * WATER_KN_PER_M3)
     assert state.readings_with_default_unit_weight == 4
     assert np.isfinite(state.total_stress_kpa).all()
@@ -648,8 +653,8 @@ def test_qc_or_fs_of_zero_or_less_is_kept_with_the_default_weight() -> None:
 
 
 def test_the_floor_of_the_unit_weight_is_not_counted_as_the_default() -> None:
-    # Robertson and Cabal (2010), audit section 10: qt 100 kPa and fs 0.5 kPa
-    # give 11.3 kN/m3, which the old code's floor makes 14.
+    # Robertson and Cabal (2010): qt 100 kPa and fs 0.5 kPa give 11.3 kN/m3,
+    # which the old code's floor makes 14.
     from_equation = (0.27 * math.log10(0.5) + 0.36 * math.log10(1.0) + 1.236) * 9.81
     assert from_equation < 14.0
 
@@ -676,7 +681,7 @@ def test_no_pore_pressure_gives_no_qt_and_no_warning() -> None:
 
     assert np.isnan(state.u2_kpa).all()
     assert np.isnan(state.qt_kpa).all()
-    # Robertson and Cabal (2010), audit section 10, from qc for want of qt.
+    # Robertson and Cabal (2010), from qc for want of qt.
     from_qc = (
         0.27 * math.log10(50.0 / 8000.0 * 100)
         + 0.36 * math.log10(8000.0 / PA_KPA)

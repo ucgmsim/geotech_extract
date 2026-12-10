@@ -147,12 +147,12 @@ def time_averaged_velocity(
 ) -> float:
     """Give the time-averaged Vs of a profile from the surface to a depth.
 
-    ``VsZ = z / sum(thickness / Vs)`` over a staircase (Boore 2004, eq. 1 and
-    2; the audit, section 17): each reading's Vs holds from the midpoint with
-    the reading above to the midpoint with the reading below; the first holds
-    from the surface, and the last to the depth of the average. The staircase
-    is cut at that depth: a reading below it counts for the part of its step
-    above it, if any.
+    ``VsZ = z / sum(thickness / Vs)`` (Boore 2004, eq. 1 and 2) over a
+    staircase (docs/methods/vs30.md, rule 5): each reading's Vs holds from the
+    midpoint with the reading above to the midpoint with the reading below;
+    the first holds from the surface, and the last to the depth of the
+    average. The staircase is cut at that depth: a reading below it counts
+    for the part of its step above it, if any.
 
     The readings must be given in order of depth; they are not sorted here.
     Two readings at one depth share it, as the midpoint rule gives of itself
@@ -232,8 +232,9 @@ def vs30_of(
     The standard deviation of ln Vs30 by a Boore method is ``sqrt((slope
     profile_ln_stddev)^2 + (ln(10) sigma)^2)``: the profile's uncertainty
     carried through the relation by its slope ``d log Vs30 / d log VsZ`` (b
-    for Boore 2004, ``c1 + 2 c2 x`` for Boore 2011), and the row's residual
-    of log10 Vs30 made natural (the audit, section 20).
+    for Boore 2004, ``c1 + 2 c2 x`` for Boore 2011), and the row's residual,
+    a standard deviation of log10 Vs30 in Table 2 of each paper, made natural
+    by ln(10).
 
     Parameters
     ----------
@@ -403,8 +404,8 @@ def _boore_2011(
 def _ln_stddev(slope: float, profile_ln_stddev: float, sigma_log10: float) -> float:
     """Give the standard deviation of ln Vs30 extrapolated by a Boore relation.
 
-    ``sqrt((slope profile_ln_stddev)^2 + (ln(10) sigma)^2)`` (the audit,
-    section 20): the two taken as independent.
+    ``sqrt((slope profile_ln_stddev)^2 + (ln(10) sigma)^2)`` (see
+    :func:`vs30_of`): the two taken as independent.
 
     Parameters
     ----------
