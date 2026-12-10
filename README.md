@@ -1426,6 +1426,10 @@ A program that runs the sync with no one at the screen follows these rules,
 which [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md) gives
 in the same words:
 
+- It wakes a person when `gex sync status` exits with 1: its JSON then
+  holds `error`, and none of the keys that the rules below read. For
+  `older_schema` it may first give one `gex sync run`, which brings the
+  store to this version of gex.
 - It wakes a person when `needs_a_person` is `true`, and when a value of
   `state`, of `next_action` or of the `kind` of `error` is one it does not
   know.
@@ -1437,8 +1441,9 @@ in the same words:
 - When a `gex sync run` exits with a status other than 0 and leaves
   `run.name`, `run.phase` and `run.stopped_at` as they were, it reads
   status once more. If status shows a holder (`working_now` is `true`, or
-  `readers` is not empty), it tries again later; if no holder shows, or the
-  same happens three times in a row, it wakes a person.
+  `readers` is not empty or is `null`, which counts as a reader that may be
+  there), it tries again later; if no holder shows, or the same happens
+  three times in a row, it wakes a person.
 - It waits and tries again later while `readers` is not empty, and it
   tells that a build is due by `mirror`.
 - `gex sync run` exits with 0 also when some files were not fetched: the

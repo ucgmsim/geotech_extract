@@ -1087,7 +1087,7 @@ RUN_RECIPE = README.parent / "docs" / "tasks" / "run-a-sync-and-a-build.md"
 def _rules_for_a_program(page: Path) -> str:
     """The rules for a program that runs the sync, as a page gives them."""
     words = " ".join(page.read_text(encoding="utf-8").split())
-    first = "- It wakes a person when `needs_a_person` is `true`"
+    first = "- It wakes a person when `gex sync status` exits with 1"
     last = "for a refusal and for a crash alike."
     start = words.index(first)
     assert words.count(first) == 1
@@ -1100,6 +1100,13 @@ def test_the_rules_for_a_program_are_the_same_in_the_readme_and_the_run_recipe()
     rules = _rules_for_a_program(README)
 
     assert _rules_for_a_program(RUN_RECIPE) == rules
+    # First: with an error, the JSON holds none of the keys the other rules read.
+    assert rules.startswith(
+        "- It wakes a person when `gex sync status` exits with 1: its JSON then"
+        " holds `error`, and none of the keys that the rules below read. For"
+        " `older_schema` it may first give one `gex sync run`, which brings the"
+        " store to this version of gex."
+    )
     # The number that Do: tells after is the one a program wakes a person at.
     assert (
         f"It wakes a person when `runs_since_last_done` reaches"
@@ -1110,8 +1117,9 @@ def test_the_rules_for_a_program_are_the_same_in_the_readme_and_the_run_recipe()
     assert (
         "leaves `run.name`, `run.phase` and `run.stopped_at` as they were, it reads"
         " status once more. If status shows a holder (`working_now` is `true`, or"
-        " `readers` is not empty), it tries again later; if no holder shows, or the"
-        " same happens three times in a row, it wakes a person."
+        " `readers` is not empty or is `null`, which counts as a reader that may be"
+        " there), it tries again later; if no holder shows, or the same happens"
+        " three times in a row, it wakes a person."
     ) in rules
     words = " ".join(README.read_text(encoding="utf-8").split())
     assert "Status cannot tell a stop that passes from one that lasts." in words
