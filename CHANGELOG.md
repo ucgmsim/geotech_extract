@@ -76,12 +76,22 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   - The three refusals of `gex index` say what is wrong and what to do:
     `the catalog <path> lists <n> records more than once` (was `catalog has
     duplicate nzgd_id values`), `the catalog lacks <n> records of the record
-    index that is there now`, with `Check root in config.toml` (was
-    `previously indexed nzgd_id values would disappear (preservation
-    invariant violated)`), and `the place names of a record in the location
-    assignments would change`, a fault of the code (was `append-only
-    violation: an existing sidecar row changed`). Each says that nothing was
-    written, and whom to tell.
+    index that is there now`, with `Check root, or investigation_catalog,
+    in config.toml` (was `previously indexed nzgd_id values would disappear
+    (preservation invariant violated)`), and `the place names of a record in
+    the location assignments would change`, a fault of the code (was
+    `append-only violation: an existing sidecar row changed`). Each says
+    what was not written (`none was written`, `the new one was not
+    written`, `neither file was written`) and whom to tell. Then every
+    refusal of `gex index` that comes while it makes the record index ends
+    `Any statement of an earlier record index was removed: run gex index
+    again when this is fixed, before gex extract.`, and, with
+    `--new-location-assignments`, `This run began the location assignments
+    at <path>, which hold no record: move that file away before you give
+    gex index again with --new-location-assignments.` They had said
+    `nothing was written`, which was false: the step removes the statement
+    of the record index first, and the option begins the file of location
+    assignments.
   - A PDF log that the borehole stage of `gex extract` cannot read gives
     the warning `record <n>: a PDF log could not be read (<why>); the report
     of the pages, pdf_pages.csv, names the file`. It was `Failed to

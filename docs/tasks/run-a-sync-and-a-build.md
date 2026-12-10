@@ -876,7 +876,10 @@ Never delete, move or replace these:
 ## If it refuses
 
 A refused step ends with one line that begins `Error:`, and its status
-is 1. It changes nothing. Read the message before you add an option. A
+is 1. It changes nothing, but for `gex index`: a refused `gex index`
+removes the statement of the record index that was there, and its line
+says what it left and what to run next. Read the message before you add
+an option. A
 step that ends with a `Traceback` failed: see
 [Traceback](#a-traceback-for-example-of-a-full-disk). For a sync run that
 stopped, read [Recover a stopped sync](recover-a-stopped-sync.md).
@@ -1058,9 +1061,13 @@ databases over. The option for it is `--new-location-assignments`.
 
 #### `--new-location-assignments was given, but there are already location assignments at`
 
-Usual cause: the option was given where the file is already there.
+Usual cause: the option was given where the file is already there. Or
+an earlier `gex index` with the option was refused: the file that it
+began holds no record.
 
-What to do: leave the option out.
+What to do: leave the option out. With a file that holds no record,
+`gex index` then places every record anew from the boundary files, as
+the option does.
 
 #### `there is no catalog of the source at <path>, where source.root puts it`
 

@@ -89,7 +89,7 @@ def load_catalog(path: Path) -> pd.DataFrame:
         raise PipelineError(
             f"the catalog {path} lists {_records(len(duplicates))} more than once"
             f" (NZGD's ids: {duplicates[:20]}): a record index cannot be made from"
-            " it, and nothing was written. Tell the person who looks after the"
+            " it, and none was written. Tell the person who looks after the"
             " data."
         )
     return df
@@ -223,7 +223,7 @@ def update_sidecar(
         raise PipelineError(
             "the place names of a record in the location assignments would change:"
             " a record keeps its place names from one build to the next, so"
-            " nothing was written. This is a fault of the code"
+            " neither file was written. This is a fault of the code"
             " (geotech_extract/context/build.py::update_sidecar): tell the person"
             " who looks after the code."
         )
@@ -237,9 +237,9 @@ def check_id_superset(old_ids: pd.Series, new_ids: pd.Series) -> None:
         raise PipelineError(
             f"the catalog lacks {_records(len(missing))} of the record index that"
             f" is there now (NZGD's ids: {missing[:20]}): a record never leaves the"
-            " record index, so nothing was written. Check root in config.toml: the"
-            " catalog of another data folder lacks records. Then tell the person"
-            " who looks after the data."
+            " record index, so the new one was not written. Check root, or"
+            " investigation_catalog, in config.toml: the catalog of another data"
+            " folder lacks records. Then tell the person who looks after the data."
         )
 
 

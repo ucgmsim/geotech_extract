@@ -57,7 +57,7 @@ def test_load_catalog_rejects_duplicate_ids(tmp_path):
         build.load_catalog(path)
     assert str(refused.value) == (
         f"the catalog {path} lists 1 record more than once (NZGD's ids: [1]): a"
-        " record index cannot be made from it, and nothing was written. Tell the"
+        " record index cannot be made from it, and none was written. Tell the"
         " person who looks after the data."
     )
 
@@ -154,9 +154,10 @@ def test_check_id_superset():
         build.check_id_superset(pd.Series([1, 2]), pd.Series([1, 3]))
     assert str(refused.value) == (
         "the catalog lacks 1 record of the record index that is there now (NZGD's"
-        " ids: [2]): a record never leaves the record index, so nothing was"
-        " written. Check root in config.toml: the catalog of another data folder"
-        " lacks records. Then tell the person who looks after the data."
+        " ids: [2]): a record never leaves the record index, so the new one was"
+        " not written. Check root, or investigation_catalog, in config.toml: the"
+        " catalog of another data folder lacks records. Then tell the person who"
+        " looks after the data."
     )
 
 
@@ -188,8 +189,8 @@ def test_a_sidecar_row_that_would_change_is_refused(
         build.update_sidecar(sidecar, _catalog([1, 2]), district_gdf, suburbs_gdf)
     assert str(refused.value) == (
         "the place names of a record in the location assignments would change: a"
-        " record keeps its place names from one build to the next, so nothing was"
-        " written. This is a fault of the code"
+        " record keeps its place names from one build to the next, so neither file"
+        " was written. This is a fault of the code"
         " (geotech_extract/context/build.py::update_sidecar): tell the person who"
         " looks after the code."
     )

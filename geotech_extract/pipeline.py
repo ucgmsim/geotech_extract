@@ -890,14 +890,31 @@ def build_index(
             assignments, index=False
         )
     # The assignments exist: they were refused above if not, or just begun.
-    build_record_index(
-        catalog,
-        layout.location_assignments,
-        layout.record_index,
-        boundaries["district_boundaries"],
-        boundaries["suburb_boundaries"],
-        ModelRasters(**rasters),
-    )
+    try:
+        build_record_index(
+            catalog,
+            layout.location_assignments,
+            layout.record_index,
+            boundaries["district_boundaries"],
+            boundaries["suburb_boundaries"],
+            ModelRasters(**rasters),
+        )
+    except PipelineError as error:
+        # What a refusal leaves: the statement is gone, and the assignments
+        # begun above hold no record.
+        said = str(error)
+        words = (
+            f"{said}{'' if said.endswith('.') else '.'} Any statement of an earlier"
+            " record index was removed: run `gex index` again when this is fixed,"
+            " before `gex extract`."
+        )
+        if new_location_assignments:
+            words += (
+                f" This run began the location assignments at {assignments}, which"
+                " hold no record: move that file away before you give `gex index`"
+                " again with --new-location-assignments."
+            )
+        raise PipelineError(words) from error
     statements.end_the_index(
         begun, layout.record_index, layout.statement(statements.INDEX)
     )

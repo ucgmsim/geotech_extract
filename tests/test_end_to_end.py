@@ -228,8 +228,40 @@ def test_a_catalog_the_index_cannot_be_built_from_is_refused_in_one_line(
     # The build says what it is doing until it is refused, in one line.
     assert refused.exit_code == 1
     assert isinstance(refused.exception, SystemExit)
-    assert refused.output.splitlines()[-1].startswith(words)
+    line = refused.output.splitlines()[-1]
+    assert line.startswith(words)
     assert sum(line.startswith("Error:") for line in refused.output.splitlines()) == 1
+    # It says what it removed, and what it began, and what to do next.
+    removed = (
+        " Any statement of an earlier record index was removed: run `gex index`"
+        " again when this is fixed, before `gex extract`."
+    )
+    assignments = Layout(workspace).location_assignments
+    if fault == "a record gone":
+        assert line.endswith(removed)
+    else:
+        assert line.endswith(
+            removed + f" This run began the location assignments at {assignments},"
+            " which hold no record: move that file away before you give `gex"
+            " index` again with --new-location-assignments."
+        )
+        assert len(pd.read_csv(assignments)) == 0
+
+
+def test_a_refusal_of_gex_index_without_a_full_stop_reads_as_a_sentence(
+    workspace: Workspace,
+) -> None:
+    """A boundary file that states no coordinate system: the refusal ends in a full stop."""
+    (workspace.root.parent / "inputs" / "districts.prj").unlink()
+
+    refused = runner.invoke(
+        app, ["index", str(workspace.root), "--new-location-assignments"]
+    )
+
+    assert refused.exit_code == 1
+    line = refused.output.splitlines()[-1]
+    assert line.startswith("Error: ")
+    assert "no record can be placed in it. Any statement of an earlier record" in line
 
 
 def test_every_step_can_be_run_again_in_the_same_workspace(
