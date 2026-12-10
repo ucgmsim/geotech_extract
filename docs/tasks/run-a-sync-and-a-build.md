@@ -37,6 +37,9 @@ build id. The words of the package are explained in the
 >   first build begins that registry, so it takes the option:
 >   `gex build-db "<that workspace>" --first-build`. Without the option it
 >   is refused with `no registry of ids is at <that workspace>/state/id_registry.db`.
+>   Give the option only if that refusal names that workspace's
+>   `state/id_registry.db`. If it names `<root>/nzgd/state/id_registry.db`,
+>   `id_registry` is not set: set it first.
 >   Without a registry of its own,
 >   `gex build-db` refuses, because the build would retire the ids of the
 >   rest of NZGD.
@@ -520,12 +523,14 @@ ids that the new build does not keep: 0
    If the second number is not 0, the new build was numbered with the
    wrong registry. Hand nothing over, and do this:
 
-   1. Move the registry and the new databases aside. Do not delete them,
-      and never hand them over:
+   1. Move the registry, the new databases and the new reports aside. Do
+      not delete them, and never hand them over. The reports hold the
+      wrong ids too:
 
 ```bash
 mv "$ROOT/nzgd/state/id_registry.db" "$ROOT/nzgd/state/id_registry.db.wrong-$(date +%Y-%m-%dT%H%M)"
 mv "$NEW/databases" "$NEW/databases.wrong-$(date +%Y-%m-%dT%H%M)"
+mv "$NEW/reports" "$NEW/reports.wrong-$(date +%Y-%m-%dT%H%M)"
 ```
 
    2. Make the registry again from the last build:
@@ -534,7 +539,9 @@ mv "$NEW/databases" "$NEW/databases.wrong-$(date +%Y-%m-%dT%H%M)"
 gex restore-registry "$LAST"
 ```
 
-   3. Do steps 11 to 14 again, then these checks.
+   3. Do steps 11 to 14 again, then these checks. On this path too, give
+      `gex build-db` no option. If it refuses, read its heading under
+      [If it refuses](#if-it-refuses).
 
 ## What to hand over, and what never leaves the group
 
