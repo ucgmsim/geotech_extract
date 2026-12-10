@@ -604,6 +604,11 @@ Changes that alter what the package produces or how it is used.
     sheets); `Ground water measured:` gives a measured level (6; 2 say that
     the hole had collapsed); the note `Water level determined with
     electronic dip meter.` beside a level makes it measured (4).
+- Each stage of `gex extract` removes, when it starts, what a run killed
+  while it wrote one of the stage's reports left beside it
+  (`<name>.<16 hex>.part`); before, only the CPT stage did so, for
+  `cpt_sheets.csv`. A folder of such a name is passed over: before, it
+  stopped the CPT stage with an error.
 
 ### Fixed
 
