@@ -677,7 +677,10 @@ def resolve_record(
     ).fetchall()
     one_source(held)
     if held:
-        ((found_source, record_id, into),) = held
+        # One row at most: one_source refuses rows of two sources, and the
+        # table record holds a number once in a source
+        # (UNIQUE (source, source_record_id)).
+        found_source, record_id, into = held[0]
         answer = {**answer, "source": found_source, "record_id": record_id}
         if into is None:
             return {**answer, "status": "row"}
