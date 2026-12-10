@@ -7,28 +7,38 @@
 - **When you need it:** a run of `gex sync run my-workspace` stopped with
   `UnexpectedAnswer` in its report: an answer of NZGD lacks a field, has
   a field of another kind, or is not the object or list the sync expects.
+  Or a run ended, but its report lists many records under
+  `links not had`, with words that begin with a request that ends in
+  `/Files`, then `200, but`.
 - **Before you start:** a clone of the repository with its environment
-  (`uv sync --all-extras --dev`), the folder of the stopped
-  [run](../glossary.md#run), and a way to learn what NZGD's API now gives.
-  You can do steps 1 to 6 without the API key and without the network.
+  (`uv sync --all-extras --dev`), and the folder of the
+  [run](../glossary.md#run). You can do steps 1, 2 and 4 to 6 without the
+  API key and without the network.
 
-The sync stops on purpose at an answer of another shape. It does not
+**The commands on this page.** Run each command in the folder of your
+clone of the repository. There, write `uv run gex` in place of `gex`, and
+`uv run python` in place of `python`, and give the workspace by its full
+path.
+
+The sync stops on purpose at most answers of another shape. It does not
 guess, and it does not store a value that it cannot read. The words of
 the stop name what was expected and where, and nothing else of the
-answer.
+answer. One answer does not stop a run: the answer with the links to the
+files of a record. Step 1 says how you see a change there.
 
 The example on this page is made up: the records of the listing give
 their end date as `InvestigationEndDate` in place of `EndDate`.
 
 ## Steps
 
-### 1. Read the report of the stopped run
+### 1. Read the report of the run
 
 Open `report.txt` in `<root>/nzgd/state/runs/<run>/`. The
 [root](../glossary.md#root) is `root` under `[source]` in the workspace's
 `config.toml` (a relative path starts at the workspace), and `<run>` is
-the newest folder there. Its first lines
-say where the run stopped and why:
+the newest folder there. Its first lines say how the run ended.
+
+**A run that stopped.** For the example, the first lines are:
 
 ```text
 gex sync run: run 20251124T160000Z-1 of nzgd, begun 2025-11-24T16:00:00Z,
@@ -36,18 +46,35 @@ stopped in phase list: UnexpectedAnswer: record 1 of the listing: it has no
 field EndDate
 ```
 
-The lines after them say what the next run will do with this run.
-
 `UnexpectedAnswer` is the stop of this page. The
-[phase](../glossary.md#phase) says what was moved. A run stopped in
+[phase](../glossary.md#phase) says how far the run came. A run stopped in
 `list`, `compare` or `plan` has fetched and moved nothing: you do not need
-to mend anything in the mirror. A stop in `fetch` has moved nothing into
-the mirror either; the files it fetched wait in `staging/`.
+to mend anything in the mirror. The next lines of the report say what the
+next run does, and name an option that abandons the run. Do not give it:
+step 7 takes the run up, after your change.
+
+**A run that ended, with files not fetched.** If the links to the files
+of a record come in another shape, the run does not stop. The record gets
+the event `links not had`, its files are not fetched, and the run goes on
+and ends as done. Its one line says how many files were not fetched,
+and the report says, under `Not fetched`, why each file was not fetched:
+
+```text
+Not fetched (3):
+  record 1, file 0000000b-0000-4000-8000-00000000000b (mirror/1/f11.pdf): GET
+    .../Investigation/1/Files: 200, but entry 0 of record 1's
+    files has no sasUri that is a text beginning https://
+```
+
+A file or two not fetched for another reason (a blob gone, a request
+that failed) is usual. The same words for many records are a change of
+the answer. The mirror is not harmed: the files stay to fetch, and the
+next run plans them again.
 
 ### 2. Find the code that read the answer
 
-The last lines of `run.log`, beside the report, show where the code
-stopped:
+For a run that stopped, the last lines of `run.log`, beside the report,
+show where the code stopped:
 
 ```text
   File ".../geotech_extract/sync/listing.py", line 149, in parse_record
@@ -56,68 +83,148 @@ geotech_extract.sync.errors.UnexpectedAnswer: record 1 of the listing: it has no
 ```
 
 The line number can differ in your copy. Each answer of NZGD is read in
-one place:
+one place. Find the start of your words in this list:
 
-| The words of the stop begin with | The answer | Read by |
-| --- | --- | --- |
-| `a row of the listing`, `record <id> of the listing` | a record of a page of the listing | `geotech_extract/sync/listing.py::parse_record` |
-| `record <id> of the listing: entry <n> of its Files` | an entry of the files of a record of the listing | `geotech_extract/sync/listing.py::_parse_file` |
-| the request, such as `GET .../Investigation/$count` | the count, a page, or one record asked for directly | `geotech_extract/sync/client.py::NzgdApi` (its methods `count`, `page` and `record_exists`) |
-| the request, which ends with `/Files`, then `200, but the files of record <id>` or `200, but entry <n> of record <id>'s files` | the signed links to the files of a record | `geotech_extract/sync/links.py::parse_linked_files` |
+- `a row of the listing ...`, or `record <id> of the listing: ...`: a
+  record of a page of the listing. Read by
+  `geotech_extract/sync/listing.py::parse_record`.
+- `record <id> of the listing: entry <n> of its Files ...`: an entry of
+  the files of a record of the listing. Read by
+  `geotech_extract/sync/listing.py::_parse_file`.
+- `the page after record <id> is not in order: ...`: the order of the
+  pages. Read by `geotech_extract/sync/listing.py::list_all`.
+- a request such as `GET .../Investigation/$count`, then
+  `200, but the body is not ...`: the count, a page, or one record asked
+  for directly. Read by `geotech_extract/sync/client.py::NzgdApi`, in its methods
+  `count`, `page` and `record_exists`.
+- a request that ends in `/Files`, then
+  `200, but the files of record <id> ...` or
+  `200, but entry <n> of record <id>'s files ...`: the links
+  to the files of a record. This is the event `links not had` of step 1,
+  never a stop. Read by `geotech_extract/sync/links.py::parse_linked_files`,
+  which `geotech_extract/sync/record_links.py::Links` calls in the fetch
+  of a run and in `gex sync verify my-workspace`.
 
-The fields that the listing must give are the 26 names of
-`geotech_extract/catalog_columns.py::CATALOG_FIELDS`. The signed links are
-read in the fetch of a run, and by `gex sync verify my-workspace` too: a
-change of that answer stops both.
+A record of the listing must give the 26 fields of
+`geotech_extract/catalog_columns.py::CATALOG_FIELDS`, and `Files` as a
+list.
 
-### 3. Compare with the fake API of the tests
+### 3. Compare with the fake API of the tests, and with NZGD today
 
 The tests never ask NZGD. They ask a made-up API, in
 `tests/sync/fake_api.py`, that answers in the shape the sync was built
 for. Its first lines say what it answers to each request. `record` makes a
 record of the listing, `file_entry` an entry of its files, and
-`FakeNzgd._files` the answer with the signed links. Find the field of the
-stop there:
+`FakeNzgd._files` the answer with the links. In the folder of the
+repository, find the field of the stop there:
 
 ```bash
 grep -n "EndDate" tests/sync/fake_api.py
 ```
 
 It shows the line of `record` that gives `"EndDate": "2020-01-02T00:00:00"`.
-Now set beside it what NZGD's API gives now. The sync keeps nothing of the
-answer, so you must learn it from NZGD, or from one answer that you
-look at yourself. Find out what the new field holds before you change
-anything. A field with a new name can hold something else, or the same
-thing written in another way. Do not judge by its name alone.
+
+Now compare it with what NZGD's API gives today. The sync keeps nothing
+of the answer, so you must ask NZGD once. This script asks for the first
+page of the listing, and prints only the NAMES of the fields of its first
+record, and of a file of a record, never their values. Values hold
+personal data. Save it as `field_names.py`:
+
+```python
+import tempfile
+import time
+from pathlib import Path
+
+from geotech_extract.catalog_columns import CATALOG_FIELDS
+from geotech_extract.sync.common import make_client, read_key
+from geotech_extract.sync.store import Store
+
+# The client counts its requests in a store of the sync. Give it a new, empty
+# store in a folder that is deleted at the end: the sync's own store is not used.
+with tempfile.TemporaryDirectory() as folder:
+    with Store(Path(folder) / "sync.sqlite") as store:
+        api = make_client(store, read_key(), None, time.time, time.sleep)
+        # One request to NZGD: the first page of the listing, up to 50 records.
+        rows = api.page(0)
+
+# Print the names of the fields only, never their values: values hold personal data.
+record = rows[0]
+lacks = [name for name in CATALOG_FIELDS if name not in record]
+not_kept = sorted(set(record) - set(CATALOG_FIELDS))
+print("The fields of a record:", sorted(record))
+print("Fields of the catalog that it lacks:", lacks)
+print("Its fields that the catalog does not keep:", not_kept)
+with_files = [row for row in rows if row.get("Files")]
+if with_files:
+    print("The fields of a file of a record:", sorted(with_files[0]["Files"][0]))
+```
+
+Before you run it:
+
+- It sends one request to NZGD, with the API key. Put the key in
+  `NZGD_API_KEY` as the README says in
+  [Keeping a mirror of NZGD](../../README.md#keeping-a-mirror-of-nzgd).
+  Never type the key on a command line.
+- Never run it while a sync runs. The sync does not count this request,
+  so wait five minutes after it before you start a sync.
+- Never paste an answer of the API into an issue, a chat or an
+  assistant. Paste only the names that the script prints.
+
+```bash
+python field_names.py
+```
+
+Against the made-up API of the example, it prints (the lists are cut
+here):
+
+```text
+The fields of a record: ['CreatedOn', 'Eastings', ..., 'InvestigationEndDate', ...]
+Fields of the catalog that it lacks: ['EndDate']
+Its fields that the catalog does not keep: ['Files', 'InvestigationEndDate', 'MadeUpExtra']
+The fields of a file of a record: ['CreatedOn', 'EntityKey', ..., 'OriginalFileName']
+```
+
+If the script stops with `UnexpectedAnswer`, the page itself has another
+shape: see [Where this page ends](#where-this-page-ends).
+
+The names do not say what a field holds. Find out from NZGD what the new
+field holds before you change anything. A field with a new name can hold
+something else, or the same thing written in another way. Do not judge
+by its name alone.
 
 Note each difference: a field with a new name, a field that is gone, a
 field of another kind (a text in place of a number), or another place in
 the answer. A new field that the sync does not read does no harm: the
-sync reads only the fields it needs, and passes the others by.
+sync ignores the fields it does not need.
 
 ### 4. Keep the names of the catalog
 
 The names of `CATALOG_FIELDS` are two things at once. They are the
 fields of NZGD's API, and they are the columns of the
-[catalog](../glossary.md#catalog). The catalog
-(`state/investigation_catalog.csv.gz`) has them as its columns, the record
-index has them, the store keeps each known record under them, and
-`gex build-db my-workspace` reads `EndDate` for the column
+[catalog](../glossary.md#catalog),
+`<root>/nzgd/state/investigation_catalog.csv.gz`. The record index has
+them as its columns too, the store keeps each known record under them,
+and `gex build-db my-workspace` reads `EndDate` for the column
 `investigation_date` of the table `record`. Do not rename them. If you
 rename one:
 
-- the catalog and the record index get a new column name. A step that
-  reads the old name finds nothing, and says nothing: `investigation_date`
-  is then left empty;
+- the catalog and the record index get a new column name.
+  `gex build-db my-workspace` then finds no `EndDate`, and leaves
+  `investigation_date` empty without a word. The summary leaves out a
+  column it does not find;
 - every record that the store knows looks changed to the next run. Its
   plan gets one `record fields changed` mark for each known record, and
-  no safeguard stops it.
+  no safeguard stops it;
+- the catalog phase of a run stops, because the store's known records
+  lack the new name (written from the code, `sync/catalog.py`).
 
 So change the code that reads the answer. Let it read the new shape, and
 keep the catalog's name for what it reads. For the example, add a table
 of the renamed fields near the top of `geotech_extract/sync/listing.py`,
 after the other constants such as `EVENT_LISTED`, and read through it in
-`parse_record`:
+`parse_record`. In the two blocks below, a line that begins with `+` is
+added, a line that begins with `-` is taken out, and the other lines stay
+as they are:
 
 ```diff
 +RENAMED_FIELDS = {"EndDate": "InvestigationEndDate"}
@@ -143,8 +250,10 @@ after the other constants such as `EVENT_LISTED`, and read through it in
 
 A row that gives the old name is read as before, and a row that gives the
 new name is read too. A row that gives neither still stops the run, as it
-should. Do not make the sync pass a missing field by in silence: then it
-would store no value, and it would not stop at the next change either.
+should. Its words still say `it has no field EndDate`: the catalog's
+name, not NZGD's. Do not make the sync ignore a missing field without a
+word: then it would store no value, and it would not stop at the next
+change either.
 
 If a field is gone and no other field gives the same thing, there is no
 right value to read. Stop there, and decide with the people who use the
@@ -153,9 +262,11 @@ catalog and the databases what the column should hold.
 ### 5. Write a test of the new shape, and see it fail
 
 Write the test before the change of step 4 if you can, so that you see it
-fail first. Add it to `tests/sync/test_listing.py`, which has the tests of
-`parse_record`. It makes a row of the new shape from a row of the fake,
-and checks that the sync reads it as it reads the old one:
+fail first. Add it at the end of `tests/sync/test_listing.py`, which has
+the tests of `parse_record`. It makes a row of the new shape from a row
+of the fake, and checks that the sync reads it as it reads the old one.
+`-> None` says that the function gives back nothing; every test of the
+repository is written so.
 
 ```python
 def test_an_end_date_under_its_new_name_is_kept_under_the_catalogs_name() -> None:
@@ -193,39 +304,57 @@ uv run pytest
 
 The first takes seconds. The whole suite takes some minutes. They must
 all pass. Then run the checks of the repository: `uv run ruff check`,
-`uv run ruff format --check` and `uv run ty check`.
+`uv run ruff format --check`, `uv run ty check` and
+`uvx npdlint check`.
 
 ### 7. Read a plan made with the new code
 
 This step and the next ask NZGD's API. They need the API key in
-`NZGD_API_KEY`, as the README says in
-[Keeping a mirror of NZGD](../../README.md#keeping-a-mirror-of-nzgd).
-If the run stopped in `fetch`, skip this step: its plan is final, so a
-plan-only call is refused for it. Go to step 8.
+`NZGD_API_KEY`.
 
 ```bash
 gex sync run my-workspace --plan-only
 ```
 
-If the stopped run began less than 24 hours ago, this call
+If the stopped run began less than 24 hours ago, and `types` under
+`[source]` is still the same, this call
 [takes it up](../glossary.md#take-up): it lists again from the page where
 the run stopped, plans, and ends the run as planned. Else it begins a new
 run. Either way it moves nothing. Its one line names the plan and the
-report. In the report, under `The plan`, read the line of the mark
-`record fields changed`, such as:
+report.
+
+A plan-only call never asks for the links to the files. So it cannot
+show a change of the links answer: for that, step 8 is the check.
+
+In the report, read every line under `The plan`, and the line that begins
+`Safeguards:`. For the example, with the change of step 4:
 
 ```text
-  3 mark: record fields changed
+The plan (plan.tsv beside this report):
+  no actions
+
+Safeguards: none is tripped.
 ```
 
-This line counts the known records whose fields differ from those the
-store knows. Compare it with the same line in the report of an earlier
-run: it should be about as small. If it is near the number of records
-that the store knows, the new code reads a
-field in another way than before (a renamed column, or a date written in
-another form). Go back to step 3. A plan-only run is never stopped by a
-[safeguard](../glossary.md#safeguard); the report lists the safeguards
-that the plan would trip.
+Compare each count with the same line in the report of the last run that
+ended as done: open the reports of the earlier runs, newest first, and
+take the first that says `ended as done`. Each count should be about the
+same. A kind of action with no line has the count 0. If one count is
+near the number of records or of files that the store knows, the new
+code reads a field in another way than before. For example, if `EndDate`
+were renamed in `CATALOG_FIELDS`, the plan would have one
+`record fields changed` mark for each known record:
+
+```text
+The plan (plan.tsv beside this report):
+  3 mark: record fields changed
+  3 actions in all
+```
+
+If the report says `Safeguards:` and a number tripped, it also names an
+option that would carry out such a plan. Do not give it: the plan comes
+from your change. Read the lines that begin `this plan would be stopped:`,
+and go back to step 3.
 
 ### 8. Run the sync
 
@@ -234,30 +363,73 @@ gex sync run my-workspace
 ```
 
 After step 7, this call begins a new run, which lists NZGD again (about
-90 minutes for all of NZGD). For a run that stopped in `fetch`, it takes
-the run up and goes on with the fetch. Its one line says how many files
-were fetched, archived and renamed. Then commit the change and its test, with a message that says
-what NZGD changed and how the sync now reads it. Write it in
-`CHANGELOG.md` too.
+90 minutes for all of NZGD). Its one line says how many files were
+fetched, archived and renamed. If it also says that files were not
+fetched, read `Not fetched` in its report, as in step 1.
+
+Then commit the change and its test, with a message that says what NZGD
+changed and how the sync now reads it. Write it in `CHANGELOG.md` too.
 
 ## If it refuses
 
-| What you see | The usual cause | What to do |
-| --- | --- | --- |
-| The run stops again with `UnexpectedAnswer`, with other words | NZGD changed more than one thing. | Go back to step 2 with the new words. |
-| `Error: environment variable NZGD_API_KEY is not set or is empty` | The key is not in the environment of this shell. | Set it as the README says, then run the step again. |
-| `Error: the sync's folder ... can be written by its group or by others (owner ..., mode ...): ... Its owner mends it: chmod -R g-w,o-w ...` | A folder of the sync can be written by other accounts. Nothing was done. | Run the `chmod` command that the line gives, as the owner of the folder. |
-| `Error: ... is owned by ..., not by ..., who runs gex ...` | You run the sync as another account than the one that owns its folder. | Run it as the owner of the folder. |
-| `Error: the lock .../state/lock cannot be held ... now: it is held by ...` | Another run of the sync, or an extraction that reads the mirror, is running. | Wait for it to end, then run the step again. |
-| `Error: run ... has not ended and is at phase fetch: its plan is final and is being carried out, so --plan-only makes none; ...` | The run stopped in its fetch, and you ran step 7. Nothing was asked. | Go to step 8. |
-| `Error: run ... stops at its plan, which trips ...` | A safeguard: the plan is larger than the limits of `[source.sync]`, or something else looks wrong. Nothing was fetched or moved. | See below. |
+### The run stops again with UnexpectedAnswer
 
-**A plan that trips a safeguard.** After a change of the shape, this most
-often means that the new code reads the listing wrongly. Read `plan.tsv`
-and `report.txt` in the folder of the run, and find out why the plan is
-large. The line of the stop names an option that carries out the plan as
-it is: it fetches, archives and renames every file the plan names. Give
-that option only if you have read the plan and found every action right,
+The words are not those of the first stop: NZGD changed more than one
+thing. Go back to step 2 with the new words.
+
+### The API key is missing
+
+You see:
+
+```text
+Error: environment variable NZGD_API_KEY is not set or is empty
+```
+
+The key is not in the environment of this shell. Set it as the README
+says, then run the command again.
+
+### The folder of the sync can be written by others
+
+You see:
+
+```text
+Error: the sync's folder ... can be written by its group or by others (owner ..., mode ...): ... Its owner mends it: chmod -R g-w,o-w ...
+```
+
+Another account could write in a folder of the sync. Nothing was done.
+Run the `chmod` command that the line gives, as the owner of the folder.
+If the words are `is owned by ..., not by ..., who runs gex`, you run the
+sync as another account than the one that owns its folder: run it as the
+owner.
+
+### The lock is held
+
+You see:
+
+```text
+Error: the lock .../state/lock cannot be held ... now: it is held by ...
+```
+
+Another run of the sync, or an extraction that reads the mirror, is
+running. Wait for it to end, then run the command again.
+
+### The run stops at its plan
+
+You see:
+
+```text
+Error: run ... stops at its plan, which trips ...
+```
+
+A safeguard: the plan is larger than the limits of `[source.sync]`, or
+something else looks wrong. Nothing was fetched or moved. After a change
+of the shape, this most often means that the new code reads the listing
+wrongly. Read `plan.tsv` and `report.txt` in the folder of the run, and
+find out why the plan is large.
+
+The line of the stop names an option that carries out the plan as it is:
+it fetches, archives and renames every file the plan names. Give that
+option only if you have read the plan and found every action right,
 never to get past a plan that you do not understand. Read
 [safeguard](../glossary.md#safeguard) first.
 
@@ -265,20 +437,57 @@ If the plan comes from a mistake in your change, mend the code first.
 Then end the run that waits at its plan. Its plan was made from a
 listing that the wrong code read, so the run must not be taken up. When
 you abandon a run, it ends as stopped. This moves nothing, needs no key,
-and asks nothing of NZGD. The next run lists again. It is right only for a
-run that has not begun its apply. Read
+and asks nothing of NZGD. The next run lists again. It is right only for
+a run that has not begun its apply. Read
 [abandon](../glossary.md#abandon) first. The command is:
 
 ```bash
 gex sync run my-workspace --abandon
 ```
 
+## Where this page ends
+
+This page covers a field of the listing, or of an entry of the files of
+a record, that NZGD renamed or gives as another kind of value. It covers
+the links answer too: its reader is
+`geotech_extract/sync/links.py::parse_linked_files`, and its test file is
+`tests/sync/test_links.py`. It does not cover these changes:
+
+- **A field written in another form,** such as a date as `02/01/2020`.
+  Nothing stops. `investigation_date` is left empty
+  (`geotech_extract/db/records.py::day`), or, for the time of a file,
+  every file looks changed and is archived and fetched again (step 7
+  shows it). Look at the readers of step 2 and at `db/records.py`.
+- **A new parameter that the API needs.** You see
+  `UnexpectedAnswer: GET ...: 400, an answer this client does not expect`.
+  The requests are made in `geotech_extract/sync/client.py::NzgdApi`.
+- **A moved API.** You see a 301, 302, 307 or 308 in place of the 400
+  above: the sync never follows a redirect. The address is
+  `geotech_extract/sync/transport.py::BASE_URL`.
+- **Another way to give the key.** You see `..., the API refuses the key`
+  (401 or 403). First check that the key is right. The name of the header
+  that carries it is `geotech_extract/sync/transport.py::KEY_HEADER`.
+- **Another way to page the listing.** You see
+  `the page after record <id> is not in order: ...`, or a run ended
+  because `the listing is short`. Both come from
+  `geotech_extract/sync/listing.py::list_all`.
+- **A new record type.** Nothing is said: the records of a type that is
+  not in `types` under `[source]` are listed, but their files are not
+  mirrored. Add the type to `types` if it should be.
+- **A renamed record type.** A plan-only report lists the safeguards: a
+  record with files in the mirror that left the configured types, and a
+  configured type with no record. Change `types`; do not carry out that
+  plan.
+
+For each of these, and for anything else, ask someone who knows HTTP and
+NZGD's API, and give them the words of the report.
+
 ## How to check the result
 
 - The new test fails without your change and passes with it (step 5).
 - Every test passes (step 6).
-- The plan made with the new code has few `record fields changed` marks
-  (step 7).
+- The plan made with the new code has about the same counts as the last
+  run that ended as done, and no safeguard is tripped (step 7).
 - After step 8, the catalog still has its 26 columns, with `EndDate`
   among them. Print the names of its columns, with `<root>` written out:
 
@@ -288,15 +497,25 @@ gex sync run my-workspace --abandon
 
 ## Where the code is
 
-| What it does | Code |
-| --- | --- |
-| The 26 fields of a record, as NZGD's API and the catalog name them | `geotech_extract/catalog_columns.py::CATALOG_FIELDS` |
-| Reads a record of the listing | `geotech_extract/sync/listing.py::parse_record` |
-| Reads an entry of the files of a record | `geotech_extract/sync/listing.py::_parse_file` |
-| Asks the API, and checks the count, a page and a record asked for directly | `geotech_extract/sync/client.py::NzgdApi` |
-| Reads the signed links to the files of a record | `geotech_extract/sync/links.py::parse_linked_files` |
-| Fetches a file from NZGD's file store | `geotech_extract/sync/blobs.py::Blobs` |
-| Marks a known record whose fields changed | `geotech_extract/sync/compare.py::RECORD_FIELDS_CHANGED` |
-| The made-up API of the tests | `tests/sync/fake_api.py::FakeNzgd` |
-| A record and a file entry of the made-up API | `tests/sync/fake_api.py::record`, `tests/sync/fake_api.py::file_entry` |
-| The tests of the reading of the listing | `tests/sync/test_listing.py` |
+- `geotech_extract/catalog_columns.py::CATALOG_FIELDS`: the 26 fields of
+  a record, as NZGD's API and the catalog name them.
+- `geotech_extract/sync/listing.py::parse_record`: reads a record of the
+  listing.
+- `geotech_extract/sync/listing.py::_parse_file`: reads an entry of the
+  files of a record.
+- `geotech_extract/sync/listing.py::list_all`: asks for the pages of the
+  listing, and checks their order and their count.
+- `geotech_extract/sync/client.py::NzgdApi`: asks the API, and checks the
+  count, a page and a record asked for directly.
+- `geotech_extract/sync/links.py::parse_linked_files`: reads the links to
+  the files of a record.
+- `geotech_extract/sync/record_links.py::Links`: asks for the links of a
+  record in the fetch and in `gex sync verify my-workspace`.
+- `geotech_extract/sync/transport.py::BASE_URL`: where the API is.
+- `geotech_extract/sync/blobs.py::Blobs`: fetches a file from NZGD's file
+  store.
+- `geotech_extract/sync/compare.py::RECORD_FIELDS_CHANGED`: marks a known
+  record whose fields changed.
+- `tests/sync/fake_api.py::FakeNzgd`, `tests/sync/fake_api.py::record` and
+  `tests/sync/fake_api.py::file_entry`: the made-up API of the tests.
+- `tests/sync/test_listing.py`: the tests of the reading of the listing.
