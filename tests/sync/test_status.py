@@ -1602,3 +1602,26 @@ def test_the_help_of_gex_sync_status_says_what_it_reads_and_its_exit_status() ->
     assert "the next run will do; asks NZGD nothing" in short
     for claim in ("reads only", "read only", "no lock", "writes nothing"):
         assert claim not in words + short
+
+
+def _without_times(text: str, root: str) -> str:
+    """Put words in place of the times and of the data folder, to compare outputs."""
+    text = text.replace(root, "<root>")
+    text = re.sub(r"\d{8}T\d{6}Z", "<start>", text)
+    return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "<time>", text)
+
+
+def test_the_readme_shows_what_status_prints_for_a_run_stopped_at_its_plan(
+    templates: dict[str, Path],
+) -> None:
+    text = README.read_text(encoding="utf-8")
+    start = text.index("For a run that stopped at its plan, it prints this")
+    start = text.index("```text\n", start) + len("```text\n")
+    shown = text[start : text.index("```\n", start)]
+    workspace, config = _workspace(templates["stopped-at-plan"])
+    found = _read(workspace, config)
+
+    printed = "\n".join(status.status_lines(found)) + "\n"
+
+    root = str(Path(found["data_folder"]).parent)
+    assert _without_times(shown, "/srv/geotech_data") == _without_times(printed, root)

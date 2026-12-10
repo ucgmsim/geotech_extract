@@ -1212,43 +1212,51 @@ gex sync status my-workspace --json   # one JSON object, for a program
 whether it ended, stopped or was interrupted and why, what the next
 `gex sync run` will do with it, where its report, plan and log are, and the
 configured `types` beside those of the last run that ended as done, with
-the records listed of each. It asks NZGD nothing, needs no key, takes no
-lock and writes nothing: it opens the store read-only, and is refused, in
-one line, by a store of another schema version, which it does not bring on.
-So an account that may read the source's folder but not write in it can
-give it, and it does not refuse a folder another account owns, as the other
-`gex sync` commands do. While a `gex sync` command holds the source's lock
-alone, it says so at once, naming the command, and does not read the store,
-which that command is writing. One case it cannot read: a command cut off
-in the middle of a write (a kill, a power cut) can leave changes in a log
-beside the store (`sync.sqlite-wal`, in `state/`) that SQLite reads only by
-writing in `state/`. Where the caller may write there, SQLite brings its
-index of the log, `sync.sqlite-shm`, up to date, as any reader of
-the store does, and leaves the store and the log as they are; where the
-caller may not, status is refused in one line that names the folder's
-owner, and the next `gex sync run`, run by that owner, takes the log in.
+the records listed of each. It never changes the store or its log, never
+waits, asks NZGD nothing and needs no key. It opens the store read-only, and
+is refused, in one line, by a store of another schema version, which it
+does not bring on. It holds the source's lock shared for an instant,
+without waiting, to learn whether a command holds it alone, and writes
+nothing else, but in the one case below. So an account that may read the
+source's folder but not write in it can give it, and it does not refuse a
+folder another account owns, as the other `gex sync` commands do. While a
+`gex sync` command holds the source's lock alone, it says so at once,
+naming the command, and does not read the store, which that command is
+writing. The one case: a command cut off in the middle of a write (a kill,
+a power cut) can leave changes in a log beside the store
+(`sync.sqlite-wal`, in `state/`) that SQLite reads only by writing in
+`state/`. Where the caller may write there, SQLite writes the index of the
+log, `sync.sqlite-shm`, as any reader of the store does, and leaves the
+store and the log as they are; where the caller may not, status is refused
+in one line that names the folder's owner, and the next `gex sync run`,
+run by that owner, takes the log in.
 
-For a run that stopped at its plan, say, it prints:
+For a run that stopped at its plan, it prints this (a made-up sync folder
+of the tests, `tests/sync/states.py`, in the state `stopped-at-plan`,
+its root shown as `/srv/geotech_data`):
 
 ```text
 Data folder: /srv/geotech_data/nzgd
-State: run 20261201T102030Z-3 stopped, and waits for a person: the next run cannot get past its stop by itself.
-Run: 20261201T102030Z-3, begun 2026-12-01T10:20:30Z, at phase plan.
-Why: run 20261201T102030Z-3 stops at its plan, which trips 1 safeguard: no record of type SPC is listed.
-Types: configured now DMT, RC, SPC; the last run that ended as done, 20261130T020000Z-2, kept DMT, RC, SCP.
+State: run 20261210T051719Z-2 stopped, and waits for a person: the next run cannot get past its stop without one.
+Run: 20261210T051719Z-2, begun 2026-12-10T05:17:19Z, at phase plan.
+Why: run 20261210T051719Z-2 stops at its plan, which trips 2 safeguards: records with files in the mirror that left the configured types: 4, more than the limit of 0; no record of type SPC is listed.
+Types: configured now DMT, RC, SPC; the last run that ended as done, 20261209T051719Z-1, kept DMT, RC, SCP.
   Configured now but not kept by that run: SPC. Kept by that run but not configured now: SCP.
-  Records listed of each type: by run 20261201T102030Z-3, DMT 76, RC 30650, SPC 0; by run 20261130T020000Z-2, DMT 76, RC 30650, SCP 46102.
+  Records listed of each type: by run 20261210T051719Z-2, DMT 1, RC 2, SPC 0; by run 20261209T051719Z-1, DMT 1, RC 2, SCP 4.
   A type with no record listed is almost always a typo in types, in config.toml.
-Next: the next gex sync run takes run 20261201T102030Z-3 up at its phase plan, if it is given before 2026-12-02T10:20:30Z (24 hours after the run began) and the configured types stay as they are; else it ends the run and begins a new one.
-Report: /srv/geotech_data/nzgd/state/runs/20261201T102030Z-3/report.txt
-Plan: /srv/geotech_data/nzgd/state/runs/20261201T102030Z-3/plan.tsv
-Log: /srv/geotech_data/nzgd/state/runs/20261201T102030Z-3/run.log
+Next: the next gex sync run takes run 20261210T051719Z-2 up at its phase plan, if it is given before 2026-12-11T05:17:19Z (24 hours after the run began) and the configured types stay as they are; else it ends the run and begins a new one; it stopped there before, and stops the same way until a person mends the cause.
+Do: read the report, mend what its stop names, then give gex sync run; the page under Read: says how, stop by stop.
+Report: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-2/report.txt
+Plan: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-2/plan.tsv
+Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-2/run.log
 Read: docs/tasks/recover-a-stopped-sync.md
 ```
 
-`Why:` gives the first sentence of the stop only: the report gives the
-rest, with the options that would carry the plan out or end the run, and
-what each does. The state is one of:
+`Why:` says what stopped the run, and gives the first sentence of the
+stop only: the report gives the rest, with the options that would carry the
+plan out or end the run, and what each does. `Do:` says what a person
+does now, and `Read:`, there only when a person must look, names the page
+that says how, stop by stop. The state is one of:
 
 - `no_run_yet`: the store is not there; the first run makes it.
 - `working`: a `gex sync` command holds the source's lock alone now
@@ -1256,8 +1264,10 @@ what each does. The state is one of:
   and is not counted.
 - `done`, `planned`: the last run ended as done, or as planned (it made its
   plan and changed nothing).
-- `ended_stopped`: the last run was ended as stopped: abandoned (by hand,
-  or by the next run, 24 hours after it began), or its listing in doubt.
+- `ended_stopped`: the last run was ended as stopped: abandoned by hand,
+  or its listing in doubt. A run that the next run ended (it began 24 hours
+  before, or kept other types) is not shown here: that call begins a new
+  run at once, and status shows the new one.
 - `waits_for_a_person`: a run has not ended, and its last stop is one the
   next run cannot get past by itself; or an adoption begun by an earlier
   version of the package has not ended, and no run can go on until it is.
@@ -1326,7 +1336,7 @@ one is added.
 | `run.started_at` | When it began, in UTC. |
 | `run.ended_at` | When it ended, in UTC; `null` if it has not. |
 | `run.ended_as` | `done`, `planned` or `stopped`; `null` if it has not ended. |
-| `run.note` | Why it was ended as stopped (`abandoned`, `abandoned by hand`, the listing in doubt). |
+| `run.note` | Why it was ended as stopped: `abandoned` (the next run ended it, 24 hours after it began), `the configured types changed` (the next run ended it), `abandoned by hand`, or the listing in doubt (its words begin `the listing is short: ` or say that more known records were missing from it than `max_records_gone`); `null` if it was not. |
 | `run.types` | The types of record it kept. |
 | `run.stopped_by` | The class of its last stop (`SyncStop`, `KeyboardInterrupt`, `FailuresInARow`, ...); `null` if its last call noted no stop. |
 | `run.stop_words` | The first sentence of that stop's words, without an option that carries out or ends a run; the report (`run.report`) gives them whole. |
@@ -1375,6 +1385,23 @@ one of:
 A later version of gex may add a value of `state`, of `next_action` or of
 the `kind` of `error`, without a change of `format`. A program treats a
 value it does not know as one that needs a person.
+
+#### What status cannot see
+
+Status reads what the runs noted in the store, and `config.toml`. So:
+
+- A `gex sync run` refused before it begins writes nothing in the store,
+  and status cannot see it: a sync's folder that others may write in, or no
+  key set, say. Its one line on standard error says why, and its exit
+  status is 1. A program that runs the sync must therefore also treat a
+  `gex sync run` that exits with a status other than 0, and leaves
+  `run.name`, `run.phase` and `run.stopped_at` as they were, as one that
+  needs a person; the exit status of status alone does not tell it.
+- After a person has mended the cause of a stop, `needs_a_person` stays
+  `true` until a `gex sync run` is given: a folder mended or a key set again
+  is not in the store until a run notes it. The configured `types` are the
+  exception: status reads `config.toml` each time, so a typo mended there
+  shows at once (most often as `next_run_ends_it`).
 
 ### Checking held files against NZGD's file store
 
