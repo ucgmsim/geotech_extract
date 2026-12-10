@@ -641,25 +641,27 @@ class Registry:
             if known is not None and known.id == entry.id:
                 continue
             given = by_id.get(number)
-            if (
-                known is not None
-                and given is not None
+            # The same build gave the id to the same record, under another
+            # name: a rename keeps the id and the build that gave it.
+            same_giver = (
+                given is not None
                 and given.record == entry.record
-                and given.key != entry.key
                 and given.first_build_id == entry.first_build_id
-                and given.last_build_id > entry.last_build_id
-            ):
-                renamed_and_reused.append(number)
+            )
             if known is None and given is None:
                 behind.append(number)
             elif (
                 known is not None
-                or given is None
-                or given.record != entry.record
-                or given.first_build_id != entry.first_build_id
+                or not same_giver
                 or given.last_build_id == entry.last_build_id
             ):
                 disagreeing.append(number)
+                if (
+                    known is not None
+                    and same_giver
+                    and given.last_build_id > entry.last_build_id
+                ):
+                    renamed_and_reused.append(number)
             elif given.last_build_id > entry.last_build_id:
                 ahead.append(number)
             else:
