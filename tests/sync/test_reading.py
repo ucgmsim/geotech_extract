@@ -309,3 +309,55 @@ def test_a_log_left_by_a_command_cut_off_is_read_or_refused_in_one_line(
     assert str(not_stated.value) == words
     assert result.exit_code == 1
     assert result.stderr == f"Error: {words}\n"
+
+
+CUT_OFF_IN_A_TRANSACTION = """
+import os
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1], isolation_level=None)
+connection.execute("PRAGMA cache_size = 1")
+connection.execute("BEGIN")
+connection.execute("UPDATE run SET ended_at = NULL, phase = 'apply'")
+connection.execute("CREATE TABLE padding(x)")
+connection.executemany(
+    "INSERT INTO padding VALUES (?)", [("y" * 3000,) for _ in range(300)]
+)
+os._exit(0)
+"""
+"""A command that writes a store kept with a rollback journal, and is cut off
+in the middle of a transaction: the journal it leaves must be rolled back."""
+
+
+def test_a_journal_left_by_a_command_cut_off_is_refused_in_words_true_here(
+    done: tuple[Workspace, SourceLayout],
+) -> None:
+    # This account may write in state/: the words do not say that it cannot.
+    _, layout = done
+    with contextlib.closing(sqlite3.connect(layout.store)) as store:
+        store.execute("PRAGMA journal_mode = DELETE")
+    subprocess.run(
+        [sys.executable, "-I", "-c", CUT_OFF_IN_A_TRANSACTION, str(layout.store)],
+        check=True,
+    )
+    assert layout.store.with_name("sync.sqlite-journal").stat().st_size > 0
+    before = tree(layout.root)
+    with pytest.raises(SyncStop) as refused:
+        refuse_half_applied(layout)
+    with pytest.raises(PipelineError) as not_stated:
+        statements.source_state([layout])
+    assert tree(layout.root) == before
+
+    store, folder = layout.store.resolve(), layout.state.resolve()
+    words = str(refused.value)
+    assert words.startswith(
+        f"the sync's store {store} cannot be read without writing ("
+    )
+    assert words.endswith(
+        "): a command that was cut off left changes beside it, which SQLite can take"
+        f" in only by writing in {folder}, and a step that only reads the store"
+        " does not write. The next gex sync run takes the changes in; then give"
+        " this command again"
+    )
+    assert str(not_stated.value) == words

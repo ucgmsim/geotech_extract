@@ -27,6 +27,7 @@ reads the store without writing beside it (``sql.connect_writing_nothing``).
 """
 
 import contextlib
+import os
 import sqlite3
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -94,8 +95,11 @@ def cut_off_words(store: Path, error: sqlite3.Error) -> str:
     """Say that a step cannot read a sync's store without writing, and what mends it.
 
     For a store that ``sql.cannot_be_read_without_writing`` says so of: a
-    command cut off left changes beside it, and this account cannot write in
-    its folder, as a reader under another account than the owner's cannot.
+    command cut off left changes beside it. Where this account cannot write
+    in the store's folder, as a reader under another account than the
+    owner's cannot, the words say so, and who runs the sync. Where it can,
+    the changes are in a journal that a store opened read-only cannot take
+    in, and the words say that.
 
     Parameters
     ----------
@@ -107,16 +111,21 @@ def cut_off_words(store: Path, error: sqlite3.Error) -> str:
     Returns
     -------
     str
-        One line: the store, what SQLite said, and that the owner's next
-        ``gex sync run`` takes the changes in.
+        One line: the store, what SQLite said, why it could not be read, and
+        that the next ``gex sync run`` takes the changes in.
     """
     real = store.resolve()
+    if os.access(real.parent, os.W_OK):
+        why, who = "a step that only reads the store does not write", ""
+    else:
+        why = "this account cannot write there"
+        who = ", given by the account that owns the folder,"
     return (
         f"the sync's store {real} cannot be read without writing ({error}): a"
         " command that was cut off left changes beside it, which SQLite can take"
-        f" in only by writing in {real.parent}, and this account cannot write"
-        f" there. The next {model.RUN_COMMAND}, given by the account that owns the"
-        " folder, takes the changes in; then give this command again"
+        f" in only by writing in {real.parent}, and {why}. The next"
+        f" {model.RUN_COMMAND}{who} takes the changes in; then give this command"
+        " again"
     )
 
 
