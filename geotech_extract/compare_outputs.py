@@ -33,7 +33,6 @@ person's name.
 import filecmp
 import gzip
 import json
-import os
 import zlib
 from pathlib import Path
 
@@ -110,9 +109,12 @@ def compare(
     ------
     CompareError
         If a path is not there, or is not a folder, or the two cannot be
-        compared (see :func:`compare_results`).
+        compared (see :func:`compare_results`), or a file or a folder cannot
+        be read.
     """
     for path in (before, after):
+        if path.is_symlink() and not path.exists():
+            raise CompareError(_leads_to_nothing(path))
         if not path.exists():
             raise CompareError(f"{path} is not there")
     for path in (before, after):
@@ -121,7 +123,29 @@ def compare(
                 f"{path} is not a folder: give two folders of results, or two"
                 " folders that hold results/"
             )
-    return compare_results(before, after, values=values)
+    try:
+        return compare_results(before, after, values=values)
+    except OSError as error:
+        # Only the name of the file and the words of the system: never what
+        # the file holds.
+        where = error.filename or "a file of the results"
+        raise CompareError(f"{where} cannot be read: {error.strerror}") from error
+
+
+def _leads_to_nothing(path: Path) -> str:
+    """Say that a path is a link that leads to no file or folder.
+
+    Parameters
+    ----------
+    path : Path
+        The link.
+
+    Returns
+    -------
+    str
+        The words of the error.
+    """
+    return f"{path} is a link that leads to nothing (a broken link, or a loop of links)"
 
 
 def compare_results(
@@ -233,7 +257,10 @@ def _files(folder: Path) -> dict[str, Path]:
     """Give every file under a folder of results, by its name under the folder.
 
     The file of chosen records is not among them: it says what the folder
-    holds, and is not a result.
+    holds, and is not a result. A link to a file stands for the file it
+    leads to, whose bytes are compared. A link to a folder is refused:
+    ``gex extract`` writes none, and a folder that is not walked would not
+    be compared.
 
     Parameters
     ----------
@@ -245,14 +272,35 @@ def _files(folder: Path) -> dict[str, Path]:
     dict[str, Path]
         Each file, by its name under the folder, with ``/`` between its parts
         (``cpt_trace/9.parquet``).
+
+    Raises
+    ------
+    CompareError
+        If a folder under it cannot be read, or holds a link to a folder, a
+        link that leads to nothing, or what is neither a file nor a folder.
     """
     found = {}
-    for top, _, names in os.walk(folder):
-        for name in names:
-            path = Path(top) / name
-            relative = path.relative_to(folder).as_posix()
-            if relative != CHOSEN_RECORDS:
-                found[relative] = path
+    to_read = [folder]  # the folders whose names are still to be read
+    while to_read:
+        current = to_read.pop()
+        try:
+            paths = list(current.iterdir())
+        except OSError as error:
+            raise CompareError(f"{current} cannot be read: {error.strerror}") from error
+        for path in paths:
+            if path.is_symlink() and path.is_dir():
+                raise CompareError(
+                    f"{path} is a link to a folder: gex extract writes none, so it"
+                    " is not compared"
+                )
+            if path.is_dir():
+                to_read.append(path)
+            elif not path.exists():
+                raise CompareError(_leads_to_nothing(path))
+            elif not path.is_file():  # a named pipe or a device would never end
+                raise CompareError(f"{path} is neither a file nor a folder")
+            elif path.relative_to(folder).as_posix() != CHOSEN_RECORDS:
+                found[path.relative_to(folder).as_posix()] = path
     return found
 
 

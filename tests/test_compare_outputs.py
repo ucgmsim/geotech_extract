@@ -752,6 +752,115 @@ def test_a_folder_without_results_cannot_be_compared(
     assert result.stderr == f"Error: {tmp_path / 'not-there'} is not there\n"
 
 
+def test_a_folder_or_a_file_of_the_results_that_cannot_be_read_is_refused(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """What cannot be read is never Equal: exit 2, with one line that names it."""
+    before, after = _copies(practice_built, tmp_path)
+    path = after / "results" / "cpt_trace" / "1.parquet"
+    trace = pd.read_parquet(path)
+    trace.iloc[0, trace.columns.get_loc("qc")] = 9876.5
+    trace.to_parquet(path, index=False)
+    traces_a = before / "results" / "cpt_trace"
+    traces_b = after / "results" / "cpt_trace"
+    try:
+        traces_a.chmod(0)
+        traces_b.chmod(0)
+        both = _compare(before, after)
+        traces_a.chmod(0o755)
+        one = _compare(before, after)
+        traces_b.chmod(0o755)
+        path.chmod(0)
+        file = _compare(before, after)
+        path.chmod(0o644)
+        (after / "results").chmod(0)
+        results = _compare(before, after)
+    finally:
+        for folder in (after / "results", traces_a, traces_b):
+            folder.chmod(0o755)
+        path.chmod(0o644)
+
+    for result, where in (
+        (both, traces_a),
+        (one, traces_b),
+        (file, path),
+        (results, after / "results"),
+    ):
+        assert result.exit_code == 2, result.output
+        assert result.stdout == ""
+        assert result.stderr == f"Error: {where} cannot be read: Permission denied\n"
+
+
+def test_a_link_to_a_folder_in_the_results_is_refused_and_a_link_to_a_file_is_followed(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    before, after = _copies(practice_built, tmp_path)
+    for side in (before, after):
+        traces = side / "results" / "cpt_trace"
+        traces.rename(side / "traces")
+        traces.symlink_to(side / "traces", target_is_directory=True)
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 2, result.output
+    link = before / "results" / "cpt_trace"
+    assert result.stderr == (
+        f"Error: {link} is a link to a folder: gex extract writes none, so it is not"
+        " compared\n"
+    )
+
+    # A link to a file is followed: what it leads to is compared.
+    before, after = _copies(practice_built, tmp_path / "files")
+    path = after / "results" / "cpt_trace" / "1.parquet"
+    shutil.copy(path, tmp_path / "files" / "1.parquet")
+    path.unlink()
+    path.symlink_to(tmp_path / "files" / "1.parquet")
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 0, result.output
+
+
+def test_a_link_that_leads_nowhere_is_named(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    before, after = _copies(practice_built, tmp_path)
+    broken = after / "results" / "notes.txt"
+    broken.symlink_to(tmp_path / "not-there")
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 2, result.output
+    assert result.stderr == (
+        f"Error: {broken} is a link that leads to nothing (a broken link, or a loop"
+        " of links)\n"
+    )
+
+    # A named pipe is neither a file nor a folder: reading it would wait for ever.
+    broken.unlink()
+    pipe = after / "results" / "notes.csv"
+    os.mkfifo(pipe)
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 2, result.output
+    assert result.stderr == f"Error: {pipe} is neither a file nor a folder\n"
+
+    # Given as a folder to compare: a broken link, and a loop of links.
+    broken = tmp_path / "broken"
+    broken.symlink_to(tmp_path / "not-there")
+    loop = tmp_path / "loop"
+    loop.symlink_to(tmp_path / "loop")
+    for path in (broken, loop):
+        result = _compare(before, path)
+
+        assert result.exit_code == 2, result.output
+        assert result.stderr == (
+            f"Error: {path} is a link that leads to nothing (a broken link, or a"
+            " loop of links)\n"
+        )
+
+
 def test_other_columns_rows_and_types_of_a_table_are_said(
     practice_built: SimpleNamespace, tmp_path: Path
 ) -> None:
