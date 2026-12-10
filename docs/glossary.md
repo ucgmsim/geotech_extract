@@ -1053,10 +1053,15 @@ Also written as: `taken up` (events of the store and the run's log).
 
 To end, by hand, a run that has not yet begun to change the mirror
 (before its `apply` phase), with no request to NZGD and no file moved. The
-next run lists NZGD again from the start. This is right when the plan no
-longer fits the folder: for example, a run stopped by a plan that the
-apply would refuse. A run in its `apply` or `catalog` phase cannot be
-abandoned: the next `gex sync run` finishes it.
+next run lists NZGD again from the start. This is right when the listing
+may be wrong and you want a new one: for example, a run stopped at its
+plan because more records are no longer listed than `max_records_gone`,
+or because known records missing from the listing still answer. It does
+not help a run stopped by a plan that the apply would refuse: a new run
+lists NZGD again, plans against the same folder, and stops in the same
+way. Mend the folder that the message names; then `gex sync run` goes on.
+A run in its `apply` or `catalog` phase cannot be abandoned: the next
+`gex sync run` finishes it.
 
 A verify can be abandoned too, at any point, since a verify moves nothing.
 What it marked stays marked, and the next `gex sync verify` begins a new

@@ -1214,8 +1214,10 @@ no run. Taking up a run past its plan it changes nothing; with
 `--plan-only` it changes nothing either. `gex sync run --abandon` drops a
 run waiting at its plan. Apart from the safeguards, a plan the apply would
 refuse (a folder of the mirror named as the archive's own names, say)
-stops the run at its plan too; the flag does not let it through: the
-folder is mended, or the run abandoned. A plan-only run is not stopped by
+stops the run at its plan too; neither the flag nor abandoning the run
+gets past it, since a new run lists again, plans against the same folder
+and stops in the same way: the folder is mended, and the next
+`gex sync run` goes on. A plan-only run is not stopped by
 the safeguards; its report lists those its plan trips.
 
 The client asks NZGD's API one request at a time, at most 250 in any
@@ -1265,8 +1267,9 @@ every call but a plan-only one, `staging/` is emptied of all but the
 files the run has fetched and noted. `gex sync status` (below) says where a
 run stopped and why, and what the next `gex sync run` will do with it.
 
-A run whose plan no longer fits the folder (stopped by a plan the apply
-would refuse, say) can be given up before its apply:
+A run whose listing may be wrong (stopped at its plan by more records no
+longer listed than `max_records_gone`, say) can be given up before its
+apply, so that the next run lists again:
 
 ```bash
 gex sync run my-workspace --abandon

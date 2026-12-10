@@ -382,8 +382,10 @@ What to do:
    folder of another name is not a record's.
 2. Run `gex sync run "$SYNC"`. It makes the plan again.
 
-Ending the run with `--abandon` does not help: the next plan is the
-same. The option that carries out a plan does not get past this stop.
+Ending the run with `--abandon` does not help: a new run lists NZGD
+again, plans against the same folder, and stops in the same way. Step 2
+is enough. The option that carries out a plan does not get past this
+stop.
 
 ### The command was refused before it began
 
