@@ -717,7 +717,9 @@ def test_an_id_given_twice_has_not_the_signature_of_a_rename(tmp_path: Path) -> 
 # 20_000_002) and may hold the id 20_000_001 for a reading ("given"): of the
 # same record or another, under the same key or another, given by the same
 # build or another, and last held by a build before b5, by b5, or by a later
-# one. A "-" is where the registry does not hold the id. The last column
+# one. A "-" is where the registry does not hold the id. In the last row it
+# holds the number 20_000_001 under another kind, as only a registry made by
+# hand could ("another kind": a record's id, which is ahead). The last column
 # says where the id is counted. The id 20_000_002, under which the registry
 # knows the reading, is ahead as well: the database does not hold it.
 _EVERY_STANDING = [
@@ -766,6 +768,7 @@ _EVERY_STANDING = [
     ("another id", "other", "other", "other", "earlier", "disagreeing"),
     ("another id", "other", "other", "other", "same",    "disagreeing"),
     ("another id", "other", "other", "other", "later",   "disagreeing"),
+    ("none",       "another kind", "-", "same", "same",   "behind"),
 ]  # fmt: skip
 
 
@@ -789,6 +792,8 @@ def test_the_table_of_standings_holds_every_combination_once() -> None:
         ):
             if (record, key) != ("same", "same"):
                 every.append((known, record, key, first, last))
+    # And the number of the id held under another kind: a record's id.
+    every.append(("none", "another kind", "-", "same", "same"))
 
     assert sorted(case[:5] for case in _EVERY_STANDING) == sorted(every)
 
@@ -815,7 +820,11 @@ def test_how_the_registry_stands_to_an_id_of_a_database_in_every_case(
         in_the_registry.append(
             registry_module._Entry("cpt", 20_000_002, RECORD, a_csv, "f1", "b2", "b5")
         )
-    if record != "-":
+    if record == "another kind":
+        in_the_registry.append(
+            registry_module._Entry("record", 20_000_001, RECORD, (), "", "b2", "b5")
+        )
+    elif record != "-":
         in_the_registry.append(
             registry_module._Entry(
                 "cpt",
@@ -842,6 +851,8 @@ def test_how_the_registry_stands_to_an_id_of_a_database_in_every_case(
     ahead = [the_id] if counted == "ahead" else []
     if known == "another id":
         ahead.append(other_id)
+    if record == "another kind":
+        ahead.append(("record", 20_000_001))
     assert Registry(path).standing(database) == registry_module.Standing(
         behind=[the_id] if counted == "behind" else [],
         ahead=ahead,
