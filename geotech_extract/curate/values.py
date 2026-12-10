@@ -242,8 +242,9 @@ def among(
     holds = {str(place): held(sheet) for place, sheet in enumerate(sheets)}
     key_of = {str(place): sheet.key for place, sheet in enumerate(sheets)}
     findings: dict[str, list[supplemental.Finding]] = {place: [] for place in holds}
-    # The value of each group that each sheet holds, by the place of the sheet.
-    held_by: dict[str, dict[str, object]] = {}
+    # For the column of each group, the value each sheet holds, by the place
+    # of the sheet.
+    held_by_column: dict[str, dict[str, object]] = {}
     candidates: dict[str, list[tuple[object, SheetKey]]] = {}
     for (place, values), sheet in zip(holds.items(), sheets, strict=True):
         named = {} if labels is None else labels(sheet)
@@ -256,7 +257,7 @@ def among(
                 _finding(group, values, label)
                 for label in named.get(group.value) or ("",)
             )
-            held_by.setdefault(group.value, {})[place] = values[group.value]
+            held_by_column.setdefault(group.value, {})[place] = values[group.value]
             candidates.setdefault(group.value, []).append(
                 (values[group.value], key_of[place])
             )
@@ -271,8 +272,9 @@ def among(
             continue
         source = holds[choice.file]
         why = ""
-        if len(set(held_by[group.value].values())) > 1:
-            why = _why(group, held_by[group.value], choice, with_a_trace, trace)
+        held_by = held_by_column[group.value]
+        if len(set(held_by.values())) > 1:
+            why = _why(group, held_by, choice, with_a_trace, trace)
         chosen[group.value] = Chosen(
             {column: source.get(column) for column in group.columns},
             key_of[choice.file],
