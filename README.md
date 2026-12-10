@@ -14,10 +14,18 @@ is one supported data source, and a plain folder of files is another.
 ## Contents
 
 - [Status](#status)
-- [Usage](#usage): the commands of a build and `config.toml`; then how each
-  kind of data is read, in this order: CPT traces, the values beside a
-  trace, boreholes from AGS files, boreholes from PDF logs, velocity
-  profiles, dilatometer tests; then the statements of each step.
+- [Usage](#usage): the commands, the configuration, and how each kind of
+  data is read, in the order of a run.
+  - [A workspace and the commands of a build](#a-workspace-and-the-commands-of-a-build)
+  - [The configuration: `config.toml`](#the-configuration-configtoml)
+  - [The record index: `gex index`](#the-record-index-gex-index)
+  - [CPT traces](#cpt-traces)
+  - [The values beside a CPT trace](#the-values-beside-a-cpt-trace)
+  - [Boreholes from AGS files](#boreholes-from-ags-files)
+  - [Boreholes from PDF logs](#boreholes-from-pdf-logs)
+  - [Velocity profiles](#velocity-profiles)
+  - [Dilatometer tests](#dilatometer-tests)
+  - [The statements of each step](#the-statements-of-each-step)
   - [Trying a change on a few records](#trying-a-change-on-a-few-records)
   - [Comparing two extractions: `gex compare`](#comparing-two-extractions-gex-compare)
 - [Keeping a mirror of NZGD](#keeping-a-mirror-of-nzgd): the sync.
@@ -47,6 +55,8 @@ Step by step: a first build on made-up records, in
 [Getting started](docs/getting-started.md) (the same steps build your own
 folder of files); an update of the NZGD data, in
 [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md).
+
+### A workspace and the commands of a build
 
 Everything a run reads and writes lives in a *workspace*: a directory of your
 choosing, outside the package.
@@ -78,6 +88,8 @@ starter `config.toml` only where the workspace has none; with
 `--source <name>` it names that source in it (`local` if not given; letters,
 digits, `_`, `.` and `-` only). `gex extract --workers <n>` sets how many
 processes a stage runs at once; without it, each stage has its own number.
+
+### The configuration: `config.toml`
 
 `config.toml` names the data source and, under `[source]`, where its files are
 (`files_dir`, with one sub-folder per record), its catalog of records
@@ -135,6 +147,8 @@ quality filter of curation judges (`constant_columns`,
 (`build_info.settings`, the statements of `gex extract`) are the lists in
 force, the packaged entries with the workspace's.
 
+### The record index: `gex index`
+
 `gex index` also needs the boundary files and model rasters named under
 `[context]` (`district_boundaries`, `suburb_boundaries`, and the four rasters
 of `[context.models]`), and the optional geospatial dependencies, installed
@@ -160,6 +174,8 @@ November 2024, the record is placed by its `Northings` and `Eastings`, read
 as New Zealand Transverse Mercator 2000, and the index holds the latitude
 and longitude worked out from them. `gex index` says how many records it
 placed this way and names any record that has no place either way.
+
+### CPT traces
 
 Step by step: a sheet that gave no trace, in
 [Add a column name or a layout](docs/tasks/add-a-column-name-or-layout.md);
@@ -264,6 +280,8 @@ rows at negative depths among positive ones are left out. Where a table
 holds a few soundings at the same depths, one under the other, the longest
 is the trace; a table of many soundings in no order, and one whose depths
 have been rounded until many rows share each, give no trace.
+
+### The values beside a CPT trace
 
 Step by step: a label that was not read, in
 [Add a column name or a layout](docs/tasks/add-a-column-name-or-layout.md);
@@ -416,6 +434,8 @@ the reason in `termination_class` with its words in
 `termination_as_written`. Every finding is a row of `finding`, and
 `value_source` says which finding each stored value is.
 
+### Boreholes from AGS files
+
 A borehole's groundwater depth (`borehole.measured_gwl_m`) comes from the water
 readings in its AGS file: water strikes, the water depths noted with the
 drilling progress, the water depths noted against SPTs and the water depths
@@ -566,6 +586,8 @@ is beside them (`main_as_written`, `nval_as_written`, `reported_as_written`),
 with the blows and the penetration of the main drive where the increments
 give them.
 
+### Boreholes from PDF logs
+
 Boreholes that have only PDF files get no groundwater depth. Every PDF file
 of a record is mined: the form of a file's name tells nothing of what it
 holds (NZGD names some files as the old site gave them,
@@ -696,6 +718,8 @@ A hammer efficiency is stored only where the text says the
 figure is the hammer's (an "energy ratio", a "hammer efficiency") and it
 lies within `hammer_efficiency_bounds_percent`.
 
+### Velocity profiles
+
 Measured velocity profiles (shear wave velocity against depth, and pressure
 wave velocity where a file gives it) are read from the spreadsheets of every
 record: the results of seismic CPTs are found in CPT records, and crosshole
@@ -738,6 +762,8 @@ of the investigation`), the group as `source_sheet`, the heading as
 `source_column`, and the location and test of the file in
 `source_location` (`SDMT-211, test 2`).
 Velocities given only in PDF reports are not read.
+
+### Dilatometer tests
 
 Flat dilatometer tests are read from the workbooks of the records the source
 files as dilatometer tests (type `DMT`; `gex extract --only dilatometer`),
@@ -851,6 +877,8 @@ holds before a derived and a stated one, an estimated before an assumed
 one, and among equals the first). What the tables report beside a reading is in no
 database. `gex curate` keeps each test once under the record that stands
 (see "What curation decides").
+
+### The statements of each step
 
 Each stage of `gex extract` states, when it ends, what its results were
 made from, in `results/statements/<stage>.json` (`cpt.json`, `spt.json`,
