@@ -974,11 +974,12 @@ file. Give it whenever what the command prints will leave the computer or
 be read by an assistant: in a report, an issue or a message. A value of a
 result file can be a file name or a sheet name, and such a name can hold a
 person's name. A CSV file written without its header line is read with its
-first row as the header, so with `--no-values` the columns on one side only
-are counted, not named, and a column is named only when its name is in both
-headers and is written as the package writes one (letters, digits and `_`);
-else by its place, counted from 0 (`row 2, column 4`). No key of a JSON
-file of the results is taken from a source file.
+first row as the header, so with `--no-values` a column of a CSV file is
+named only when its name is in both headers and is one that the package
+writes (the list `CSV_COLUMNS` in `geotech_extract/result_files.py`), and
+else by its place, counted from 0 (`row 2, column 4`). The columns on one
+side only are counted, not named. No key of a JSON file of the results is
+taken from a source file.
 
 **A folder of chosen records.** A folder that holds `chosen_records.json`
 holds the results of some records only, of the kinds of extraction it

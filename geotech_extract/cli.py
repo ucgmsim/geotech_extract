@@ -659,10 +659,11 @@ def compare_command(
         typer.Option(
             "--no-values",
             help="Print no value taken from a file: only counts, record ids, the "
-            "names of result files and of columns (a column that one side only "
-            "has is counted, not named). Give it whenever what is printed will "
-            "leave the computer or be read by an assistant: a value can be a file "
-            "name or a sheet name, which can hold a person's name.",
+            "names of result files and of columns. A column of a CSV file is "
+            "named only if the package writes that name, else by its place; a "
+            "column that one side only has is counted. Give it whenever what is "
+            "printed will leave the computer or be read by an assistant: a value "
+            "can be a file name or a sheet name, which can hold a person's name.",
         ),
     ] = False,
 ) -> None:

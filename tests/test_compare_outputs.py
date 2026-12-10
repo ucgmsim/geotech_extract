@@ -612,6 +612,38 @@ def test_no_values_names_no_column_that_was_read_from_a_row(
     assert f"; row 0, column {place}" in line
 
 
+@pytest.mark.parametrize("marker", ["Zebedee_Brown", "Ōtiletta", "Quibble"])
+def test_no_values_names_a_column_of_a_csv_file_only_if_the_package_writes_it(
+    practice_built: SimpleNamespace, tmp_path: Path, marker: str
+) -> None:
+    """Both files written without their header line: their first rows are read as headers.
+
+    A made-up name in the first row is then the name of a column in both,
+    written like a name of a column: one word, words joined by _, or a
+    letter that is not ASCII. Under --no-values it is not printed: a column
+    of a CSV file is named only if the package writes that name.
+    """
+    before, after = _copies(practice_built, tmp_path)
+    sheets = pd.read_csv(
+        before / "results" / "cpt_sheets.csv", dtype=str, keep_default_na=False
+    )
+    sheets.loc[0, "sheet_name"] = marker
+    sheets.to_csv(before / "results" / "cpt_sheets.csv", index=False, header=False)
+    sheets.loc[1, "sheet_name"] = "another made-up sheet"
+    sheets.to_csv(after / "results" / "cpt_sheets.csv", index=False, header=False)
+    place = list(sheets.columns).index("sheet_name")
+
+    result = _compare(before, after, "--no-values")
+
+    assert result.exit_code == 1, result.output
+    assert marker not in result.output
+    (line,) = [line for line in result.output.splitlines() if "cpt_sheets.csv" in line]
+    assert line.endswith(f"; row 0, column {place}")
+
+    # With the values, the name read from the first row is printed.
+    assert f"row 0, {marker}: " in _compare(before, after).output
+
+
 def _chosen_folder(
     whole: Path, folder: Path, records: list[int], **keys: object
 ) -> Path:

@@ -32,12 +32,13 @@ CSV file as they are read.
 With ``values=False`` no value taken from a file is printed: only counts,
 record ids, the names of result files, of columns, and of the keys of a JSON
 file. A value can be a file name or a sheet name, and such a name can hold a
-person's name. A column is named only where its name is in both headers and
-is written as the package writes one (see :func:`_column_words`): a CSV file
-written without its header line is read with a row as its header. No key of
-a JSON file of the results is taken from a source file: the keys are those
-of the code (a record's own file), of the settings and of the files of the
-context that the workspace names (a statement).
+person's name. A column of a CSV file is named only where its name is in
+both headers and is one that the package writes
+(``result_files.CSV_COLUMNS``, see :func:`_column_words`), because a CSV
+file written without its header line is read with a row of values as its
+header. No key of a JSON file of the results is taken from a source file:
+the keys are those of the code (a record's own file), of the settings and of
+the files of the context that the workspace names (a statement).
 """
 
 import filecmp
@@ -50,7 +51,7 @@ import pandas as pd
 
 from geotech_extract.fileio import sha256_file
 from geotech_extract.pipeline import EXTRACT_KINDS
-from geotech_extract.result_files import CHOSEN_RECORDS
+from geotech_extract.result_files import CHOSEN_RECORDS, CSV_COLUMNS
 
 LEFT_OUT_OF_STATEMENTS = ("started_at", "ended_at", "git_commit", "package_version")
 """The keys of a statement that are not compared: they differ in every run.
@@ -945,14 +946,18 @@ def _add_cells(
                 _add(found, item, ("cell", "cells"))
 
 
-def _column_words(columns_a: list, common: list, values: bool) -> list[str]:
+def _column_words(
+    columns_a: list, common: list, values: bool, of_csv: bool
+) -> list[str]:
     """Give the words that name each column of both tables in the report.
 
-    A column is named when values are shown, or when its name is a name as
-    the package writes it: letters, digits and ``_`` (``qc``, ``nzgd_id``).
-    Else it is named by its place in A, counted from 0 (``column 4``): a
-    CSV file written without its header line is read with its first row as
-    the header, and such a name is a value of the file.
+    A column is named by its name when values are shown, and in a Parquet
+    file, whose names the code writes. In a CSV file without values, it is
+    named by its name only if the package writes that name
+    (``result_files.CSV_COLUMNS``). Else it is named by its place in A,
+    counted from 0 (``column 4``): a CSV file written without its header
+    line is read with its first row as the header, and such a name is a
+    value of the file.
 
     Parameters
     ----------
@@ -962,6 +967,8 @@ def _column_words(columns_a: list, common: list, values: bool) -> list[str]:
         The names of the columns of both, in the order of A.
     values : bool
         False to print no value taken from a file.
+    of_csv : bool
+        True for the columns of a CSV file.
 
     Returns
     -------
@@ -970,7 +977,7 @@ def _column_words(columns_a: list, common: list, values: bool) -> list[str]:
     """
     words = []
     for column in common:
-        if values or (isinstance(column, str) and column.isidentifier()):
+        if values or not of_csv or column in CSV_COLUMNS:
             words.append(str(column))
         else:
             words.append(f"column {columns_a.index(column)}")
@@ -1160,7 +1167,8 @@ def _compare_tables(
     columns_a = list(table_a.columns)
     columns_b = list(table_b.columns)
     common = [column for column in columns_a if column in columns_b]
-    words = _column_words(columns_a, common, values)
+    of_csv = any(path is not None and _is_table(path.name) for path in paths)
+    words = _column_words(columns_a, common, values, of_csv)
     if by_record:
         groups_a = _rows_by_record(table_a, common)
         groups_b = _rows_by_record(table_b, common)

@@ -286,7 +286,7 @@ Which of these to hand to a researcher is in
 | `geotech_extract/workspace.py` | The folders of a workspace, and its lock. |
 | `geotech_extract/source_places.py` | Where a workspace finds its source: its files, its catalog and the registry of ids. |
 | `geotech_extract/registry_place.py` | The registry of ids at its place: what may be there, and its lock. |
-| `geotech_extract/result_files.py` | What the stages write in their results, where `gex build-db` reads it. |
+| `geotech_extract/result_files.py` | What the stages write in their results, where `gex build-db` and `gex compare` read it. |
 | `geotech_extract/catalog_columns.py` | The fields of a record that the catalog keeps. |
 | `geotech_extract/sounding_names.py` | How the names of soundings and boreholes are compared. |
 | `geotech_extract/credentials.py` | Secrets, such as the API key: read from the environment, and kept out of logs. |

@@ -2123,7 +2123,11 @@ Changes that alter what the package produces or how it is used.
   read or did not compare is never `Equal.`, such as a folder it cannot
   read, a link to a folder, the same folder twice, or a folder of chosen
   records of other kinds. With `--no-values` it prints no value taken from
-  a file, for what will leave the computer or be read by an assistant. The
+  a file, for what will leave the computer or be read by an assistant: a
+  column of a CSV file is named there only if the package writes that name
+  (the new list `result_files.CSV_COLUMNS`, which a test holds complete),
+  else by its place, since a file without its header line has values where
+  its names should be. The
   recipe Add a column name or a layout shows that nothing
   else changed with it, in place of `diff -rq`. Nothing that a build stores
   changes.

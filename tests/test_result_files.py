@@ -2,6 +2,10 @@
 
 import ast
 from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
 
 from geotech_extract import result_files
 
@@ -44,3 +48,30 @@ def test_the_module_imports_nothing() -> None:
     assert not [
         node for node in tree.body if isinstance(node, ast.Import | ast.ImportFrom)
     ]
+
+
+@pytest.mark.filterwarnings(
+    "ignore:This process .* is multi-threaded:DeprecationWarning"
+)
+def test_the_csv_columns_are_the_columns_that_the_stages_write(
+    practice_built: SimpleNamespace,
+) -> None:
+    """CSV_COLUMNS names each column of each CSV file under results/, and no other.
+
+    The practice workspace writes every CSV file of the results. If a stage
+    one day writes one there that the practice workspace does not, list its
+    columns from the code that writes it, and leave them out of the second
+    check by name.
+    """
+    results = practice_built.workspace.results_dir
+    written = set()
+    missing = []
+    for path in sorted(results.rglob("*")):
+        if path.name.endswith((".csv", ".csv.gz")):
+            for column in pd.read_csv(path, nrows=0).columns:
+                written.add(column)
+                if column not in result_files.CSV_COLUMNS:
+                    missing.append(f"{path.relative_to(results)}: {column}")
+
+    assert not missing, "not in result_files.CSV_COLUMNS: " + "; ".join(missing)
+    assert sorted(result_files.CSV_COLUMNS - written) == []
