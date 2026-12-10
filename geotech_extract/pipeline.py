@@ -1014,7 +1014,6 @@ def _stating(
         began, or the store of a sync cannot be read.
     """
     _clear(layout, kind)
-    stage = _STAGE[kind]
     begun = statements.begin(layout.record_index, syncs)
     yield
     statements.end(
@@ -1022,8 +1021,30 @@ def _stating(
         layout.record_index,
         layout.statement(kind),
         kind,
-        {section: config.parameters[section] for section in stage.settings},
+        _settings_of(config, kind),
     )
+
+
+def _settings_of(config: RunConfig, kind: str) -> dict[str, Any]:
+    """Give the settings that a kind of extraction is run with.
+
+    Parameters
+    ----------
+    config : RunConfig
+        The configuration.
+    kind : str
+        The kind of extraction.
+
+    Returns
+    -------
+    dict[str, Any]
+        Each section of ``config.parameters`` that the kind is run with
+        (:attr:`_Stage.settings`), by its name; None for a section that the
+        configuration does not hold.
+    """
+    return {
+        section: config.parameters.get(section) for section in _STAGE[kind].settings
+    }
 
 
 def _stages_named(kinds: Collection[str]) -> str:
@@ -1334,12 +1355,7 @@ def _made_together(
         )
     changed = {
         kind: statements.changed_settings(
-            each["parameters"],
-            {
-                section: config.parameters.get(section)
-                for section in _STAGE[kind].settings
-            },
-            "parameters",
+            each["parameters"], _settings_of(config, kind), "parameters"
         )
         for kind, each in of_the_stages.items()
     }
@@ -1515,9 +1531,10 @@ def build_databases(
             {
                 "source": config.source,
                 "parameters": {
-                    stage: config.parameters[stage]
-                    for stage in ("cpt", "borehole", "velocity")
-                    if stage in config.parameters
+                    section: config.parameters[section]
+                    for stage in _STAGES
+                    for section in stage.settings
+                    if section in config.parameters
                 },
             }
         ),
