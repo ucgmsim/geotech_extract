@@ -1,6 +1,27 @@
 """A record's rows as a run leaves them, its actions carried out or held back.
 
-:func:`after` works out what the store is to know of a record and of each of
+When the apply has moved a record's files, the store must learn what is now
+true of the record and of each of its files: which files are held, under
+what name, and which are still to fetch. :func:`after` works this out from
+the listing, the rows the store has, and the plan's actions that were
+carried out. It only computes: it reads no store, folder or clock.
+
+Where it sits in a run: in phase ``APPLY``, ``sync/apply_run.py`` calls
+:func:`after` for each record, first in the look (to put the rows to the
+store's checks before anything moves), then when it writes the record's
+rows with ``Store.settle``. This file uses the reasons of
+``sync/compare.py``, ``apply.archive_place`` and ``times.utc_of_listed``.
+
+When you would change it: together with ``sync/compare.py``. A new rule of
+the comparison needs the rows that make the next comparison plan nothing
+for what was carried out.
+
+Be careful: it is the mirror image of the comparison, as told below.
+``test_the_next_comparison_plans_again_exactly_what_was_not_carried_out``
+and ``test_the_module_reads_no_store_folder_or_clock`` in
+``tests/sync/test_rows.py`` pin this.
+
+The details follow. :func:`after` works out what the store is to know of a record and of each of
 its files once the run's actions for the record are carried out, some of
 them perhaps held back (a fetch whose file was not had, and what waits on
 it): from the record as the run's listing gave it, the rows the store has of

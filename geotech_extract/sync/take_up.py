@@ -5,8 +5,17 @@ can take several calls: a run that stops is left unfinished, and the next
 call takes it up (goes on with it, from its phase) or ends it and begins a
 new run. This module holds that rule (:func:`current_run`), and the
 refusals that come before anything is asked (:func:`refuse`).
-``sync/run.py::run`` calls :func:`refuse`, then :func:`current_run`, under
-the source's lock.
+
+Where it sits in a run: ``sync/run.py::run`` calls :func:`refuse`, then
+:func:`current_run`, under the source's lock, before any phase. The reports
+(``sync/report.py``) print :func:`what_next`, and ``gex sync status``
+(``sync/status.py``) uses :func:`deadline`. This file calls the store
+(``store.Store``) to end, begin and note runs, and ``common.begin_run``.
+
+When you would change it: when the rule of taking up must change, such as
+the 24 hours (``model.TAKEN_UP_WITHIN``) or which runs a call goes on with.
+Then change the two other places named below too, and the guides that tell
+the rule.
 
 **The rule of taking up** (:func:`current_run`). For the unfinished run of
 kind ``run`` there are three cases:
@@ -73,8 +82,9 @@ The tests that pin it: in ``tests/sync/test_run.py``,
 and the tests whose names begin ``test_the_flag_``; in
 ``tests/sync/test_status.py``, ``test_status_says_what_the_next_run_does``,
 which checks that ``gex sync status`` and the run agree. Before you change
-this file, read ``docs/tasks/recover-a-stopped-sync.md`` (what a person is
-told to do in each case), and after it run ``tests/sync`` whole.
+this file, read section 3 of ``docs/how-the-sync-works.md`` (the rule and
+why) and ``docs/tasks/recover-a-stopped-sync.md`` (what a person is told
+to do in each case), and after it run ``tests/sync`` whole.
 """
 
 import geotech_extract

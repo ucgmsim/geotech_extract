@@ -1,6 +1,24 @@
 """Whether a file backs a run's note of a file fetched: the first step of the apply's look.
 
-Phase ``FETCH`` notes each file it fetches whole into staging
+Phase ``FETCH`` notes in the store each file that it fetched. Before the
+apply moves any file, :func:`judge` checks that each such note is still
+true: that the file noted is in staging, or was moved into the mirror
+before a stop. A note that no file backs is forgotten by the caller, and the
+next run fetches the file again.
+
+Where it sits in a run: ``apply_run.look`` calls :func:`judge` at the end
+of phase ``FETCH`` and at the start of phase ``APPLY``; ``apply_run`` also
+uses :func:`regular` and :func:`digest` when it settles a record. This file
+calls ``apply.archive_place`` and ``sync/folder.py``, and changes nothing.
+
+When you would change it: only together with the engine
+(``sync/apply.py``), if the way the engine moves files changes.
+
+Be careful: an old copy of the same bytes must never be taken for the file
+fetched. The tests whose names begin ``test_an_old_copy`` in
+``tests/sync/test_apply_run.py`` pin this.
+
+The details follow. Phase ``FETCH`` notes each file it fetches whole into staging
 (``Store.note_fetched``). Before anything moves, :func:`judge` says, of each
 pending ``FETCH`` the run has noted, whether a file backs its note:
 

@@ -1,8 +1,57 @@
 """Carrying out a plan's moves in the mirror, safely enough to stop anywhere.
 
-:func:`carry_out` carries out the ``ARCHIVE`` and ``RENAME`` actions of a
-run's plan that are not done. Given the fetches whose file is fetched
-(``fetched``), it also moves each such file in, from its place in staging
+This file is the *engine*: the code that moves files in the mirror. It
+takes each file that leaves the mirror into the archive, renames files,
+and moves each fetched file from staging into the mirror. It never deletes
+a file of the mirror and never writes over one. If a call stops at any
+move, the next call finds from the folders what was done, and finishes the
+rest. Start at :func:`carry_out`.
+
+Where it sits in a run: in phase ``PLAN``, ``sync/run.py`` calls
+:func:`check_plan`, so that a plan the engine would refuse stops the run
+before any download. In phase ``APPLY``, ``apply_run.apply_run`` calls
+:func:`carry_out`; before it, ``apply_run.look`` calls :func:`check_plan`,
+:func:`look_plan`, :func:`held_back_now` and :func:`begun_now`, which move
+nothing. ``sync/rows.py``, ``sync/backing.py`` and the report use
+:func:`archive_place`. This file moves files only with
+``fileio.move_new``, reads the mirror's names with ``sync/folder.py``, and
+writes to the store only the marks of actions done and two kinds of event.
+
+When you would change it: only when a plan must carry out a new kind of
+move. That is rare, and needs a test that fails first.
+
+**This file is delicate.** A mistake here can lose a file of the mirror.
+What it guarantees:
+
+- No file of the mirror is deleted or written over without a copy in the
+  archive. Every move is made by ``fileio.move_new``, which refuses a name
+  that exists. A file leaves the mirror only into the archive. The only
+  thing removed is a record's folder left empty.
+- A plan that cannot be carried out safely is refused before its first
+  move, with :class:`ApplyStop`, whose words name the action.
+- A stop at any move can be taken up, and the next call ends as a call
+  that was never stopped.
+
+The tests that pin it, in ``tests/sync/test_apply.py``:
+``test_a_staged_file_is_moved_onto_the_name_of_the_copy_it_replaces``,
+``test_an_archive_whose_place_holds_another_file_is_refused_before_any_move``
+and ``test_a_stop_at_any_move_is_taken_up``; also
+``test_move_new_refuses_an_existing_target`` in ``tests/test_fileio.py`` and
+``test_a_run_killed_anywhere_and_run_again_ends_as_an_untouched_run`` in
+``tests/sync/test_run_whole.py``. Be careful: the archive's
+``manifest.tsv`` (:data:`MANIFEST_HEADER`) and the events
+:data:`RING_BROKEN` and :data:`MANIFEST_MENDED` are stored; never rename a
+kind of event (section 8 of ``docs/how-the-sync-works.md``). The words of an
+:class:`ApplyStop` (``action <n> (<kind> <path>): ...``) are a heading of
+the recipe ``docs/tasks/recover-a-stopped-sync.md``. Before you change this
+file, read
+"What the sync promises, and the tests that hold it to it" in
+``docs/how-the-sync-works.md``, and run ``tests/sync/test_apply.py``,
+``tests/sync/test_apply_run.py`` and ``tests/sync/test_run_whole.py``.
+
+The details follow. :func:`carry_out` carries out the ``ARCHIVE`` and
+``RENAME`` actions of a run's plan that are not done. Given the fetches
+whose file is fetched (``fetched``), it also moves each such file in, from its place in staging
 (:func:`~geotech_extract.sync.folder.staged_place`), and holds back what
 cannot be carried out yet; without it, ``FETCH`` actions are left as they
 are, and ``MARK`` actions always. Nothing is deleted and nothing is

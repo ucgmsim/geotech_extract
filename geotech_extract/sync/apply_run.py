@@ -1,7 +1,50 @@
 """Phase ``APPLY`` of a run: the look before it, then the plan carried out.
 
-:func:`look` moves no file. It is made before a run's phase becomes
-``APPLY``, and again at the start of every :func:`apply_run`:
+Before a run moves any file, :func:`look` checks that each file the fetch
+noted is really there (in staging, or already moved into the mirror), and
+that the store will take each record's new rows. A file that is not there
+is forgotten, and a record that the store would refuse is held back: what
+is not done now, the next run plans again. Then :func:`apply_run` has the
+engine (``sync/apply.py``) carry the plan out, and writes, for each record,
+what the store now knows of it and its files. Start at :func:`apply_run`.
+
+Where it sits in a run: ``sync/run.py`` (``_Running.carry_out``) calls
+:func:`refuse_unfit_folders` before the first file of each call of phase
+``FETCH``, :func:`look` at the end of ``FETCH``, and :func:`apply_run` in
+phase ``APPLY``. This file calls the engine (``sync/apply.py``),
+``sync/backing.py`` (is a file noted really there?), ``sync/rows.py`` (the
+rows a record is to have) and the store. The report (``sync/report.py``)
+reads two of its events.
+
+When you would change it: only when the look must check something new
+before files move. That is rare, and needs a test that fails first.
+
+**This file is delicate.** A mistake here can move the wrong file into the
+mirror, or leave the store and the mirror out of step. What it guarantees:
+
+- :func:`look` moves no file.
+- A file is moved into the mirror only if it is the file fetched: never an
+  old copy of the same bytes.
+- A record's rows and the marks of its actions done are written together,
+  in one transaction (``Store.settle``).
+- Called again after a stop anywhere, :func:`apply_run` ends as a call that
+  was never stopped; called on a finished apply, it writes no row.
+
+The tests that pin it, in ``tests/sync/test_apply_run.py``:
+``test_the_look_moves_nothing_and_writes_nothing``,
+``test_an_old_copy_of_the_same_bytes_whose_archive_was_cut_does_not_back_a_note``,
+``test_rows_and_marks_of_a_record_come_together_after_a_kill_in_the_settle``,
+``test_a_stop_anywhere_then_a_second_call_ends_as_an_uninterrupted_call`` and
+``test_a_second_call_on_a_finished_apply_writes_nothing``. Be careful: the
+kinds of its events are stored and read back by the report; never rename
+one (section 8 of ``docs/how-the-sync-works.md``). The words of its stops
+are headings of the recipe ``docs/tasks/recover-a-stopped-sync.md``.
+Before you change this file, read ``docs/how-the-sync-works.md``, and run
+``tests/sync/test_apply_run.py``, ``tests/sync/test_apply.py`` and
+``tests/sync/test_run_whole.py``.
+
+The details follow. :func:`look` moves no file. It is made before a run's
+phase becomes ``APPLY``, and again at the start of every :func:`apply_run`:
 
 0. **The folders must take the moves**, before ``APPLY`` only (the look
    that ends ``FETCH``, while the run can still be abandoned): every move

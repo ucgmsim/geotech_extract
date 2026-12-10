@@ -1,6 +1,51 @@
 """The sync's state: one SQLite file that knows a source's records and files.
 
-The store keeps what a run needs from the runs before it and from its own
+The store is the file ``state/sync.sqlite``. It remembers, from one call to
+the next, what the sync knows of NZGD's records and files and of our copies,
+each run with its phase, its listing, its plan and its events, and the
+times of recent requests. Every write to it goes through :class:`Store`:
+no other code of the sync writes to it. Start at :class:`Store`.
+
+Where it sits in a run: ``sync/run.py::run`` and ``sync/verify.py::verify``
+open the store under the sync's lock (and so does ``--abandon``), and hand
+the open :class:`Store` to every part of the call: the limiter, the
+take-up, the listing, the comparison, the fetch, the apply, the catalog,
+the reports and the events. ``gex sync status`` does not use it: it reads the file by plain
+SQL (``sync/status.py``). This file calls ``sync/schema.py`` for the
+tables, ``sync/model.py`` for the rows, and ``credentials.redact``.
+
+When you would change it: to keep something new for a run, or to read the
+store in a new way. A new table or column also needs a new schema version
+(``MIGRATIONS`` in ``sync/schema.py``), and ``sync/status.py``, which reads
+the tables by its own SQL, may need to follow.
+
+**This file is delicate.** What the next call knows comes from here. What it
+guarantees:
+
+- Each write is one transaction, committed before the method returns. A
+  write that returned survives a crash; one that did not return is not
+  there at all.
+- At most one run of each kind is unfinished at a time.
+- No column holds a link, and the words of every event and note pass
+  through ``credentials.redact``: the key is written nowhere.
+- A run that has reached ``FETCH`` keeps its plan, and is never set back
+  to an earlier phase.
+
+The tests that pin it are in ``tests/sync/test_store.py``, among them
+``test_the_store_is_written_safely``,
+``test_a_kind_has_one_unfinished_run_at_a_time``,
+``test_no_signed_link_or_key_is_written_into_the_store``,
+``test_a_plan_is_not_replaced_once_carrying_it_out_has_begun`` and
+``test_a_settlement_killed_in_its_process_is_there_whole_or_not_at_all``;
+and ``test_a_run_killed_anywhere_and_run_again_ends_as_an_untouched_run``
+in ``tests/sync/test_run_whole.py``. Be careful: never change a row of a
+real store by hand. A phase, a status or a kind that the store holds is
+renamed only with a new schema version (section 8 of
+``docs/how-the-sync-works.md``). Before you change
+this file, read "The store" in ``docs/how-the-sync-works.md``, and run
+``tests/sync/test_store.py`` and ``tests/sync/test_run_whole.py``.
+
+The details follow. The store keeps what a run needs from the runs before it and from its own
 earlier attempts: the records of the source known by their ids and their
 files by record and file id, the listing a run has made so far, the plan
 of a run, the runs and what happened in them, and the times of recent

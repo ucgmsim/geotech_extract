@@ -1,8 +1,53 @@
 """A lock on a file that many may hold shared, or one alone.
 
-The lock is ``fcntl.flock`` on the lock file, taken without waiting. The
-kernel releases it when the last open copy of the holder's descriptor is
-closed, so also when the holder's process ends, however it ends. A child
+Two things have such a lock: the folder of a sync, by its file
+``<root>/nzgd/state/lock``, and a registry of ids, by the file beside it
+whose name ends ``.lock``. A command that changes what a lock keeps holds
+it alone; a command that only reads holds it shared, beside other readers.
+A command takes the lock at once, or is refused with :class:`LockHeldError`,
+whose words name who holds it: it never waits. Start at :func:`hold`.
+
+Where it sits in a run: ``gex sync run`` and ``gex sync verify``, with
+``--abandon`` too, hold the sync's lock alone for the whole call
+(``sync/run.py::run``, ``sync/verify.py::verify``). ``gex extract`` and
+``gex index`` hold it shared while they read the mirror or the catalog
+(``sync/reading.py::holding_the_mirrors_read``,
+``cli.py::_holding_the_catalogs_read``). ``gex build-db`` and
+``gex restore-registry`` hold the lock of the registry of ids alone
+(``registry_place.holding_the_registry``). ``gex sync status`` only looks,
+with :func:`held_alone` and :func:`noted_holders`. This file calls the
+standard library, ``fileio.atomic_path`` and ``times.utc_text``.
+
+When you would change it: rarely. A new command that reads a sync's mirror
+needs no change here: it holds the lock shared through :func:`hold`, as
+``sync/reading.py`` does. Change this file only when the way a lock is held
+must change, such as who may hold it without the right to write.
+
+**This file is delicate.** It decides who may read or change the mirror.
+What it guarantees:
+
+- A hold never waits: it is taken at once, or refused.
+- Many may hold the lock shared, or one alone, never both at once.
+- The lock is let go when its holder's process ends, however it ends,
+  once any child that the process made by fork has ended too.
+- A shared hold needs no right to write, and :func:`held_alone` and
+  :func:`noted_holders` write nothing.
+
+The tests that pin it are in ``tests/test_locks.py``. How the sync uses it
+is pinned by ``tests/sync/test_reading.py``, ``tests/sync/test_status.py``
+and ``test_a_second_run_while_the_lock_is_held_is_refused`` in
+``tests/sync/test_run.py``. Be careful: the words of a refusal (``the lock
+<path> cannot be held exclusively now``, ``a process that left no note``)
+are quoted by the guides, some as headings of the recipes
+``docs/tasks/recover-a-stopped-sync.md`` and
+``docs/tasks/run-a-sync-and-a-build.md``: change the guides with them.
+Before you change this file, read "The lock and the sweep" in
+``docs/how-the-sync-works.md``, and run the tests named here.
+
+The details follow. The lock is ``fcntl.flock`` on the lock file, taken
+without waiting. The kernel releases it when the last open copy of the
+holder's descriptor is closed, so also when the holder's process ends,
+however it ends. A child
 made by fork shares its parent's hold, and the lock is free only once that
 child has ended too.
 

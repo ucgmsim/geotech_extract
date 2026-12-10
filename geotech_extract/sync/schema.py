@@ -1,7 +1,28 @@
 """The tables of the sync's store, and the statements that make them.
 
-:class:`~geotech_extract.sync.store.Store` makes them in a new store
-(:data:`SCHEMA`), brings a store of an earlier version to this one
+This file says what each table and column of the store
+``state/sync.sqlite`` holds, and gives the SQL that makes them. Each column
+checks its own values: for example, a phase, a status or a kind must be one
+of the words of ``sync/model.py``.
+
+Where it sits in a run: :class:`~geotech_extract.sync.store.Store` makes the
+tables when it opens a new store, and brings an older store to this version.
+``gex sync status`` (``sync/status.py``) reads :data:`SCHEMA_VERSION` and
+:data:`MIGRATIONS` to say what to do with a store of another version. This
+file calls only ``sync/model.py``, for the words that a column may hold.
+
+When you would change it: to add a table or a column. Then raise
+:data:`SCHEMA_VERSION`, and add to :data:`MIGRATIONS` the statements that
+bring a store of the version before up to it.
+
+Be careful: real stores already hold rows of these tables. A change of a
+table, or of the words that a column may hold (a phase, a status, a kind),
+needs a new schema version (section 8 of ``docs/how-the-sync-works.md``).
+The tests of the versions are in ``tests/sync/test_store.py``. Read "The
+store" in ``docs/how-the-sync-works.md`` before you change this file.
+
+The details follow. :class:`~geotech_extract.sync.store.Store` makes them
+in a new store (:data:`SCHEMA`), brings a store of an earlier version to this one
 (:data:`MIGRATIONS`), and refuses a store of any other version
 (:data:`SCHEMA_VERSION`). Version 2 is version 1 and the table ``staged``.
 
