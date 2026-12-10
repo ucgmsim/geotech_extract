@@ -610,9 +610,20 @@ Also written as: the table `value_source`.
 
 A folder that holds one project: its configuration, its results, its
 databases and its reports. You give a workspace to every `gex` command.
-`gex init` makes one. The tests make a practice workspace of made-up
-records with `tests/synthetic_workspace.py`. The examples of the README
-name a workspace `my-workspace`.
+`gex init` makes one. The [practice workspace](#practice-workspace) is a
+workspace of made-up records. The examples of the README name a workspace
+`my-workspace`.
+
+### practice workspace
+
+A small workspace of nine made-up records, with files of every kind that
+the package reads, to try each step and each recipe without the real data.
+The command `uv run python -m tests.synthetic_workspace <folder>`, given
+in the folder of the repository, makes it in a new or empty folder.
+[Getting started](getting-started.md) makes it and builds it.
+
+Also written as: `tests/synthetic_workspace.py::make_practice`, which the
+command runs; the tests use the same records.
 
 ### configuration
 

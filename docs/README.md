@@ -27,7 +27,7 @@
 ## All the pages
 
 - [Getting started](getting-started.md): install the package, make the
-  practice workspace, run a first build on it, and the files you must
+  practice workspace with one command, build it, and the files you must
   never delete.
 - [How the package works](how-it-works.md): the path of the data from NZGD
   to the databases, step by step, and where each thing is kept.
@@ -84,8 +84,12 @@ The tests in `tests/test_docs.py` read the guides, the README and
 - each excerpt of the code, a block marked py: it has at most six lines,
   and they must stand, together and as they are, in the definition that
   the pointer nearest above it names;
+- each command that runs a module of the tests, such as the command that
+  makes the practice workspace: the module must be there, and must take
+  the words of the command;
 - the queries of the SQL blocks, which run on a practice build;
-- the steps of [Getting started](getting-started.md), which run.
+- the steps of [Getting started](getting-started.md), which run on a new
+  practice workspace and must print what the page shows.
 
 They do not check a word with capitals, a number, or a label as a file
 writes it, nor a command of another program such as uv or git, nor what a

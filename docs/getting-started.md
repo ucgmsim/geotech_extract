@@ -1,8 +1,8 @@
 # Getting started
 
 - **What this page is for:** it shows how to install the package, how to
-  make a practice workspace of made-up records, and how to run your first
-  build on it. It also lists the files you must never delete.
+  make the practice workspace of made-up records with one command, and how
+  to build it. It also lists the files you must never delete.
 - **When you need it:** before you use the package for the first time.
 - **Before you start:** a computer with Linux or macOS, and the programs
   git and uv.
@@ -23,67 +23,63 @@ uv sync --all-extras --dev
 
 The last command makes the folder `.venv` in the repository. It holds the
 package, the libraries it needs (also those that `gex index` needs to read
-maps), and the tools of the tests.
+maps), and the tools of the tests. Always give uv sync both options:
+without them, it takes the libraries of the maps and the tools of the
+tests out of `.venv` again.
 
-Then run the `gex` command through uv, from the folder of the repository:
+Then check that the `gex` command runs. Run it through uv, from the folder
+of the repository:
 
 ```bash
-uv run gex --help
+uv run gex --version
 ```
 
-It lists the commands of `gex`. The examples of the README write `gex`
-alone. To type `gex` alone too, first run `source .venv/bin/activate` in
-your shell, in the folder of the repository.
+It prints the version of the package, such as `0.0.1.dev807+g44b0baa98`.
+`uv run gex --help` lists the commands of `gex`. If your shell says that
+it cannot find `gex`, write "uv run python -m geotech_extract" in place of
+`uv run gex`: it runs the same command.
+
+The examples of the README write `gex` alone. To type `gex` alone too,
+first run `source .venv/bin/activate` in your shell, in the folder of the
+repository.
 
 ## 2. Make the practice workspace
 
-The tests of the package make a small workspace of made-up records: the
-practice workspace. You can make one for yourself, and try every step of a
-build on it, without the real data.
+The practice workspace is a small workspace of made-up records. The tests
+of the package use the same records. On it you can try every step of a
+build, and the recipes, without the real data.
 
-Start Python in the folder of the repository:
+Make it with one command, in the folder of the repository. The first line
+gives the name `PRACTICE` to the folder where it goes: gex-practice, in
+your home folder. The second line makes it there:
 
 ```bash
-uv run python
+PRACTICE=~/gex-practice
+uv run python -m tests.synthetic_workspace "$PRACTICE"
 ```
 
-Then type or paste these lines:
+You see:
 
-```python
-from pathlib import Path
-
-from tests import synthetic_workspace
-
-folder = Path.home() / "gex-practice"
-folder.mkdir()
-workspace = synthetic_workspace.make(folder)
-print(workspace.root)
+```text
+Made the practice workspace .../gex-practice/workspace (9 made-up records) and its inputs .../gex-practice/inputs. Build it as docs/getting-started.md shows.
 ```
 
-They make the folder gex-practice in your home folder. The workspace is
-in gex-practice/workspace, and its made-up inputs (a catalog, boundary
-files and model rasters) are in gex-practice/inputs. The last line prints
-where the workspace is. Leave Python with exit().
+The workspace is in gex-practice/workspace. Its made-up inputs (a
+catalog, boundary files and model rasters) are in gex-practice/inputs.
 
-If the folder gex-practice is there from an earlier try, Python stops with
-FileExistsError. Delete the folder first, or choose another name.
+The command writes over nothing. If the folder is there from an earlier
+try and holds something, the command says that it is not empty, and
+writes nothing. Delete the folder first, or choose another name.
 
-The practice workspace has eight records, numbered 1 to 8 as NZGD numbers
-its records:
+Your shell knows the name `PRACTICE` only in the terminal where you gave
+it. In a new terminal, give the first line again.
 
-- records 1 and 2: two CPT records with the same sounding;
-- record 3: a borehole with an AGS file;
-- record 4: a borehole with a PDF log, outside the boundary files;
-- record 5: a record with no files and no place;
-- record 6: a seismic CPT with no files;
-- records 7 and 8: two dilatometer records with no files.
-
-## 3. Your first build
+## 3. Build it
 
 A [build](glossary.md#build) is the steps from `gex index` to
-`gex curate`. Run them in order. Under each command is a part of what it
-prints; `...` stands for the text left out. Your home folder takes the
-place of `~`.
+`gex curate`. Run them in order, in the folder of the repository. Under
+each command is a part of what it prints; `...` stands for the text left
+out.
 
 **The record index.** A new workspace has no location assignments, so
 `gex index` needs the option `--new-location-assignments`. It gives every
@@ -93,12 +89,12 @@ and for a first build. For the real data, copy the file
 instead.
 
 ```bash
-uv run gex index ~/gex-practice/workspace --new-location-assignments
+uv run gex index "$PRACTICE/workspace" --new-location-assignments
 ```
 
 ```text
 Records with no place at all (1): [5]
-Wrote .../gex-practice/workspace/results/record_index.csv.gz (8 rows).
+Wrote .../gex-practice/workspace/results/record_index.csv.gz (9 rows).
   of which fully unclassified: [4, 5]
 ```
 
@@ -109,56 +105,82 @@ boundary files. This is not an error: the two have no place names.
 progress bar for each stage, and writes its results under `results/`.
 
 ```bash
-uv run gex extract ~/gex-practice/workspace
+uv run gex extract "$PRACTICE/workspace"
 ```
 
 **The databases.** `gex build-db` makes `as_extracted.db` and
-`site_context.db`. Every build needs the registry of ids of the build
-before it, and this is the first build of the practice workspace: no
-registry exists for its data yet. Only in such a case, give `gex build-db`
-the option `--first-build`. It begins a new registry of ids. Never give it
-for the real data: read [first build](glossary.md#first-build).
+`site_context.db`. Each build gives every record and test an id, and
+keeps the ids in the registry of ids, so that the next build gives them
+the same ids. This workspace has no registry of ids yet: its first build
+begins one, which is right here and never on the real data (see
+[Run a sync and a build](tasks/run-a-sync-and-a-build.md)). The option
+that begins a new registry is `--first-build`. Give it only for this
+first build. Never give it for the real data: read
+[first build](glossary.md#first-build).
 
 ```bash
-uv run gex build-db ~/gex-practice/workspace --first-build
+uv run gex build-db "$PRACTICE/workspace" --first-build
 ```
 
 ```text
-as_extracted.db: Summary(records=4, soundings=2, boreholes=2, ...)
-site_context.db: {'record_place_name': 3, 'model': 5, 'record_model_value': 20}
+as_extracted.db: Summary(records=7, soundings=2, boreholes=2, profiles=5, dilatometers=2, ...)
+site_context.db: {'record_place_name': 6, 'model': 5, 'record_model_value': 35}
 ```
 
+Seven of the nine records gave data. Records 5 and 9 gave none: see
+[What each record is](#4-what-each-record-is).
+
 **Curation.** `gex curate` makes `curated.db`, with one row for each
-physical test. Records 1 and 2 hold the same sounding, so record 2 is
-merged into record 1, and one sounding is left.
+physical test. Records 1 and 2 hold the same sounding and the same
+velocity profile, so record 2 is merged into record 1, and one sounding is
+left.
 
 ```bash
-uv run gex curate ~/gex-practice/workspace
+uv run gex curate "$PRACTICE/workspace"
 ```
 
 ```text
 cpt records merged: 1 for identical readings, 0 for near-identical
-curated.db: 4 records, 1 soundings, 2 boreholes, 0 profiles, 0 dilatometer tests
+curated.db: 7 records, 1 soundings, 2 boreholes, 4 profiles, 2 dilatometer tests
 ```
 
-**The summary.** `gex summary` writes one row for each record of the
-catalog, with or without data.
+The build ends here. Its four commands take about 15 seconds.
+
+**The summary.** `gex summary` is an optional step after a build. It
+writes one row for each record of the catalog, with or without data.
 
 ```bash
-uv run gex summary ~/gex-practice/workspace
+uv run gex summary "$PRACTICE/workspace"
 ```
 
 ```text
-record_summary.csv: 8 records
+record_summary.csv: 9 records
 ```
 
-The databases are now in `databases/` of the workspace. To read them,
-see [Reading the databases](../README.md#reading-the-databases) in the
-README. To learn what each step did, read
-[How the package works](how-it-works.md). To build the real data, read
-[Run a sync and a build](tasks/run-a-sync-and-a-build.md).
+The databases are now in `databases/` of the workspace.
 
-## 4. What you must never delete
+## 4. What each record is
+
+The practice workspace has nine records, numbered 1 to 9 as NZGD numbers
+its records. The files of a record are in `files/<NZGD id>/` of the
+workspace.
+
+- Records 1 and 2: two CPT records with the same sounding. Each also has a
+  workbook with the same velocity profile.
+- Record 3: a borehole with an AGS file.
+- Record 4: a borehole with a PDF log, outside the boundary files.
+- Record 5: a record with no files and no place.
+- Record 6: a seismic CPT whose only file holds a velocity profile.
+- Record 7: a dilatometer test in a workbook, with a velocity profile on
+  another sheet.
+- Record 8: a dilatometer test in an AGS file, with its velocity profile.
+- Record 9: a CPT record whose sheet gives no trace, because the package
+  does not know the names of its columns together. The sheet also has a
+  label that the package does not read. The recipe
+  [Add a column name or a layout](tasks/add-a-column-name-or-layout.md)
+  starts from this record.
+
+## 5. What you must never delete
 
 - **The registry of ids:** `state/id_registry.db` in a workspace, or
   `<root>/nzgd/state/id_registry.db` under the sync's root. Every build
@@ -176,3 +198,15 @@ README. To learn what each step did, read
   deletes a file: it moves it there.
 
 The mirror and the archive hold personal data: never hand them over.
+
+## 6. Where next
+
+- To read the databases, see
+  [Reading the databases](../README.md#reading-the-databases) in the
+  README.
+- To learn what each step did, read
+  [How the package works](how-it-works.md).
+- To build the real data, read
+  [Run a sync and a build](tasks/run-a-sync-and-a-build.md).
+- For every other task, start from the map of the guides:
+  [Start here](README.md).

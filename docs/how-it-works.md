@@ -57,10 +57,17 @@ The data live in two places:
   the old one away first. `location_assignments.csv.gz` and the registry
   of ids are kept, and only added to.
 
-A workspace does not need the sync. The practice workspace that
-`tests/synthetic_workspace.py` makes has no sync: its `[source]` names a
-catalog file (`investigation_catalog`), and its files are in the
-workspace's own `files/` folder, one folder for each record.
+A workspace does not need the sync. The practice workspace has no sync:
+its `[source]` names a catalog file (`investigation_catalog`), and its
+files are in the workspace's own `files/` folder, one folder for each
+record. The command
+`uv run python -m tests.synthetic_workspace <folder>`, in the folder of
+the repository, makes it (see [Getting started](getting-started.md)). Its
+nine made-up records hold files of every kind that the package reads: two
+CPT records with the same sounding, a borehole with an AGS file and one
+with a PDF log, a seismic CPT with a velocity profile only, two
+dilatometer tests, and a CPT record whose sheet gives no trace. One record
+has no files. Five records hold a velocity profile.
 
 The steps from `gex index` to `gex curate` make one
 [build](glossary.md#build): the databases of one build share one build id.
@@ -285,7 +292,7 @@ Which of these to hand to a researcher is in
 | `geotech_extract/credentials.py` | Secrets, such as the API key: read from the environment, and kept out of logs. |
 | The other files at the top of `geotech_extract/` | Rules that several steps share: cells, errors, what a step refuses of its inputs, writing files, locks, logs, processes, the commit of the package, SQL and times. The first line of each file says what it is for. |
 | `geotech_extract/resources/defaults.toml` | The default settings, with a comment on each. |
-| `tests/` | The tests. `tests/synthetic_workspace.py` makes the practice workspace. |
+| `tests/` | The tests. `tests/synthetic_workspace.py::make_practice` makes the practice workspace. |
 
 ## To answer a question, open this file
 

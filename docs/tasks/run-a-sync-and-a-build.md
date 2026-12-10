@@ -13,7 +13,7 @@
   25 GB free.
 
 If your files are a folder of your own, not NZGD's, this page is not for
-you. Run the steps of [Getting started](../getting-started.md#3-your-first-build) on
+you. Run the steps of [Getting started](../getting-started.md#3-build-it) on
 your workspace, whose `config.toml` names your catalog and your files (see
 [Usage](../../README.md#usage) in the README). For each later build, run
 them again in the same workspace, without `--new-location-assignments`
@@ -56,7 +56,7 @@ build id. The words of the package are explained in the
 
 ## Practise first
 
-The practice workspace holds eight made-up records, and its steps take
+The practice workspace holds nine made-up records, and its steps take
 seconds. Make it as the page [Getting started](../getting-started.md)
 shows. Then set `NEW` to its workspace, the folder that holds its
 `config.toml`:
@@ -81,9 +81,9 @@ gex index "$NEW" --new-location-assignments
 ```text
 Records with no place at all (1): [5]
 Sampling model rasters...
-Wrote <NEW>/results/record_index.csv.gz (8 rows).
-Newly classified IDs appended to sidecar: 8
-  IDs: [1, 2, 3, 4, 5, 6, 7, 8]
+Wrote <NEW>/results/record_index.csv.gz (9 rows).
+Newly classified IDs appended to sidecar: 9
+  IDs: [1, 2, 3, 4, 5, 6, 7, 8, 9]
   of which fully unclassified: [4, 5]
 NaN model-value counts:
 model_gwl_westerhoff_2018_m         1
@@ -113,8 +113,8 @@ gex build-db "$NEW" --first-build
    You see:
 
 ```text
-as_extracted.db: Summary(records=4, soundings=2, boreholes=2, profiles=0, dilatometers=0, findings=10, retired=0, tests_without_a_depth=0, layers_without_a_top=0)
-site_context.db: {'record_place_name': 3, 'model': 5, 'record_model_value': 20}
+as_extracted.db: Summary(records=7, soundings=2, boreholes=2, profiles=5, dilatometers=2, findings=14, retired=0, tests_without_a_depth=0, layers_without_a_top=0)
+site_context.db: {'record_place_name': 6, 'model': 5, 'record_model_value': 35}
 ```
 
    Step 11 explains these lines.
@@ -434,7 +434,7 @@ within records: 0 soundings folded
 cpt records merged: 1 for identical readings, 0 for near-identical
 borehole records merged: 0 for identical readings, 0 for near-identical
 boreholes: 0 readings folded into the one borehole of their record; 0 with tests that lie apart
-curated.db: 4 records, 1 soundings, 2 boreholes, 0 profiles, 0 dilatometer tests
+curated.db: 7 records, 1 soundings, 2 boreholes, 4 profiles, 2 dilatometer tests
 ```
 
    The words "rejected", "held empty", "folded" and "merged" are decisions
@@ -452,7 +452,7 @@ curated.db: 4 records, 1 soundings, 2 boreholes, 0 profiles, 0 dilatometer tests
 gex combine "$NEW"
 ```
 
-   You see `combined.db: <n> rows` (117 on the practice workspace).
+   You see `combined.db: <n> rows` (181 on the practice workspace).
    `gex combine` never writes over a combined file. If `combined.db` is
    already there, move it away first.
 
@@ -464,10 +464,10 @@ gex vs30 "$NEW"
 gex combine "$NEW" --with-vs30
 ```
 
-   You see `record_summary.csv: 8 records` on the practice workspace; then
+   You see `record_summary.csv: 9 records` on the practice workspace; then
    the counts of the Vs30 estimates, which end
    `vs30_estimates.db: 3 tests; ...`; then
-   `combined_with_vs30.db: 166 rows`. On the practice workspace no test
+   `combined_with_vs30.db: 230 rows`. On the practice workspace no test
    has an estimate: its tests are too shallow, so each is `not eligible`.
    This is not a fault. The Vs30 estimates are not part of the published
    database.
@@ -559,7 +559,7 @@ con.close()
    content are not compared. You see (practice workspace):
 
 ```text
-ids of the last build: 8
+ids of the last build: 18
 ids that the new build does not keep: 0
 ```
 

@@ -8,14 +8,18 @@ column names is added. ``docs/getting-started.md`` shows how to build it.
 found.
 """
 
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pandas as pd
 import pytest
+from typer.testing import CliRunner
 
 import geotech_extract
+from geotech_extract.cli import app
 from geotech_extract.pipeline import Layout
 from geotech_extract.workspace import Workspace
 from tests import synthetic_workspace
@@ -30,6 +34,17 @@ from tests.synthetic_workspace import (
     SEISMIC_ONLY,
     UNLISTED_COMBINATION,
     UNLISTED_HEADER,
+)
+from tests.test_docs import (
+    _HEADING,
+    _SHELL_LANGUAGES,
+    GETTING_STARTED,
+    Block,
+    _command_lines,
+    _fenced_blocks,
+    _gex_words,
+    _practice_words,
+    _prose,
 )
 
 pytestmark = pytest.mark.filterwarnings(
@@ -126,3 +141,67 @@ def test_python_m_geotech_extract_is_gex(module: str) -> None:
     )
     assert finished.returncode == 0, finished.stderr
     assert finished.stdout.strip() == geotech_extract.__version__
+
+
+def _heading_above(block: Block) -> str:
+    """Give the words of the heading that a fenced block stands under."""
+    lines = _prose(block.document).split("\n")[: block.line - 1]
+    for line in reversed(lines):
+        heading = _HEADING.match(line)
+        if heading:
+            return heading.group(1)
+    return ""
+
+
+def test_the_getting_started_steps_run_on_a_new_practice_workspace(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The commands of docs/getting-started.md run, and print what the page shows.
+
+    A folder of the test takes the place of ``$PRACTICE``. The page's
+    command makes the practice workspace in it, and each ``gex`` command of
+    the page runs on it and succeeds: those under the heading "Build it"
+    make its first build. Each line of a ``text`` block that follows a
+    command is in what the command printed: ``...`` in such a line stands
+    for any text. This is the page's protection against rot.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    practice = str(tmp_path / "gex-practice")
+    built_by_the_page = []
+    printed = None
+    command = ""
+    problems = []
+    for block in _fenced_blocks(GETTING_STARTED):
+        if block.language in _SHELL_LANGUAGES:
+            for line, command in _command_lines(block):
+                to_make = _practice_words(command)
+                to_gex = _gex_words(command)
+                if to_make is not None:
+                    module, words = to_make
+                    assert module == "tests.synthetic_workspace", command
+                    words = [word.replace("$PRACTICE", practice) for word in words]
+                    capsys.readouterr()
+                    assert synthetic_workspace.main(words) == 0, f"line {line}"
+                    printed = capsys.readouterr().out
+                elif to_gex is not None:
+                    words = [word.replace("$PRACTICE", practice) for word in to_gex]
+                    words = [os.path.expanduser(word) for word in words]
+                    result = CliRunner().invoke(app, words)
+                    assert result.exit_code == 0, (
+                        f"line {line}: {command}\n{result.output}"
+                    )
+                    printed = result.output
+                    if _heading_above(block).endswith("Build it"):
+                        built_by_the_page.append(words[0])
+        elif block.language == "text" and printed is not None:
+            for shown in block.text.splitlines():
+                pattern = ".*".join(re.escape(part) for part in shown.split("..."))
+                if not re.search(pattern, printed):
+                    problems.append(
+                        f"line {block.line}: {command} does not print {shown!r}"
+                    )
+            printed = None
+    assert not problems, "\n".join(problems)
+    assert built_by_the_page[:4] == ["index", "extract", "build-db", "curate"]

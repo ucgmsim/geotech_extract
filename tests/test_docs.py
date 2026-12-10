@@ -53,10 +53,15 @@ its reader. The tests here check, in every document:
   imports what is there, as in a ``python`` block. The names and words of
   the note on the old database are not checked: they are those of that
   database;
-- the Python example of ``docs/getting-started.md`` makes the practice
-  workspace, each ``gex`` command of that page runs on it, and each line
-  the page shows of what a command prints is in what it printed;
+- each command that runs a module of the tests, such as
+  ``python -m tests.synthetic_workspace "$PRACTICE"``, names a module that
+  is there, and that module's ``parser()`` takes its words;
 - the map, ``docs/README.md``, links every other document.
+
+The steps of ``docs/getting-started.md`` run in
+``tests/test_practice_workspace.py``: its command makes the practice
+workspace, each ``gex`` command of that page runs on it, and each line the
+page shows of what a command prints is in what it printed.
 
 What the tests do not check: a piece of code that is none of these forms,
 such as a word with capitals (an AGS heading, a field of NZGD's catalog), a
@@ -65,10 +70,9 @@ it stands (a column of the table the sentence names); a name in a fenced
 block other than ``sql``, ``python`` and a shell block, such as ``toml``;
 that a command a guide shows is not refused when it runs, though it parses
 (``--abandon`` with ``--plan-only``); a command of another program, such as
-``uv`` or ``git``; what a script of a guide does when it runs (only the
-example of ``docs/getting-started.md`` is run), and whether a name a script
-uses, other than one it imports or ``read.<name>``, is there; and anything a
-sentence says in words.
+``uv`` or ``git``; what a script of a guide does when it runs (none is run
+here), and whether a name a script uses, other than one it imports or
+``read.<name>``, is there; and anything a sentence says in words.
 """
 
 import ast
@@ -77,7 +81,6 @@ import importlib
 import importlib.util
 import inspect
 import json
-import os
 import re
 import shlex
 import shutil
@@ -434,6 +437,33 @@ def _gex_words(command: str) -> list[str] | None:
             break
         following.append(word)
     return following
+
+
+def _practice_words(command: str) -> tuple[str, list[str]] | None:
+    """Give the module and the words of a practice command, or None if it is not one.
+
+    A practice command runs a module of the tests, such as
+    ``python -m tests.synthetic_workspace "$PRACTICE"``, perhaps after
+    ``uv run``. The words are those of the shell after the module, without
+    a comment, up to the first word that joins another command (``|``,
+    ``&&``, ``;``) or sends the output elsewhere (``>``).
+    """
+    try:
+        words = shlex.split(command, comments=True)
+    except ValueError:  # a quote that is not closed: not a command
+        return None
+    if words[:2] == ["uv", "run"]:
+        words = words[2:]
+    if words[:2] != ["python", "-m"] or len(words) < 3:
+        return None
+    if not words[2].startswith("tests."):
+        return None
+    following = []
+    for word in words[3:]:
+        if word in _SHELL_JOINS or re.match(r"\d*>", word):
+            break
+        following.append(word)
+    return words[2], following
 
 
 def _problem_with(words: list[str], whole: bool) -> str | None:
@@ -1164,6 +1194,39 @@ def test_a_gex_command_of_a_guide_is_known() -> None:
     assert not problems, "\n".join(problems)
 
 
+def test_a_practice_command_of_a_guide_is_known() -> None:
+    """A practice command names a module of the tests, and that module takes its words.
+
+    A practice command is a line of a fenced shell block that begins
+    ``python -m tests.`` or ``uv run python -m tests.``, such as the command
+    that makes the practice workspace. Its module must import, and the
+    module's ``parser()`` must accept the words after the module, as
+    ``argparse`` reads them when the command runs.
+    """
+    problems = []
+    for document in DOCUMENTS:
+        for line, command in _shell_lines(document):
+            found = _practice_words(command)
+            if found is None:
+                continue
+            name, words = found
+            where = f"{_name(document)}, line {line}: {command}"
+            try:
+                module = importlib.import_module(name)
+            except ImportError as error:
+                problems.append(f"{where}\n    {error}")
+                continue
+            if not hasattr(module, "parser"):
+                problems.append(f"{where}\n    {name} has no parser()")
+                continue
+            try:
+                module.parser().parse_args(words)
+            except SystemExit as stop:  # argparse refuses words so
+                if stop.code:
+                    problems.append(f"{where}\n    {name} refuses these words")
+    assert not problems, "\n".join(problems)
+
+
 def test_a_name_of_a_guide_is_one_the_package_has(practice: SimpleNamespace) -> None:
     """A table, column, word, setting, path or read.<name> in a piece of code exists.
 
@@ -1181,46 +1244,6 @@ def test_a_name_of_a_guide_is_one_the_package_has(practice: SimpleNamespace) -> 
             problem = _unknown(kind, code, practice, scripts)
             if problem is not None:
                 problems.append(f"{_name(document)}, line {line}: `{code}`: {problem}")
-    assert not problems, "\n".join(problems)
-
-
-def test_getting_started_makes_the_practice_workspace_and_its_first_build(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The steps of docs/getting-started.md run, and print what the page shows.
-
-    The Python example of the page makes the practice workspace in the home
-    folder, here a folder of the test. Each gex command of the page then
-    runs on it and succeeds, and each line of a ``text`` block that follows
-    a command is in what the command printed: ``...`` in such a line
-    stands for any text.
-    """
-    monkeypatch.setenv("HOME", str(tmp_path))
-    blocks = _fenced_blocks(GETTING_STARTED)
-    for block in blocks:
-        if block.language == "python":
-            # The page's own example, run as a reader runs it.
-            exec(compile(block.text, str(GETTING_STARTED), "exec"), {})  # noqa: S102
-    printed = None
-    problems = []
-    for block in blocks:
-        if block.language in _SHELL_LANGUAGES:
-            for line, command in _command_lines(block):
-                words = _gex_words(command)
-                if words is None:
-                    continue
-                words = [os.path.expanduser(word) for word in words]
-                result = CliRunner().invoke(app, words)
-                assert result.exit_code == 0, f"line {line}: {command}\n{result.output}"
-                printed = result.output
-        elif block.language == "text" and printed is not None:
-            for shown in block.text.splitlines():
-                pattern = ".*".join(re.escape(part) for part in shown.split("..."))
-                if not re.search(pattern, printed):
-                    problems.append(
-                        f"line {block.line}: {command} does not print {shown!r}"
-                    )
-            printed = None
     assert not problems, "\n".join(problems)
 
 

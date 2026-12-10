@@ -2095,6 +2095,9 @@ uv sync --all-extras --dev   # create the project environment
 uvx lefthook install         # git hooks that mirror the CI checks
 ```
 
+To try a change on made-up records, make and build the practice workspace
+as [Getting started](docs/getting-started.md) shows.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
