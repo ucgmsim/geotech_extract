@@ -110,16 +110,24 @@ from geotech_extract.sync.transport import (
 _log = logging.getLogger(__name__)
 
 PAGE_SIZE = 50
-"""How many records a page asks for: the most the API gives."""
+"""How many records a page asks for: 50. Why: the group's earlier downloader
+asked for 50, and called it the most that the API gives."""
 MOST_BODY_BYTES = 64 * 2**20
-"""The longest body of an answer that the client reads: 64 MB."""
+"""The longest body of an answer that the client reads: 64 MB; a longer one
+is an answer not expected. Why: set by hand in the design of the sync
+(December 2026); no study is recorded."""
 
 _RATE_LIMIT_WAIT = 300.0
-"""How long to wait after a 429, in seconds, unless ``Retry-After`` says longer."""
+"""How long to wait after a 429, in seconds, unless ``Retry-After`` says
+longer: 300. Why: the group's earlier downloader waited as long."""
 _MOST_RATE_LIMITS = 3
-"""The 429 of a client that stops it."""
+"""How many 429s a client may get before it stops: the third stops it. Why:
+set by hand in the design of the sync (December 2026); no study is
+recorded."""
 _LONGEST_RETRY_AFTER = 3600.0
-"""The longest wait a 429 may ask for, in seconds; a longer one stops."""
+"""The longest wait that a 429 may ask for, in seconds: 3600, an hour; a
+longer one stops the run. Why: set by hand in the design of the sync
+(December 2026); no study is recorded."""
 _SAFE = "$=,()'"
 """The characters of a parameter's value that are sent as they are."""
 
@@ -289,6 +297,7 @@ class NzgdApi:
         *,
         base_url: str = BASE_URL,
         sleep: Callable[[float], None] = time.sleep,
+        # 120 s: the timeout of a request of the group's earlier downloader.
         timeout: float = 120.0,
     ) -> None:
         """Make a client.

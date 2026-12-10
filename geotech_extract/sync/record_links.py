@@ -29,7 +29,8 @@ EVENT_RENEWED = "links asked again"
 """The kind of the event of a record's links asked for again, a link refused."""
 
 Note = Callable[[str, str, int, str | None], None]
-"""Notes an event of the run: its kind, words, record and file (or None)."""
+"""A function that the caller gives, which notes an event of the run. It
+takes the event's kind, its words, the record, and the file (or None)."""
 
 
 class Links:

@@ -114,9 +114,9 @@ UNASKABLE_NETLOCS = [
     ".".join(["a" * 63] * 4),
     "",
 ]
-"""Netlocs of links that cannot be asked for: each a kind the standard library
-refuses to send (found by the review of task 1), or another form than a host
-name or an address with a port from 1 to 65535."""
+"""Netlocs of links that cannot be asked for: each a kind that the standard
+library refuses to send (found when the sync was reviewed), or another form
+than a host name or an address with a port from 1 to 65535."""
 
 _BLOB_PATH = re.compile(r"/files/([0-9]+)/([^/]+)")
 _RANGE = re.compile(r"bytes=([0-9]+)-")

@@ -38,9 +38,10 @@ _NETLOC = re.compile(
 )
 """A host name or an IPv6 address in brackets, and a port of digits if any."""
 _LONGEST_HOST_NAME = 253
-"""The most characters of a host name."""
+"""The most characters of a host name: 253, the most that the rules of DNS
+allow."""
 _LAST_PORT = 65535
-"""The highest port."""
+"""The highest port: 65535, the highest number that a port can have."""
 _NOT_REDUCED = "a signed link is neither pickled nor copied by reduction"
 """The words of the refusal to pickle a link, which would write it out."""
 

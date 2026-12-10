@@ -105,17 +105,28 @@ from geotech_extract.sync.transport import (
 _log = logging.getLogger(__name__)
 
 _MOST_REFUSALS = 3
-"""The 403 of one call that ends it."""
+"""How many 403s one call may get before it gives its file up: the third
+gives it up. Why: set by hand in the design of the sync (December 2026); no
+study is recorded."""
 _MOST_MD5_DIFFERENCES = 2
-"""The MD5 that differs, in one download, that ends it."""
+"""How many times the MD5 may differ in one download before it gives its
+file up: the second gives it up. Why: set by hand in the design of the sync
+(December 2026); no study is recorded."""
 _MOST_TRIES = 5
-"""The failure in a row, in one call, that gives that file up."""
+"""How many failures in a row one call may have before it gives its file up:
+the fifth gives it up. Why: set by hand in the design of the sync (December
+2026); no study is recorded."""
 _MOST_CHANGES = 2
-"""The change of the blob, seen in one download, that ends it."""
+"""How many times the blob may change in one download before it gives its
+file up: the second change gives it up. Why: set by hand in the design of
+the sync (December 2026); no study is recorded."""
 _API_HOST = urlsplit(BASE_URL).hostname or ""
-"""The API's own host, which a link must not name: its requests are the limiter's."""
+"""The host of NZGD's API. A link to a blob must not name it: only the API's
+client asks that host, and its limiter counts every request there."""
 _RESERVE = 2**30
-"""The bytes the disk of staging keeps free, at least, after a blob: 1 GiB."""
+"""How many bytes the disk of staging must keep free after a blob: 1 GiB.
+Why: set by hand in the design of the sync (December 2026); no study is
+recorded."""
 
 
 class BlobError(RuntimeError):
@@ -431,6 +442,8 @@ class Blobs:
         transport: Transport,
         *,
         sleep: Callable[[float], None] = time.sleep,
+        # 300 s. Why: set by hand in the design of the sync (December 2026);
+        # no study is recorded.
         timeout: float = 300.0,
     ) -> None:
         """Make the client of the file store.

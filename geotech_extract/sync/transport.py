@@ -30,9 +30,17 @@ from typing import IO, Any, Protocol
 from urllib.parse import urlsplit
 
 BASE_URL = "https://api.nzgd.org.nz/v1"
-"""Where NZGD's API is."""
+"""Where NZGD's API is. Change it if NZGD moves its API: a run then stops at
+a 301, 302, 307 or 308, as the sync follows no redirect. The client of the API
+(``client.NzgdApi``) asks here. The host that a link to a blob must not name
+(``blobs._API_HOST``) and the two fakes of the tests
+(``tests/sync/fake_api.py``, ``tests/sync/fake_blobs.py``) follow it."""
 KEY_HEADER = "NZGD-Subscription-Key"
-"""The request header that carries the API key."""
+"""The request header that carries the API key. Change it if NZGD wants the
+key in another header. Only the client of the API (``client.NzgdApi``) sends
+it. In the tests, the fake API (``tests/sync/fake_api.py``) reads it, and the
+fake file store (``tests/sync/fake_blobs.py``) refuses a request that
+carries it."""
 
 READ_BYTES = 2**20
 """How much of a body is read at a time, at most."""
