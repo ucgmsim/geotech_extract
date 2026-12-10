@@ -296,7 +296,7 @@ def _sheet(name: str, grid: list[list[Any]]) -> Sheet:
 
 def in_the_units_its_values_bear_out(
     sheet: Sheet, lexicon: names.Lexicon, placeholders: set[float]
-) -> tuple[list[list[Any]], str | None, tuple[str, str] | None]:
+) -> tuple[list[list[Any]], tuple[str, ...], tuple[str, str] | None]:
     """Give the grid of a sheet of pairs in the units its values bear out.
 
     The names put in above the values of a logger's pairs carry the units
@@ -322,16 +322,17 @@ def in_the_units_its_values_bear_out(
 
     Returns
     -------
-    tuple[list[list[Any]], str | None, tuple[str, str] | None]
+    tuple[list[list[Any]], tuple[str, ...], tuple[str, str] | None]
         The grid to read: the sheet's, or, where a header of the file's own
         stands over the pairs, one without that header and, where the values
-        bear it out, with its names and units over the values; a note for
-        the report where the pairs are read in the file's units; and, where
-        the sheet is not read, the kind of failure and why.
+        bear it out, with its names and units over the values; the notes for
+        the report (``HEADER_BORNE_OUT`` where the pairs are read in the
+        file's units, else none); and, where the sheet is not read, the kind
+        of failure and why.
     """
     pairs = sheet.pairs
     if pairs is None:
-        return sheet.grid, None, None
+        return sheet.grid, (), None
     grid = sheet.grid
     built = grid[pairs.header_row]
     logger = {
@@ -341,19 +342,19 @@ def in_the_units_its_values_bear_out(
     }
     found = _own_header(grid, pairs, logger, lexicon)
     if found is None:
-        return grid, None, None
+        return grid, (), None
     row, own = found
     moved = _another_quantity(own, logger)
     if moved is not None:
-        return grid, None, ("no_table", other_columns(moved))
+        return grid, (), ("no_table", other_columns(moved))
     without_it = [*grid[:row], [], *grid[row + 1 :]]
     place_of = {cell.quantity: place for place, cell in logger.items()}
     if "qc" not in place_of or "fs" not in place_of:
-        return without_it, None, None
+        return without_it, (), None
     qc, fs = place_of["qc"], place_of["fs"]
     stated = own.get(fs)
     if stated is None or stated.unit is None or stated.factor == logger[fs].factor:
-        return without_it, None, None
+        return without_it, (), None
 
     def factor(place: int, of_the_header: bool) -> float:
         cell = own.get(place) if of_the_header else None
@@ -392,16 +393,16 @@ def in_the_units_its_values_bear_out(
             )
         else:
             why = "the friction ratio of its values bears out neither"
-        return grid, None, ("no_trace", stand + why)
+        return grid, (), ("no_trace", stand + why)
     grid = without_it
     if by_the_logger:
-        return grid, None, None
+        return grid, (), None
     header = list(built)
     for place, cell in own.items():
         if cell.unit is not None:
             header[place] = cell.text
     grid[pairs.header_row] = header
-    return grid, HEADER_BORNE_OUT, None
+    return grid, (HEADER_BORNE_OUT,), None
 
 
 def _another_quantity(

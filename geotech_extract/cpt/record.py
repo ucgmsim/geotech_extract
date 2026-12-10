@@ -209,7 +209,7 @@ def _read_sheet(
     placeholders = trace.with_single_precision(
         parameters.known_missing_value_placeholders
     )
-    grid, units_note, refusal = grids.in_the_units_its_values_bear_out(
+    grid, units_notes, refusal = grids.in_the_units_its_values_bear_out(
         sheet, rules.names, placeholders
     )
     if refusal is not None:
@@ -246,10 +246,7 @@ def _read_sheet(
         depth_to_m=float(made.data["Depth"].max()),
         stated_conversions=made.stated,
         judged_conversions=made.judged,
-        notes="; ".join(
-            (*sheet.notes, *([units_note] if units_note else []), *table.notes)
-            + made.notes
-        ),
+        notes="; ".join((*sheet.notes, *units_notes, *table.notes, *made.notes)),
         source_note=source_note,
         header=_cells(header),
     )
