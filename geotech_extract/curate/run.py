@@ -16,8 +16,8 @@ passes are:
    sounding that stands takes the values chosen among its copies
    (:func:`geotech_extract.curate.values.of_the_cluster`);
 4. records with identical soundings are merged, then records with
-   near-identical ones; a sounding that stands takes from its copy in the
-   merged record only a value that it lacks
+   near-identical ones; a sounding that stands takes a value from its copy
+   in the merged record only where it has none
    (:func:`geotech_extract.curate.values.fill_from`);
 5. the same two merges for borehole records;
 6. the readings of a borehole that a record holds (its own and those of
@@ -291,18 +291,20 @@ def _run_the_passes(
 
     Returns
     -------
-    tuple[State, list[dict], list[dict], dict[str, dict[str, list]]]
-        What the passes left (the state, with every decision); the rows of
-        the report of readings that are the same and not merged; the rows
-        of the report of the readings of one borehole whose tests lie
-        apart; and, for each kind of test (``cpt``, ``borehole``), what the
-        pass of near-identical readings compared, by ``positive`` and
-        ``negative``.
+    state : State
+        What the passes left: which tests stand, and every decision.
+    not_merged : list[dict]
+        The rows of ``not_merged.csv``: readings that are the same, not merged.
+    apart : list[dict]
+        The rows of ``borehole_readings_apart.csv``.
+    compared : dict[str, dict[str, list]]
+        By kind of test: the pairs that the near-identical pass matched, and not.
     """
     # 5000 is the default of random_pair_sample_size in
     # resources/defaults.toml ([parameters.curation.calibration]), repeated
     # here for settings without that section (near.merge repeats it too).
-    # The number was set by hand; no study is recorded.
+    # It came with the code taken from nzgd (901eba4); no study of it is
+    # recorded.
     near_settings = {
         **settings["near_identical"],
         "random_pair_sample_size": settings.get("calibration", {}).get(
@@ -357,7 +359,7 @@ def _run_the_passes(
             f" borehole of their record; {len(apart)} with tests that lie apart"
         )
         # Pass 7: a sounding that lacks a value takes the one its copies agree
-        # on.
+        # on, or, in a record of one sounding, the record's sheets of values.
         score_max = settings["near_identical"]["trace_score_max"]
         step = settings["near_identical"]["trace_resample_step_m"]
 

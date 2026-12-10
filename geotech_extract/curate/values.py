@@ -12,14 +12,15 @@ depth is ranked by the trace of the sounding where there is one
 
 The passes of curation call these functions, each from its own pass:
 
-- :func:`predrill_by_the_trace` from :func:`geotech_extract.curate.run.curate`,
-  just after the quality filter;
+- :func:`predrill_by_the_trace` from
+  :func:`geotech_extract.curate.run._run_the_passes`, just after the quality
+  filter;
 - :func:`of_the_cluster` from :func:`geotech_extract.curate.soundings.consolidate`,
   when the copies of a sounding within a record are folded into one;
 - :func:`fill_from` from :func:`geotech_extract.curate.identical.apply`, when
   records with identical or near-identical soundings are merged;
-- :func:`record_wide` from :func:`geotech_extract.curate.run.curate`, after
-  the passes of the boreholes;
+- :func:`record_wide` from :func:`geotech_extract.curate.run._run_the_passes`,
+  after the passes of the boreholes;
 - :func:`standing_rows` from :func:`geotech_extract.curate.run.curate`, for the
   report ``value_conflicts.csv``.
 
@@ -40,16 +41,22 @@ The words of this module:
 - A test is named by a pair, its kind and its id. ``(CPT, cpt_id)`` is the
   sounding ``cpt_id``, as in ``state.holder((CPT, cpt_id))``, which gives the
   record that holds it now.
-- A *cluster* is the sheet of a sounding with the sheets that are folded into
-  it: copies of the sounding in the same record, and sheets of values tied
-  to it.
+- A *cluster* is the sheets of one record that hold one sounding: the
+  soundings whose traces match, directly or through others, and the sheets of
+  values weighed with one of them
+  (:func:`geotech_extract.curate.ties.weighed_with`). Sheets of values weighed
+  with no sounding are a cluster of their own. Curation folds into the
+  sounding that stands the copies that match it and lie within its depths; a
+  copy that reaches deeper stays a sounding.
 
 Be careful: the words that say why a value was kept are stored. They are
 the constants ``BY_THE_TRACE``, ``OF_THE_TRACE``, ``OF_MOST_SHEETS``,
 ``THE_FIRST``, ``KEPT_BY_THE_SOUNDING`` and ``NOT_GIVEN``, and the words of
 ``_BY_RANK``. Curation writes them to the column ``why`` of
-``reports/curation/value_conflicts.csv``. The order of ``_GROUPS``, and the
-last kind of each group, decide what is chosen.
+``reports/curation/value_conflicts.csv``. The order of ``_GROUPS`` sets the
+order of the rows that one cluster adds to ``value_conflicts.csv``. The last
+kind of each group is the kind of a value whose sheet names none of the
+group's kinds: it decides how that value ranks.
 """
 
 from collections import Counter
@@ -172,7 +179,8 @@ sounding's trace contradicts (:func:`geotech_extract.curate.predrill.contradicti
 
 # The next five constants are the other words of ``why``, the reason that a
 # row of ``value_conflicts.csv`` gives. The first three name the step of the
-# choice that kept the value (after its rank, which ``_BY_RANK`` words).
+# choice that kept the value (after its rank: ``_BY_RANK`` gives the words for
+# the rank).
 # KEPT_BY_THE_SOUNDING is the reason where a sounding keeps its own value
 # over a copy's (fill_from, standing_rows). NOT_GIVEN is the reason where sheets disagree in
 # record_wide, so that no sheet is given the value. These words are stored:
