@@ -117,6 +117,13 @@ def conversion_note(unit: str, to: str) -> str:
 
 QUANTITIES = ("depth", "qc", "fs", "u")
 """The quantities of a trace, in the order of a combination of names."""
+# The quantities as the refusal of a name listed for two of them says them.
+_IN_WORDS = {
+    "depth": "depth",
+    "qc": "cone resistance",
+    "fs": "sleeve friction",
+    "u": "pore pressure",
+}
 
 KIND_OF = {"depth": LENGTH, "qc": PRESSURE, "fs": PRESSURE, "u": PRESSURE}
 """Whether a quantity is a length or a pressure."""
@@ -209,18 +216,27 @@ def lexicon(combinations: Sequence[Sequence[str]]) -> Lexicon:
     Raises
     ------
     ValueError
-        If a name is listed for two quantities. ``parameters.cpt_parameters``
-        calls this function when the settings are read, so that ``gex
-        extract`` refuses such settings before it reads any record.
+        If a name is listed for two quantities. The message gives the two
+        names as the combinations write them, so that a search of the
+        settings for each, with its quotes, finds it.
+        ``parameters.cpt_parameters`` calls this function when the settings
+        are read, so that ``gex extract`` refuses such settings before it
+        reads any record.
     """
     table: dict[str, str] = {}
+    written: dict[str, str] = {}
     for combination in combinations:
         for quantity, listed in zip(QUANTITIES, combination, strict=True):
             name = as_listed(listed)
             if not name:
                 continue
+            written.setdefault(name, listed)
             if table.setdefault(name, quantity) != quantity:
-                message = f"{name!r} is listed for {table[name]} and for {quantity}"
+                message = (
+                    f'"{written[name]}" is listed for the {_IN_WORDS[table[name]]} '
+                    f'and "{listed}" for the {_IN_WORDS[quantity]}, and the package '
+                    f"compares both as {name!r}"
+                )
                 raise ValueError(message)
     return table
 

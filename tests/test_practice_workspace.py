@@ -64,6 +64,7 @@ pytestmark = pytest.mark.filterwarnings(
 
 RECIPE = ROOT / "docs" / "tasks" / "add-a-column-name-or-layout.md"
 RUN_RECIPE = ROOT / "docs" / "tasks" / "run-a-sync-and-a-build.md"
+DEFAULTS = ROOT / "geotech_extract" / "resources" / "defaults.toml"
 
 
 def _shown_after(document: Path) -> list[tuple[Block, list[str], Block]]:
@@ -251,12 +252,12 @@ def test_a_name_listed_for_two_quantities_stops_the_extraction_as_the_recipe_sho
     workspace = Workspace(tmp_path / "workspace")
     shutil.copytree(practice_built.workspace.root, workspace.root)
     # "depth" is listed for the depth in the package's list: here it is
-    # listed again, in the place of the pore pressure.
+    # listed again, as "Depth", in the place of the pore pressure.
     with workspace.config_path.open("a") as config:
         config.write(
             "\n[parameters.cpt]\ncolumn_name_combinations = [\n"
             '  ["practice depth", "practice cone resistance", '
-            '"practice sleeve friction", "depth"],\n]\n'
+            '"practice sleeve friction", "Depth"],\n]\n'
         )
     layout = Layout(workspace)
     before = sorted(path.name for path in layout.cpt_trace_dir.iterdir())
@@ -273,6 +274,13 @@ def test_a_name_listed_for_two_quantities_stops_the_extraction_as_the_recipe_sho
     assert not missing, f"{RECIPE.name}, line {shown.line}: not printed: {missing}"
     assert sorted(path.name for path in layout.cpt_trace_dir.iterdir()) == before
     assert before
+    # Each name the line gives, with its quotes, is found by a search of the
+    # package's list and of the workspace's config.toml.
+    listed = DEFAULTS.read_text() + workspace.config_path.read_text()
+    (line,) = [line for line in result.output.splitlines() if "Error:" in line]
+    quoted = re.findall(r'"[^"]+"', line)
+    assert quoted == ['"depth"', '"Depth"']
+    assert all(name in listed for name in quoted)
 
 
 def test_the_practice_command_makes_it_and_points_to_the_guide(

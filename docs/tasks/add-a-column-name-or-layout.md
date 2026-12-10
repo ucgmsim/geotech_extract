@@ -168,7 +168,7 @@ repository, and the `config.toml` of your workspace for each of your
 names, with its quotes (`"practice depth"`). If a name is listed there in
 another place of a combination, it stands for another quantity: do not
 use it. If you do, step 5 stops with a line that begins with `Error:` and
-names the two quantities (see
+gives the two names as they are written, each with its quantity (see
 [A name listed for two quantities](#a-name-listed-for-two-quantities)). In the example, only
 `"pore pressure u2"` is listed already. It is listed in the fourth place,
 as in yours. That is right.
@@ -694,15 +694,19 @@ What to do: write `column_name_combinations`, with the `s`.
 You see, at step 5:
 
 ```text
-Error: parameters.cpt.column_name_combinations: 'depth' is listed for depth and for u; list the name for one quantity only
+Error: parameters.cpt.column_name_combinations: "depth" is listed for the depth and "Depth" for the pore pressure, and the package compares both as 'depth'; list the name for one quantity only
 ```
 
 The cause: a name of your combination is listed already in another place,
-for another quantity. `gex extract` then reads no record, and the results
-stay as they were.
+for another quantity. The line gives the two names as they are written,
+each with its quantity, and then the one name that the package compares
+(step 2 says how). `gex extract` then reads no record, and the results stay
+as they were. It refuses so for every stage, also with `--only spt`.
 
-What to do: use another name for that column. Run step 5 again before
-anything else.
+What to do: search `geotech_extract/resources/defaults.toml` and the
+`config.toml` of your workspace for each of the two names, with its quotes.
+One of them is yours: use another name for that column. Run step 5 again
+before anything else.
 
 ### The stage was run with other settings
 

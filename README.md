@@ -118,7 +118,8 @@ Of two combinations of column names that one header holds, the one listed
 first is taken: a packaged one before one a workspace adds, so that an added
 combination cannot override what a packaged one picks. A column name stands
 for one quantity: a name listed for two, packaged or added, is reported
-before a step starts.
+before a step starts, with the two names as they are written and the
+quantity of each.
 Every other list is replaced whole by the one given: a pair of bounds
 (`hammer_efficiency_bounds_percent`, `s_wave_bounds_m_per_s`,
 `p_wave_bounds_m_per_s`, `vs_bounds_m_per_s`), the two unit weights of a soil

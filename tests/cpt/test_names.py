@@ -177,9 +177,14 @@ def test_a_unit_of_the_wrong_kind_is_not_the_unit_of_the_quantity() -> None:
     assert names.read_cell("Depth [MPa]", LEXICON).quantity is None
 
 
-def test_a_name_listed_for_two_quantities_is_refused() -> None:
-    with pytest.raises(ValueError, match="'cone' is listed for qc and for fs"):
-        names.lexicon([["depth", "cone", "fs", ""], ["depth", "qc", "cone", ""]])
+def test_a_name_listed_for_two_quantities_is_refused_with_both_as_written() -> None:
+    with pytest.raises(ValueError) as raised:
+        names.lexicon([["depth", "Cone", "fs", ""], ["depth", "qc", "CONE", ""]])
+
+    assert str(raised.value) == (
+        '"Cone" is listed for the cone resistance and "CONE" for the sleeve '
+        "friction, and the package compares both as 'cone'"
+    )
 
 
 def test_the_names_are_those_of_the_combinations() -> None:

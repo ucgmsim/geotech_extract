@@ -225,23 +225,40 @@ def test_combinations_of_column_names_that_are_not_four_names_are_refused(
         parameters.cpt_parameters(table)
 
 
+# The line gives each of the two names as the settings write it, so that a
+# search of the files for it, with its quotes, finds it.
 @pytest.mark.parametrize(
-    ("added", "name", "quantities"),
+    ("added", "said"),
     [
         # The name of a depth, listed again as a pore pressure.
-        (["test length", "qc", "fs", "depth"], "depth", "depth and for u"),
+        (
+            ["test length", "qc", "fs", "depth"],
+            (
+                '"depth" is listed for the depth and "depth" for the pore '
+                "pressure, and the package compares both as 'depth'"
+            ),
+        ),
         # The same name as the settings compare it: case, underscores and
         # spaces do not make it another name.
-        (["test length", "qc", "fs", "DEPTH"], "depth", "depth and for u"),
+        (
+            ["test length", "qc", "fs", "DEPTH"],
+            (
+                '"depth" is listed for the depth and "DEPTH" for the pore '
+                "pressure, and the package compares both as 'depth'"
+            ),
+        ),
         (
             ["test length", "qc", "Cone_Resistance", ""],
-            "cone resistance",
-            "qc and for fs",
+            (
+                '"cone resistance" is listed for the cone resistance and '
+                '"Cone_Resistance" for the sleeve friction, and the package '
+                "compares both as 'cone resistance'"
+            ),
         ),
     ],
 )
 def test_a_name_listed_for_two_quantities_is_refused_before_extraction(
-    added: list[str], name: str, quantities: str
+    added: list[str], said: str
 ) -> None:
     table = dict(load_defaults()["parameters"])
     listed = [*table["cpt"]["column_name_combinations"], added]
@@ -251,8 +268,8 @@ def test_a_name_listed_for_two_quantities_is_refused_before_extraction(
         parameters.cpt_parameters(table)
 
     assert str(raised.value) == (
-        f"parameters.cpt.column_name_combinations: {name!r} is listed for "
-        f"{quantities}; list the name for one quantity only"
+        f"parameters.cpt.column_name_combinations: {said}; list the name for one "
+        "quantity only"
     )
 
 
