@@ -112,33 +112,39 @@ class _Group:
 
 _GROUPS = (
     _Group(
-        supplemental.GROUNDWATER_LEVEL,
-        supplemental.GROUNDWATER_LEVEL,
-        "measured_gwl_m",
-        "measured_gwl_kind",
+        chosen_as=supplemental.GROUNDWATER_LEVEL,
+        quantity=supplemental.GROUNDWATER_LEVEL,
+        value="measured_gwl_m",
+        kind="measured_gwl_kind",
         kinds=labels.LEVEL_KINDS,
         never=labels.ASSUMED_KINDS,
     ),
     _Group(
-        supplemental.ASSUMED_GROUNDWATER_LEVEL,
-        supplemental.GROUNDWATER_LEVEL,
-        "assumed_gwl_m",
-        "assumed_gwl_kind",
+        chosen_as=supplemental.ASSUMED_GROUNDWATER_LEVEL,
+        quantity=supplemental.GROUNDWATER_LEVEL,
+        value="assumed_gwl_m",
+        kind="assumed_gwl_kind",
         kinds=labels.ASSUMED_KINDS,
     ),
     _Group(
-        supplemental.COLLAPSE_DEPTH, supplemental.COLLAPSE_DEPTH, "collapse_depth_m"
+        chosen_as=supplemental.COLLAPSE_DEPTH,
+        quantity=supplemental.COLLAPSE_DEPTH,
+        value="collapse_depth_m",
     ),
     _Group(
-        supplemental.CONE_AREA_RATIO, supplemental.CONE_AREA_RATIO, "cone_area_ratio"
+        chosen_as=supplemental.CONE_AREA_RATIO,
+        quantity=supplemental.CONE_AREA_RATIO,
+        value="cone_area_ratio",
     ),
     _Group(
-        supplemental.PREDRILL_DEPTH, supplemental.PREDRILL_DEPTH, "predrill_depth_m"
+        chosen_as=supplemental.PREDRILL_DEPTH,
+        quantity=supplemental.PREDRILL_DEPTH,
+        value="predrill_depth_m",
     ),
     _Group(
-        supplemental.TERMINATION_REASON,
-        supplemental.TERMINATION_REASON,
-        "termination_class",
+        chosen_as=supplemental.TERMINATION_REASON,
+        quantity=supplemental.TERMINATION_REASON,
+        value="termination_class",
         written="termination_as_written",
     ),
 )
