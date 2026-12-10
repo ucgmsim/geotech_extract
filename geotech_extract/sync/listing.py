@@ -229,11 +229,13 @@ def _parse_file(place: str, entry: object) -> ListedFile:
     if is_deleted is not None and not isinstance(is_deleted, bool):
         raise UnexpectedAnswer(f"{place}: its IsDeleted is neither a boolean nor null")
     entry_id = entry.get("Id")
-    if entry_id is not None and entry_id != "":
+    if entry_id is None or entry_id == "":
+        entry_id = None
+    else:
         entry_id = _storable(place, "Id", str(entry_id))
     return ListedFile(
         file_id=file_id,
-        entry_id=None if entry_id is None or entry_id == "" else entry_id,
+        entry_id=entry_id,
         name=name,
         original_name=_text_or_null(place, entry, "OriginalFileName"),
         size=size,
