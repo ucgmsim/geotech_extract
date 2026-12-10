@@ -1112,6 +1112,14 @@ def test_the_rules_for_a_program_are_the_same_in_the_readme_and_the_run_recipe()
         f"It wakes a person when `runs_since_last_done` reaches"
         f" {status.RUNS_NOT_DONE_IN_A_ROW}, or when `last_done.ended_at` is older"
     ) in rules
+    # A run that stops at its fetch each night is the same run, taken up: the
+    # count does not grow, and only the age tells, so the time is a must.
+    assert (
+        "Those who run the program must choose that time, such as three times the"
+        " time between two runs: a run that stops at its fetch each night is taken"
+        " up as the same run, so `runs_since_last_done` does not grow, and only the"
+        " age of `last_done.ended_at` tells."
+    ) in rules
     # A run refused while another command holds the lock is tried again: a
     # reader may begin between status and the run.
     assert (
@@ -1123,6 +1131,11 @@ def test_the_rules_for_a_program_are_the_same_in_the_readme_and_the_run_recipe()
     ) in rules
     words = " ".join(README.read_text(encoding="utf-8").split())
     assert "Status cannot tell a stop that passes from one that lasts." in words
+    assert (
+        "A run that stops at its fetch each night is taken up as the same run, so"
+        " `runs_since_last_done` does not grow: for it, only the age of"
+        " `last_done.ended_at` tells."
+    ) in words
 
 
 def _planting(where: str) -> Callable[..., Any]:

@@ -1420,7 +1420,10 @@ Status reads what the runs noted in the store, and `config.toml`. So:
   stops that the next run gets past by itself, so `needs_a_person` is
   false after each. But if NZGD's listing stays short for good (its API
   changed, say), or NZGD or the network is down for days, each run stops
-  the same way, and the mirror is not brought up to date.
+  the same way, and the mirror is not brought up to date. A run that stops
+  at its fetch each night is taken up as the same run, so
+  `runs_since_last_done` does not grow: for it, only the age of
+  `last_done.ended_at` tells.
 
 A program that runs the sync with no one at the screen follows these rules,
 which [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md) gives
@@ -1435,9 +1438,12 @@ in the same words:
   know.
 - It wakes a person when `runs_since_last_done` reaches 3, or when
   `last_done.ended_at` is older than the longest time that the mirror may
-  be out of date (those who run the program choose that time): each of
-  those runs may have stopped by itself, but a stop that lasts needs a
-  person.
+  be out of date: each of those runs may have stopped by itself, but a
+  stop that lasts needs a person. Those who run the program must choose
+  that time, such as three times the time between two runs: a run that
+  stops at its fetch each night is taken up as the same run, so
+  `runs_since_last_done` does not grow, and only the age of
+  `last_done.ended_at` tells.
 - When a `gex sync run` exits with a status other than 0 and leaves
   `run.name`, `run.phase` and `run.stopped_at` as they were, it reads
   status once more. If status shows a holder (`working_now` is `true`, or

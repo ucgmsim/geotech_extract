@@ -219,9 +219,12 @@ Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
      not know.
    - It wakes a person when `runs_since_last_done` reaches 3, or when
      `last_done.ended_at` is older than the longest time that the mirror
-     may be out of date (those who run the program choose that time): each
-     of those runs may have stopped by itself, but a stop that lasts needs
-     a person.
+     may be out of date: each of those runs may have stopped by itself, but
+     a stop that lasts needs a person. Those who run the program must
+     choose that time, such as three times the time between two runs: a
+     run that stops at its fetch each night is taken up as the same run, so
+     `runs_since_last_done` does not grow, and only the age of
+     `last_done.ended_at` tells.
    - When a `gex sync run` exits with a status other than 0 and leaves
      `run.name`, `run.phase` and `run.stopped_at` as they were, it reads
      status once more. If status shows a holder (`working_now` is `true`,
