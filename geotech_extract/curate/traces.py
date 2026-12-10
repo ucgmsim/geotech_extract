@@ -235,15 +235,34 @@ def trace_score(
                 ai[valid] - bi[valid]
             ).max() <= max(steps) / 2 * (1 + _SAME_TO):
                 continue
-        denom = max(
-            (np.abs(ai[valid]).mean() + np.abs(bi[valid]).mean()) / 2.0,
-            1e-6,
-        )
-        rmse = float(np.sqrt(np.mean((ai[valid] - bi[valid]) ** 2)))
-        total += rmse / denom
+        total += _scaled_rmse(ai[valid], bi[valid])
     if n_channels_used == 0:
         return math.inf
     return total
+
+
+def _scaled_rmse(values: np.ndarray, other_values: np.ndarray) -> float:
+    """Measure how far two sets of values of a channel are apart, for their size.
+
+    Parameters
+    ----------
+    values : np.ndarray
+        The values of a channel of one test.
+    other_values : np.ndarray
+        Those of the other test, at the same places.
+
+    Returns
+    -------
+    float
+        The root mean square difference of the two, divided by the mean size
+        of their values (the mean of the two means of their sizes, at least
+        1e-6), so that channels of different sizes weigh alike.
+    """
+    size = max(
+        (np.abs(values).mean() + np.abs(other_values).mean()) / 2.0,
+        1e-6,
+    )
+    return float(np.sqrt(np.mean((values - other_values) ** 2))) / size
 
 
 SPT_PAIRING_M = 0.25
@@ -332,8 +351,7 @@ def paired_score(a: np.ndarray, b: np.ndarray) -> float:
         if both.sum() < 2:
             continue
         one_value &= bool(np.unique(np.concatenate([va[both], vb[both]])).size == 1)
-        denom = max((np.abs(va[both]).mean() + np.abs(vb[both]).mean()) / 2.0, 1e-6)
-        total += float(np.sqrt(np.mean((va[both] - vb[both]) ** 2))) / denom
+        total += _scaled_rmse(va[both], vb[both])
         columns_used += 1
     return math.inf if not columns_used or one_value else total
 
