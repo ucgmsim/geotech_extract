@@ -120,7 +120,9 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     first`, which leads to the option that begins a new registry. It now
     says `there is no as-extracted database at <path> to make the registry
     from`, asks for the workspace of the last build made with the registry,
-    and says not to run `gex build-db` there first. Its line of success,
+    and says not to run `gex build-db` there first. A folder at the place of
+    the database now gives these words too, where it gave a traceback of
+    SQLite (`disk I/O error`). Its line of success,
     `<path>: made again from as_extracted.db`, now goes on `, the database
     of build <build id>, with its <n> ids`, and says that the ids of any
     later build made with the registry are not in it.

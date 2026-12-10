@@ -3938,6 +3938,23 @@ def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
     ]
 
 
+def test_restore_registry_refuses_a_folder_at_the_place_of_the_database(
+    workspace: Workspace,
+) -> None:
+    """A folder there gives the words of a workspace with no build, not a traceback."""
+    layout = Layout(workspace)
+    layout.as_extracted_db.mkdir(parents=True)
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.restore_registry(workspace, config())
+
+    assert str(raised.value).startswith(
+        f"there is no as-extracted database at {layout.as_extracted_db} to make "
+        "the registry from."
+    )
+    assert not (workspace.root / "state" / "id_registry.db").exists()
+
+
 def test_restore_registry_makes_the_registry_of_the_root_under_its_lock(
     built: SimpleNamespace,
     workspace: Workspace,
