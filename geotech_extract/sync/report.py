@@ -1,15 +1,28 @@
-"""The reports of ``gex sync run``, for a person to read.
+"""The reports of ``gex sync run``: the file ``report.txt``, for a person to read.
 
-:func:`plan_report` is the report of a run at its plan: written when the
-plan is made, it is the whole report of a plan-only run (``plan only``, and
-nothing in the mirror changed), and that of a run cut off at its plan (under
-way at ``PLAN``). :func:`run_report`
-is the report of a run that carries its plan out, written in its place at
-the start of every call but a plan-only one, and when the run begins each
-phase of carrying it out (``FETCH``, ``APPLY``, ``CATALOG``: what a run cut
-off leaves), and when it ends as done or stops (a plan-only run that stops
-too). In this order, each part only if the run got
-that far:
+Each run has a folder, and its report ``report.txt`` is written there, beside
+``plan.tsv`` and ``run.log``. A *call* is one ``gex sync run`` command; a run
+can take several calls, and its report is written again at each.
+``sync/run.py`` calls this module at each phase and when a run stops, and
+``common.abandon_run`` calls :func:`write_stopped` for a run abandoned by
+hand. When each function is called:
+
+- :func:`plan_report`: in phase ``PLAN``, when the plan is made
+  (``run.py::_Running._plan``). Its text is the whole report of a plan-only
+  run (``plan only``, and nothing in the mirror changed), and that of a run
+  cut off at its plan (under way at ``PLAN``).
+- :func:`write_under_way`: at the start of every call but a plan-only one,
+  and when the run begins each phase of carrying its plan out (``FETCH``,
+  ``APPLY``, ``CATALOG``). So a run cut off leaves a report that says where.
+- :func:`write_stopped`: when a run stops (a plan-only run too), and when
+  it is abandoned by hand.
+- :func:`write_done`: when a run ends as done.
+- :func:`planned_line`: for the one line of a plan-only run.
+
+:func:`run_report` makes the text of the report of a run that carries its
+plan out, for :func:`write_under_way` and :func:`write_stopped`;
+:func:`write_done` makes it with the same class, ``_Report``. Its parts come
+in this order, each only if the run got that far:
 
 1. the head: the run, when it began, and ``ended as done``, ``is under way
    at phase <phase>`` or ``stopped in phase <phase>: <words>``; for a run
@@ -19,8 +32,8 @@ that far:
 2. the counts of the listing (from ``COMPARE`` on);
 3. the plan's summary, with how many of its actions are carried out and
    how many not (from ``PLAN`` on, once the plan is written);
-4. the safeguards: none tripped, or those ``--allow-large-plan`` let
-   through (past ``PLAN``: a run they stopped says them in its head);
+4. the safeguards: none tripped, or those that ``--allow-large-plan`` let
+   through (past ``PLAN``; a run that they stopped names them in its head);
 5. ``What left NZGD``: the records no longer listed, first missed, that
    answer but are not listed, refused but not listed while the key is
    accepted (``common.unlisted``), that left the configured types, and that
@@ -30,13 +43,25 @@ that far:
 6. ``Fetched``, ``Not fetched`` (each, and why) and ``Checked against the
    file store`` (from ``FETCH`` on);
 7. ``The catalog`` (a run done);
-8. the run's events, those of a held file found the same as its blob
-   counted and not listed; and the log's name.
+8. the run's events, but those of a held file found the same as its blob,
+   which are only counted; and the name of the run's log.
 
 What a run fetched is counted from the store's notes (the table
 ``staged``) and its actions, never from events: a stop between a file's
 move into staging and its event leaves no event. The events say why a file
 was not fetched, what a check found, and what the safeguards let through.
+
+In a report, *passed by* means skipped: a record passed by after it stopped
+an earlier call (``sync/stops.py``), or an upload as it was, which the check
+of held files skips (``check.EVENT_UPLOAD``).
+
+**When you would change this file:** to add a part or a line to the report.
+**Be careful:** ``report.txt`` is stored, and people read it after a stop.
+The recipe ``docs/tasks/recover-a-stopped-sync.md`` finds the reports of runs
+by their first words, ``gex sync run``, and ``tests/sync/test_report.py`` and
+``tests/sync/test_run_whole.py`` match its words. A failure to write a
+report is only logged (``common.try_write_report``), so that it never hides
+the stop that it reports.
 """
 
 import dataclasses
@@ -89,7 +114,9 @@ def plan_report(
     allow_large_plan: bool,
     plan_only: bool,
 ) -> str:
-    """Write the report of a run at its plan, for a person to read.
+    """Make the text of the report of a run at its plan, for a person to read.
+
+    It writes no file: ``common.write_plan_and_report`` writes the text.
 
     Parameters
     ----------
@@ -102,7 +129,8 @@ def plan_report(
     limits : sync_plan.Limits
         The limits of the safeguards.
     found : Sequence[str]
-        The safeguards the plan trips (``plan.findings``).
+        The safeguards the plan trips, one line each (the code calls them
+        findings: ``plan.findings``).
     listed_of_type : Mapping[str, int]
         For each configured type, in order, how many records the listing
         gave of it.
@@ -285,6 +313,8 @@ def _tally_of(
     Tally
         The counts.
     """
+    # Each event is (when, kind, record, file, words); _ stands for a field
+    # not used. Below, sum() of tests that are True or False counts the True.
     held_back = {
         record_id
         for _, kind, record_id, _, _ in events
@@ -413,7 +443,7 @@ class _Report:
         ]
 
     def text(self) -> str:
-        """Write the report.
+        """Make the text of the report.
 
         Returns
         -------
@@ -473,6 +503,8 @@ class _Report:
                 f" a kill, a closed terminal): {take_up.what_next(run.phase)}"
             )
         lines = common.wrapped(f"{begun} stopped in phase {run.phase}: {self.stopped}")
+        # current_phase gives None when the store has ended the run: a run
+        # whose listing is in doubt, or one abandoned by hand.
         if self.store.current_phase(run) is None:
             return lines + common.wrapped(
                 f"The run is ended: {next_run} begins a new run, which lists the"
@@ -667,6 +699,8 @@ class _Report:
             if found:
                 lines += [f"{title} ({len(found)}):"]
                 for record_id, file_id, words in found:
+                    # These events are always about a record: "or 0" only
+                    # tells the type checker that the id is a number.
                     about = _about(record_id or 0, file_id)
                     lines += common.wrapped(f"{about}: {words}", "  ")
         return lines
@@ -675,7 +709,9 @@ class _Report:
 def run_report(
     store: Store, run: Run, layout: SourceLayout, *, stopped: str | None
 ) -> str:
-    """Write the report of a run that carries its plan out: done, under way or stopped.
+    """Make the text of the report of a run that carries its plan out.
+
+    The run is done, under way or stopped.
 
     Parameters
     ----------
