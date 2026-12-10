@@ -64,11 +64,16 @@ class Limits:
     A limit of 0 allows none. Each limit can be set under ``[source.sync]``
     in the configuration.
 
-    Where the defaults come from: the three were chosen by hand in the
-    design of the sync, in December 2026, as numbers far above what a week
-    of NZGD's changes brings, and far below a change of the whole source. No
-    study is recorded. The first run on the real data was far above them,
-    and a person read its plan before it was carried out.
+    Where the defaults come from: they were chosen by hand when the sync
+    was designed (100 and 20 on 30 November 2026, 1000 on 1 December 2026,
+    New Zealand time), as numbers far above what a week of NZGD's changes
+    brings, and far below a change of the whole source. No study is
+    recorded. The first run on the real data (3 December 2026) planned less
+    than every default; it was given a limit of 0 files to fetch, so that it
+    stopped at its plan, and a person read the plan before it was carried
+    out. Only the alignment of the mirror before it (2 December 2026, 96,401
+    files archived) was far above them. It was made once, by a command of
+    its own, and these limits did not apply to it.
 
     Attributes
     ----------
