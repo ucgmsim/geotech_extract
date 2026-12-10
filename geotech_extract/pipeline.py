@@ -1508,10 +1508,19 @@ def _rows_of(index: Path, records: Sequence[int]) -> "pd.DataFrame":
     ------
     PipelineError
         If a record is not in the index; the first such is named.
+    InputError
+        If the index is empty or damaged
+        (:func:`~geotech_extract.inputs.refusing_a_damaged_file`).
     """
     import pandas as pd
 
-    rows = pd.read_csv(index, dtype=str, keep_default_na=False)
+    from geotech_extract.files.records import MADE_AGAIN
+    from geotech_extract.inputs import refusing_a_damaged_file
+
+    # Every cell as text, as the index is written again for the chosen
+    # records: so not through files.records.read_index.
+    with refusing_a_damaged_file(index, MADE_AGAIN):
+        rows = pd.read_csv(index, dtype=str, keep_default_na=False)
     named = set(rows["nzgd_id"])
     for record in records:
         if str(record) not in named:

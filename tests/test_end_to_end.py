@@ -1250,21 +1250,25 @@ _AGAIN_FROM_THE_CATALOG = (
 
 
 @pytest.mark.parametrize("how", ["empty", "not gzip", "cut short", "garbled"])
-@pytest.mark.parametrize("command", ["index", "extract", "summary"])
+@pytest.mark.parametrize("command", ["index", "extract", "extract --record", "summary"])
 def test_a_damaged_record_index_is_refused_in_one_line(
     workspace: Workspace, command: str, how: str
 ) -> None:
-    """gex index reads the index it replaces. gex build-db refuses it already:
-    it is not the index that its statement names. Before, a traceback, or for
-    a file cut short the bare "Aborted." of Click."""
+    """gex index reads the index it replaces; gex extract --record reads the
+    rows of the chosen records. gex build-db refuses it already: it is not the
+    index that its statement names. Before, a traceback, or for a file cut
+    short the bare "Aborted." of Click."""
     _gex("index", workspace.root, "--new-location-assignments")
     if command == "summary":
         _gex("extract", workspace.root)
         _gex("build-db", workspace.root, "--first-build")
         _gex("curate", workspace.root)
     _damage(Layout(workspace).record_index, how)
+    words = [command.split()[0], str(workspace.root)]
+    if command == "extract --record":
+        words += ["--record", str(CPT), "--to", str(workspace.root.parent / "chosen")]
 
-    refused = runner.invoke(app, [command, str(workspace.root)])
+    refused = runner.invoke(app, words)
 
     assert _refusal(refused) == (
         f"Error: results/record_index.csv.gz {_DAMAGED[how]} {_AGAIN_FROM_THE_CATALOG}"
