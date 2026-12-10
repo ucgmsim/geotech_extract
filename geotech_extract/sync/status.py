@@ -37,8 +37,10 @@ from pathlib import Path
 from typing import Any
 
 from geotech_extract.config import RunConfig
-from geotech_extract.locks import Note, held_alone
+from geotech_extract.fileio import sha256_file
+from geotech_extract.locks import Note, held_alone, noted_holders
 from geotech_extract.sql import read_only_uri
+from geotech_extract.statements import last_run_that_moved
 from geotech_extract.sync import common, model, take_up
 from geotech_extract.sync.backoff import MOST_FAILURES
 from geotech_extract.sync.errors import SyncStop
@@ -87,6 +89,7 @@ KEYS = (
     "needs_a_person",
     "working_now",
     "held_by",
+    "readers",
     "next_action",
     "next",
     "run",
@@ -119,6 +122,9 @@ KEYS = (
     "unfinished_verify.name",
     "unfinished_verify.started_at",
     "unfinished_verify.types",
+    "mirror",
+    "mirror.last_run_that_moved",
+    "mirror.catalog_sha256",
 )
 """Every key of the JSON, in its order; a key of an object inside it comes
 after a dot (``run.name``). :func:`read_status` gives them all, in every
@@ -328,6 +334,9 @@ def status_or_error(
     holders = held_alone(layout.lock)
     if holders is not None:
         return _working(_blank(layout, configured), holders)
+    # Readers such as gex extract share the lock: they change no state, but
+    # a gex sync run given now is refused until they end.
+    status["readers"] = _named(noted_holders(layout.lock))
     if not layout.store.is_file():
         status["runs_since_last_done"] = 0
         _set(status, "no_run_yet", "begin_a_new_run", False)
@@ -338,6 +347,7 @@ def status_or_error(
             refused = _refusal(store, layout.store.resolve())
             if refused is None:
                 adoption, by_itself = _read_store(store, layout, status)
+                status["mirror"]["last_run_that_moved"] = last_run_that_moved(store)
     except sqlite3.Error as error:
         refused = _cannot_read(layout, error)
     # A command that began while the store was read may have changed it under
@@ -348,6 +358,8 @@ def status_or_error(
         return _working(_blank(layout, configured), holders)
     if refused is not None:
         return error_status(*refused)
+    if layout.catalog.is_file():
+        status["mirror"]["catalog_sha256"] = sha256_file(layout.catalog)
     _decide(status, adoption, by_itself, now)
     return status
 
@@ -392,14 +404,34 @@ def _working(status: dict[str, Any], holders: list[Note]) -> dict[str, Any]:
         The status, its state ``working``.
     """
     status["working_now"] = True
-    held_by = []
-    for note in holders:
-        held_by.append(
-            {"command": _command(note.holder), "pid": note.pid, "since": note.since}
-        )
-    status["held_by"] = held_by
+    status["held_by"] = _named(holders)
+    status["readers"] = []
     _set(status, "working", "wait", False)
     return status
+
+
+def _named(notes: list[Note] | None) -> list[dict[str, Any]] | None:
+    """Name the holders of the lock, each by its command, process and time.
+
+    Parameters
+    ----------
+    notes : list[Note] or None
+        Their notes; None where the notes cannot be read.
+
+    Returns
+    -------
+    list[dict[str, Any]] or None
+        For each, ``command`` (:func:`_command`), ``pid`` and ``since``;
+        None for None.
+    """
+    if notes is None:
+        return None
+    named = []
+    for note in notes:
+        named.append(
+            {"command": _command(note.holder), "pid": note.pid, "since": note.since}
+        )
+    return named
 
 
 def _command(holder: str) -> str:
@@ -417,19 +449,22 @@ def _command(holder: str) -> str:
     Returns
     -------
     str
-        ``gex sync run`` or ``gex sync verify`` if the words begin so;
-        otherwise the words before the first that begins with ``-`` or holds
-        a ``/``.
+        For words that begin ``gex sync``, the first three (``gex sync
+        run``); for others that begin ``gex``, the first two (``gex
+        extract``); otherwise the words before the first that begins with
+        ``-`` or holds a ``/``.
     """
-    for command in (model.RUN_COMMAND, model.VERIFY_COMMAND):
-        if holder == command or holder.startswith(f"{command} "):
-            return command
-    words = []
-    for word in holder.split():
+    words = holder.split()
+    if words[:2] == ["gex", "sync"]:
+        return " ".join(words[:3])
+    if words[:1] == ["gex"]:
+        return " ".join(words[:2])
+    named = []
+    for word in words:
         if word.startswith("-") or "/" in word:
             break
-        words.append(word)
-    return " ".join(words)
+        named.append(word)
+    return " ".join(named)
 
 
 def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
@@ -454,6 +489,7 @@ def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
         "needs_a_person": None,
         "working_now": False,
         "held_by": None,
+        "readers": None,
         "next_action": None,
         "next": None,
         "run": {
@@ -485,6 +521,7 @@ def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
         "configured_not_in_last_done": None,
         "in_last_done_not_configured": None,
         "unfinished_verify": {"name": None, "started_at": None, "types": None},
+        "mirror": {"last_run_that_moved": None, "catalog_sha256": None},
     }
 
 
@@ -1193,6 +1230,12 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     """
     run = status["run"]
     lines = [f"Data folder: {status['data_folder']}", f"State: {_state_words(status)}"]
+    if status["readers"]:
+        lines.append(
+            f"Readers: {_holders_words(status['readers'])}. They read the mirror"
+            f" or the catalog: a {model.RUN_COMMAND} given now is refused until"
+            " they end."
+        )
     if run["name"] is not None:
         lines.append(f"Run: {_run_words(run)}")
     why = _why(status)
@@ -1255,6 +1298,27 @@ def _do(status: Mapping[str, Any]) -> str:
     return f"nothing is needed; give {command} when you want the next sync."
 
 
+def _holders_words(holders: list[dict[str, Any]]) -> str:
+    """Name holders of the lock in words: each command, its process and time.
+
+    Parameters
+    ----------
+    holders : list[dict[str, Any]]
+        The holders, as ``held_by`` and ``readers`` give them.
+
+    Returns
+    -------
+    str
+        ``<command> (process <pid>, since <time>)``, joined by ``; ``.
+    """
+    named = []
+    for holder in holders:
+        named.append(
+            f"{holder['command']} (process {holder['pid']}, since {holder['since']})"
+        )
+    return "; ".join(named)
+
+
 def _state_words(status: Mapping[str, Any]) -> str:
     """Say the state in plain words.
 
@@ -1273,13 +1337,7 @@ def _state_words(status: Mapping[str, Any]) -> str:
     if state == "no_run_yet":
         return f"no run of {model.RUN_COMMAND} has begun here yet."
     if state == "working":
-        holders = []
-        for holder in status["held_by"]:
-            holders.append(
-                f"{holder['command']} (process {holder['pid']}, since"
-                f" {holder['since']})"
-            )
-        named = "; ".join(holders) or "a process that left no note"
+        named = _holders_words(status["held_by"]) or "a process that left no note"
         return f"a gex sync command works on this data folder now: {named}."
     if state == "done":
         return "the last run ended as done."

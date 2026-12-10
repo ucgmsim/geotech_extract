@@ -18,7 +18,8 @@ this machine: a process id means nothing elsewhere.
 holds the lock alone at this instant, and who. It opens the lock file for
 reading only, holds the lock shared for an instant, without waiting, and
 makes, writes and removes nothing, so that an account that may read a sync's
-folder but not write in it can ask.
+folder but not write in it can ask. :func:`noted_holders` reads the notes
+alone, for the readers that hold the lock shared, and writes nothing either.
 """
 
 import fcntl
@@ -170,6 +171,36 @@ def held_alone(path: Path) -> list[Note] | None:
         return None
     finally:
         os.close(descriptor)
+
+
+def noted_holders(path: Path) -> list[Note] | None:
+    """Read the notes of a lock's holders whose process is alive, writing nothing.
+
+    The lock itself is not asked for: where :func:`held_alone` found it not
+    held alone, these are the holders that share it, such as ``gex index``
+    and ``gex extract``. The notes of processes that have ended are passed
+    over and left.
+
+    Parameters
+    ----------
+    path : Path
+        The lock file.
+
+    Returns
+    -------
+    list of Note or None
+        The notes, in the order their holders took the lock; an empty list
+        if there are none, or no folder of notes. None if the folder of the
+        notes cannot be read.
+    """
+    folder = _notes_folder(path)
+    try:
+        os.listdir(folder)
+    except FileNotFoundError:
+        return []
+    except OSError:
+        return None
+    return _holders(folder, remove_dead=False)
 
 
 def _mode(shared: bool) -> str:

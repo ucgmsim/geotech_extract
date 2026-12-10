@@ -29,10 +29,11 @@ import pytest
 from typer.testing import CliRunner
 
 import geotech_extract.sync as sync_package
+from geotech_extract import locks, statements
 from geotech_extract.cli import app
 from geotech_extract.config import RunConfig, load_config
 from geotech_extract.credentials import MissingSecretError
-from geotech_extract.locks import hold
+from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.sync import (
     apply,
     apply_run,
@@ -66,6 +67,7 @@ KEYS = (
     "needs_a_person",
     "working_now",
     "held_by",
+    "readers",
     "next_action",
     "next",
     "run",
@@ -98,9 +100,12 @@ KEYS = (
     "unfinished_verify.name",
     "unfinished_verify.started_at",
     "unfinished_verify.types",
+    "mirror",
+    "mirror.last_run_that_moved",
+    "mirror.catalog_sha256",
 )
 """Every key of the JSON, a key of an object inside it after a dot."""
-_OBJECTS = ("run", "last_done", "unfinished_verify")
+_OBJECTS = ("run", "last_done", "unfinished_verify", "mirror")
 """The keys whose value is an object of keys of its own."""
 DANGEROUS = (
     "--allow-large-plan",
@@ -1633,3 +1638,172 @@ def test_the_readme_shows_what_status_prints_for_a_run_stopped_at_its_plan(
 
     root = str(Path(found["data_folder"]).parent)
     assert _without_times(shown, "/srv/geotech_data") == _without_times(printed, root)
+
+
+# Readers of the mirror, and what a build would read.
+
+
+HOLDER = """
+import sys
+from pathlib import Path
+
+from geotech_extract.locks import hold
+
+with hold(Path(sys.argv[1]), shared=True, holder=sys.argv[2]):
+    print("held", flush=True)
+    sys.stdin.read()
+"""
+"""Hold a lock shared, as gex index or gex extract does, until stdin closes."""
+
+
+@contextlib.contextmanager
+def _held_shared(lock: Path, holder: str) -> Generator[subprocess.Popen]:
+    """Hold a lock shared in another process for a block."""
+    child = subprocess.Popen(
+        [sys.executable, "-c", HOLDER, str(lock), holder],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert child.stdout is not None
+        assert child.stdout.readline() == "held\n"
+        yield child
+    finally:
+        if child.poll() is None:
+            assert child.stdin is not None
+            child.stdin.close()
+        child.wait(timeout=60)
+
+
+def test_a_command_that_reads_the_mirror_is_a_reader_and_a_dead_one_is_not(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    lock = _layout(workspace, config).lock
+    assert _read(workspace, config)["readers"] == []
+    # A reader killed: its note stays, and is passed over.
+    with _held_shared(lock, f"gex index {workspace.root}") as dead:
+        dead.kill()
+    assert list(locks._notes_folder(lock).glob("*.json"))
+
+    with _held_shared(lock, f"gex extract {workspace.root}") as reader:
+        found = _read(workspace, config)
+        # A gex sync run given now is refused, as the line says.
+        clock = FakeTime(NOW + HOUR)
+        with pytest.raises(LockHeldError):
+            states.run_once(workspace, config, states.now_site(clock), clock)
+
+    (seen,) = found["readers"]
+    assert seen == {"command": "gex extract", "pid": reader.pid, "since": seen["since"]}
+    assert (found["state"], found["working_now"], found["held_by"]) == (
+        "done",
+        False,
+        None,
+    )
+    assert f"Readers: gex extract (process {reader.pid}, since {seen['since']})." in (
+        line := "\n".join(status.status_lines(found))
+    )
+    assert (
+        "They read the mirror or the catalog: a gex sync run given now is refused"
+        " until they end." in line
+    )
+    assert _read(workspace, config)["readers"] == []
+
+
+def test_readers_are_null_where_the_notes_cannot_be_read(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    lock = _layout(workspace, config).lock
+    with _held_shared(lock, f"gex extract {workspace.root}"):
+        notes = locks._notes_folder(lock)
+        notes.chmod(0o000)
+        try:
+            found = _read(workspace, config)
+        finally:
+            notes.chmod(0o700)
+
+    assert found["readers"] is None
+    assert not any(line.startswith("Readers:") for line in status.status_lines(found))
+
+
+def _as_gex_index_states(workspace: Workspace, config: RunConfig) -> dict[str, Any]:
+    """What gex index would state now of the sync: its catalog and last run."""
+    layout = _layout(workspace, config)
+    stated = statements.begin_the_index(
+        layout.catalog, statements.syncs_of_the_catalog(workspace, config), {}, {}
+    )
+    (source,) = stated["source"]
+    return {
+        "last_run_that_moved": source["last_run"],
+        "catalog_sha256": stated["catalog"]["sha256"],
+    }
+
+
+def test_mirror_is_what_gex_index_would_state_in_every_made_up_state(
+    templates: dict[str, Path],
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    tmp_path: Path,
+) -> None:
+    for state in states.STATES:
+        workspace, config = _workspace(templates[state])
+        found = _read(workspace, config)
+        assert found["mirror"] == _as_gex_index_states(workspace, config), state
+        assert found["mirror"]["last_run_that_moved"] is not None
+    # Where the store is not read, both are null.
+    for state in ("working", "no_run_yet"):
+        found = _in_state(state, copy, tmp_path / state)
+        assert found["mirror"] == {
+            "last_run_that_moved": None,
+            "catalog_sha256": None,
+        }, state
+
+
+def test_a_run_that_moved_a_file_is_the_last_run_that_moved(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    before = _read(workspace, config)["mirror"]
+
+    states.go_on(workspace, config, now=NOW + HOUR)
+
+    after = _read(workspace, config)["mirror"]
+    assert after["last_run_that_moved"] != before["last_run_that_moved"]
+    assert after["last_run_that_moved"]["run_id"] == 2
+    assert after["catalog_sha256"] != before["catalog_sha256"]
+    assert after == _as_gex_index_states(workspace, config)
+
+
+def test_a_run_that_changed_only_the_details_of_a_record_changes_the_catalog_only(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    layout = _layout(workspace, config)
+    before = _read(workspace, config)["mirror"]
+    clock = FakeTime(NOW + HOUR)
+    site = states.before_site(clock)
+    site.nzgd.records[0]["Remarks"] = "made up: changed"
+
+    states.run_once(workspace, config, site, clock)
+
+    assert _runs(layout)[2] == ("done", "")
+    after = _read(workspace, config)["mirror"]
+    assert after["last_run_that_moved"] == before["last_run_that_moved"]
+    assert after["catalog_sha256"] != before["catalog_sha256"]
+    assert after == _as_gex_index_states(workspace, config)
+
+
+@pytest.mark.parametrize(
+    ("holder", "command"),
+    [
+        ("gex sync run /made/up/workspace", "gex sync run"),
+        ("gex sync run --abandon made-up-workspace", "gex sync run"),
+        ("gex sync verify made-up-workspace", "gex sync verify"),
+        ("gex extract made-up-workspace", "gex extract"),
+        ("gex index /made/up/workspace", "gex index"),
+        ("made-up --option /a/path", "made-up"),
+    ],
+)
+def test_a_holder_is_named_by_its_command_alone(holder: str, command: str) -> None:
+    assert status._command(holder) == command

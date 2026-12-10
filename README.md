@@ -1327,6 +1327,7 @@ one is added.
 | `needs_a_person` | `true` if a person must look before the next run can get on. |
 | `working_now` | `true` if a `gex sync` command holds the source's lock alone now. |
 | `held_by` | The commands that hold it, a list (maybe empty) of objects: `command`, the command without its options or workspace (`gex sync run`); `pid`, its process; `since`, since when it holds the lock. `null` when none does. |
+| `readers` | The commands that hold the source's lock shared now, by their notes: a `gex index` or a `gex extract` that reads the mirror or the catalog. A list (maybe empty) of objects as in `held_by`; `null` where the notes cannot be read. They change neither `state` nor `working_now`, but a `gex sync run` given now is refused until they end: a program waits and tries again later, with no person. The text says so in a line `Readers:`. |
 | `next_action` | What the next `gex sync run` will do, one of those above. |
 | `next` | The same, in words for a person. |
 | `run` | The run of kind `run` that has not ended, else the last that ended; its keys are `null` if there is none, and while the state is `working` (the store is not read then). |
@@ -1359,6 +1360,15 @@ one is added.
 | `unfinished_verify.name` | Its name. |
 | `unfinished_verify.started_at` | When it began, in UTC. |
 | `unfinished_verify.types` | The types it checks. |
+| `mirror` | What a build would read now; its keys are `null` while the state is `working` or `no_run_yet` (the store is not read then). |
+| `mirror.last_run_that_moved` | The last run of the sync that archived, renamed or fetched a file of the mirror, as `gex index` would state it now: an object of its `run_id`, `kind`, `started_at` and `ended_at`; `null` if none. |
+| `mirror.catalog_sha256` | The SHA-256 of the catalog the sync keeps, `state/investigation_catalog.csv.gz`; `null` if there is none. |
+
+A program tells that a build is due from `mirror`: it compares
+`last_run_that_moved` with the `last_run` of the first entry of `source`,
+and `catalog_sha256` with the `sha256` of `catalog`, in
+`results/statements/index.json` of its last build. If either differs, a
+build from `gex index` on is due.
 
 | Exit status | When |
 |---|---|

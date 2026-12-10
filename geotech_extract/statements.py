@@ -116,8 +116,8 @@ taken to the archive, renamed, or moved in from staging. A ``mark`` changes
 only what the store knows."""
 
 
-def _last_run_that_moved(sync: SourceLayout) -> dict[str, Any] | None:
-    """Give the last run of a sync that moved a file of its mirror.
+def last_run_that_moved(store: sqlite3.Connection) -> dict[str, Any] | None:
+    """Give the last run of a sync that moved a file of its mirror, from its store.
 
     That is the last run of kind ``run`` or ``baseline`` that ended with an
     action of its plan of kind ``archive``, ``rename`` or ``fetch`` carried
@@ -127,7 +127,56 @@ def _last_run_that_moved(sync: SourceLayout) -> dict[str, Any] | None:
     or marks only, a run planned only, one stopped before its apply, and a
     verify move no file of the mirror; a run at its apply or catalog is
     refused before any step reads the mirror, and a run whose apply stopped
-    is taken up and finished as the same run. The store is only read.
+    is taken up and finished as the same run. ``gex sync status`` gives it
+    too, from its own connection, so that a program can tell that a build
+    is due.
+
+    Parameters
+    ----------
+    store : sqlite3.Connection
+        The sync's store, open; it is only read.
+
+    Returns
+    -------
+    dict[str, Any] or None
+        The run's id, kind, and when it started and ended (UTC); None where
+        there is no such run.
+
+    Raises
+    ------
+    sqlite3.Error
+        If the store cannot be read.
+    """
+    found = store.execute(
+        "SELECT run_id, kind, started_at, ended_at FROM run"
+        " WHERE ended_at IS NOT NULL AND kind IN (?, ?)"
+        " AND ((kind = ? AND phase = ?) OR EXISTS ("
+        "SELECT 1 FROM action WHERE action.run_id = run.run_id"
+        " AND action.done_at IS NOT NULL AND action.kind IN (?, ?, ?)))"
+        " ORDER BY run_id DESC LIMIT 1",
+        (
+            model.KIND_RUN,
+            model.KIND_BASELINE,
+            model.KIND_BASELINE,
+            model.DONE,
+            *_MOVING_ACTIONS,
+        ),
+    ).fetchone()
+    if found is None:
+        return None
+    run_id, kind, started_at, ended_at = found
+    return {
+        "run_id": run_id,
+        "kind": kind,
+        "started_at": started_at,
+        "ended_at": ended_at,
+    }
+
+
+def _last_run_that_moved(sync: SourceLayout) -> dict[str, Any] | None:
+    """Give the last run of a sync that moved a file of its mirror.
+
+    The rule is :func:`last_run_that_moved`'s; the store is only read.
 
     Parameters
     ----------
@@ -149,35 +198,12 @@ def _last_run_that_moved(sync: SourceLayout) -> dict[str, Any] | None:
         return None
     try:
         with contextlib.closing(connect_read_only(sync.store, timeout=5)) as store:
-            found = store.execute(
-                "SELECT run_id, kind, started_at, ended_at FROM run"
-                " WHERE ended_at IS NOT NULL AND kind IN (?, ?)"
-                " AND ((kind = ? AND phase = ?) OR EXISTS ("
-                "SELECT 1 FROM action WHERE action.run_id = run.run_id"
-                " AND action.done_at IS NOT NULL AND action.kind IN (?, ?, ?)))"
-                " ORDER BY run_id DESC LIMIT 1",
-                (
-                    model.KIND_RUN,
-                    model.KIND_BASELINE,
-                    model.KIND_BASELINE,
-                    model.DONE,
-                    *_MOVING_ACTIONS,
-                ),
-            ).fetchone()
+            return last_run_that_moved(store)
     except sqlite3.Error as error:
         raise PipelineError(
             f"the sync's store {sync.store} cannot be read ({error}), so what state"
             " of its mirror the results are of cannot be said"
         ) from None
-    if found is None:
-        return None
-    run_id, kind, started_at, ended_at = found
-    return {
-        "run_id": run_id,
-        "kind": kind,
-        "started_at": started_at,
-        "ended_at": ended_at,
-    }
 
 
 def source_state(syncs: Sequence[SourceLayout]) -> list[dict[str, Any]]:
