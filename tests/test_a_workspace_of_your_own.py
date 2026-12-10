@@ -227,11 +227,13 @@ def test_a_researcher_builds_on_a_data_folder_they_cannot_write_with_the_owner_s
         (line,) = refused.stderr.splitlines()
         assert line == (
             f"Error: source.root puts the registry of ids at {state / 'id_registry.db'},"
-            " which this account cannot write. A build writes the registry and its"
-            " lock. To build in a workspace of your own, number with a copy of the"
-            " registry: name a file of your workspace with id_registry in"
-            " config.toml, and copy the registry there, as"
-            " docs/tasks/a-workspace-of-your-own.md says"
+            " which this account cannot write. gex build-db writes the registry and"
+            " its lock. To build in a workspace of your own on the shared data,"
+            " number with a copy of the registry: name a file of your workspace"
+            " with id_registry in config.toml, and copy the registry there, as"
+            " docs/tasks/a-workspace-of-your-own.md says. If this account runs the"
+            " shared builds, it must own the registry: see the entry Permission"
+            " denied under <root>/nzgd/state in docs/tasks/run-a-sync-and-a-build.md"
         )
 
         # Steps 3 and 4 of the recipe: name a registry of one's own, and copy

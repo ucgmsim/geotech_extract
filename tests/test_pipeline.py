@@ -3122,7 +3122,11 @@ def test_a_registry_this_account_cannot_write_stops_the_build_at_once_in_words(
             f"and this account cannot write the folder of its lock's notes, {notes}",
         ),
     }[cannot_write]
-    _with_the_results_in_place(workspace)
+    layout = _with_the_results_in_place(workspace)
+    # What a killed build left stays: a refused build changes nothing.
+    left = layout.as_extracted_db.with_name(f"as_extracted.db.{'1' * 16}.part")
+    left.parent.mkdir(parents=True, exist_ok=True)
+    left.write_bytes(b"left")
     given = _stop_the_build(monkeypatch)
     before = _under(tmp_path)
     mode = read_only.stat().st_mode
@@ -3138,12 +3142,107 @@ def test_a_registry_this_account_cannot_write_stops_the_build_at_once_in_words(
         read_only.chmod(mode)
 
     assert str(raised.value) == (
-        f"source.root puts the registry of ids at {place}, {which}. A build writes"
-        " the registry and its lock. To build in a workspace of your own, number"
-        " with a copy of the registry: name a file of your workspace with"
-        " id_registry in config.toml, and copy the registry there, as"
+        f"source.root puts the registry of ids at {place}, {which}. gex build-db"
+        " writes the registry and its lock. To build in a workspace of your own on"
+        " the shared data, number with a copy of the registry: name a file of your"
+        " workspace with id_registry in config.toml, and copy the registry there,"
+        " as docs/tasks/a-workspace-of-your-own.md says. If this account runs the"
+        " shared builds, it must own the registry: see the entry Permission denied"
+        " under <root>/nzgd/state in docs/tasks/run-a-sync-and-a-build.md"
+    )
+    assert given == []
+    assert _under(tmp_path) == before
+    assert left.exists()
+
+
+@pytest.mark.skipif(
+    os.geteuid() == 0, reason="root writes whatever the permissions say"
+)
+@pytest.mark.parametrize("command", ["gex build-db", "gex restore-registry"])
+@pytest.mark.parametrize(
+    "where",
+    [
+        "under source.root",
+        "named outside the workspace",
+        "the workspace's own",
+        "named inside the workspace",
+    ],
+)
+def test_a_registry_this_account_cannot_write_is_refused_in_words_that_fit_it(
+    workspace: Workspace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    where: str,
+    command: str,
+) -> None:
+    # A copy is offered only for the shared registry, which a researcher may
+    # read and not write: never for a workspace's own, nor to make one again.
+    options, place, named, shared = {
+        "under source.root": (
+            {"root": str(tmp_path / "root")},
+            tmp_path / "root" / "local" / "state" / "id_registry.db",
+            "source.root puts the registry of ids at",
+            True,
+        ),
+        "named outside the workspace": (
+            {"id_registry": str(tmp_path / "elsewhere" / "id_registry.db")},
+            tmp_path / "elsewhere" / "id_registry.db",
+            "source.id_registry names",
+            True,
+        ),
+        "the workspace's own": (
+            {},
+            workspace.root / "state" / "id_registry.db",
+            "the workspace keeps its registry of ids at",
+            False,
+        ),
+        "named inside the workspace": (
+            {"id_registry": "registries/id_registry.db"},
+            workspace.root / "registries" / "id_registry.db",
+            "source.id_registry names",
+            False,
+        ),
+    }[where]
+    _a_registry(place)
+    folder = place.parent.resolve()
+    layout = _with_the_results_in_place(workspace)
+    layout.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+    layout.as_extracted_db.write_bytes(b"")
+    given = _stop_the_build(monkeypatch)
+    before = _under(tmp_path)
+    mode = folder.stat().st_mode
+    folder.chmod(mode & ~0o222)
+    try:
+        with pytest.raises(PipelineError) as raised:
+            if command == "gex build-db":
+                pipeline.build_databases(workspace, config(options), first_build=False)
+            else:
+                pipeline.restore_registry(workspace, config(options))
+    finally:
+        folder.chmod(mode)
+
+    first = (
+        f"{named} {place}, and this account cannot write its folder, {folder}."
+        f" {command} writes the registry and its lock"
+    )
+    copy = (
+        ". To build in a workspace of your own on the shared data, number with a"
+        " copy of the registry: name a file of your workspace with id_registry in"
+        " config.toml, and copy the registry there, as"
         " docs/tasks/a-workspace-of-your-own.md says"
     )
+    owner = (
+        ". If this account runs the shared builds, it must own the registry: see"
+        " the entry Permission denied under <root>/nzgd/state in"
+        " docs/tasks/run-a-sync-and-a-build.md"
+    )
+    if not shared:
+        expected = f"{first}: run it as the account that owns them"
+    elif command == "gex build-db":
+        expected = first + copy + owner
+    else:
+        expected = first + owner
+    assert str(raised.value) == expected
     assert given == []
     assert _under(tmp_path) == before
 

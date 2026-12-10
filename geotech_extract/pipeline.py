@@ -23,6 +23,8 @@ from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import leftovers_of, sha256_file
 from geotech_extract.logs import say
 from geotech_extract.registry_place import (
+    BUILD_COMMAND,
+    RESTORE_COMMAND,
     being_begun,
     checked_registry,
     holding_the_registry,
@@ -1530,7 +1532,7 @@ def build_databases(
     stated = _made_together(workspace, config, named)
     # Before the index's hash and the build's record are made: a refused
     # build makes nothing.
-    registry = checked_registry(workspace, config)
+    registry = checked_registry(workspace, config, BUILD_COMMAND)
     # What a build killed outright left of its own databases, under their
     # temporary names, goes: nothing else removes it, and on the real data
     # it is gigabytes. The workspace's lock keeps out any other command that
@@ -1568,7 +1570,7 @@ def build_databases(
         if not being_begun(registry):
             assemble.refuse_to_number(layout.as_extracted_db, registry, first_build)
         # The assembly reads the registry first and writes it last.
-        with holding_the_registry(workspace, config, registry, "gex build-db"):
+        with holding_the_registry(workspace, config, registry, BUILD_COMMAND):
             summary = assemble.build(
                 layout.as_extracted_db,
                 registry,
@@ -1898,11 +1900,11 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
     """
     layout = Layout(workspace)
     _require(layout.as_extracted_db, "the as-extracted database", "gex build-db")
-    registry = checked_registry(workspace, config)
+    registry = checked_registry(workspace, config, RESTORE_COMMAND)
 
     from geotech_extract.db.registry import Registry
 
-    with holding_the_registry(workspace, config, registry, "gex restore-registry"):
+    with holding_the_registry(workspace, config, registry, RESTORE_COMMAND):
         if registry.exists():
             raise PipelineError(
                 f"a registry of ids is already at {registry}; a registry is "

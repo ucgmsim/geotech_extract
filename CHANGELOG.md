@@ -9,8 +9,12 @@ Changes that alter what the package produces or how it is used.
 - `gex build-db` and `gex restore-registry` refuse at once, before any
   work, in one line, a registry of ids that this account cannot write: the
   registry, its folder, its lock or the folder of its lock's notes, of
-  those that are there. The line names it, and the way out: a copy of the
-  registry in a workspace of your own, named by `id_registry`. Before, the
+  those that are there. The line names it, and the way out. For the shared
+  registry (under `root`, or named by `id_registry` outside the workspace),
+  the account that runs the shared builds must own it, and the words of
+  `gex build-db` add that a researcher numbers with a copy of the registry
+  in a workspace of their own, named by `id_registry`. For a workspace's
+  own registry, the command is run as the account that owns it. Before, the
   build ended with the lock's `[Errno 13] Permission denied`, or, with a
   writable lock, after the whole build (about 15 minutes on the real data)
   with a traceback at the registry's commit. The owner's build is as

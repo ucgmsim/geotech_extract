@@ -167,31 +167,58 @@ A_WORKSPACE_OF_YOUR_OWN = "docs/tasks/a-workspace-of-your-own.md"
 """The recipe for a build on data this account may read and not write: in a
 workspace of its own, with a copy of the registry of ids."""
 
+BUILD_COMMAND = "gex build-db"
+"""The command that builds the databases and numbers with the registry."""
 
-def _refuse_what_this_account_cannot_write(registry: Path, config: RunConfig) -> None:
-    """Refuse a registry of ids that this account cannot write, before any work.
+RESTORE_COMMAND = "gex restore-registry"
+"""The command that makes a registry again from a build's database."""
 
-    A build reads the registry first and writes it last, under its lock, so
-    a registry that cannot be written would end a build of many minutes in a
-    traceback. A researcher whose ``root`` is the data folder of another
-    account may read the registry there and not write it. Only what is there
-    is looked at: the registry, its folder, its lock and the folder of the
-    lock's notes. A folder that is not there yet is made with the lock, and
-    a missing registry is refused by the build in its own words.
+RUN_A_SYNC_AND_A_BUILD = "docs/tasks/run-a-sync-and-a-build.md"
+"""The recipe of the account that runs the sync and the shared builds: its
+entry ``Permission denied`` under ``<root>/nzgd/state`` is for an account
+that should own the folders and cannot write them."""
+
+
+def _is_shared(workspace: Workspace, config: RunConfig, registry: Path) -> bool:
+    """Tell whether the registry of ids is the shared one, not the workspace's own.
+
+    The shared registry is the one under ``source.root``, or one that
+    ``source.id_registry`` names outside this workspace: other workspaces
+    number with it too.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration.
+    registry : Path
+        The place of the registry.
+
+    Returns
+    -------
+    bool
+        True for the shared registry.
+    """
+    if "id_registry" in config.source_options:
+        return not registry.resolve().is_relative_to(workspace.root.resolve())
+    return has_root(config)
+
+
+def _what_this_account_cannot_write(registry: Path) -> str | None:
+    """Find the first of a registry, its folder, its lock and its notes that this account cannot write.
 
     Parameters
     ----------
     registry : Path
         The place of the registry.
-    config : RunConfig
-        The configuration that names it, for the words.
 
-    Raises
-    ------
-    PipelineError
-        If this account cannot write one of these. The words name it, and
-        the way out: a copy of the registry in a workspace of one's own
-        (:data:`A_WORKSPACE_OF_YOUR_OWN`).
+    Returns
+    -------
+    str or None
+        Words that say which, and name it, to follow the registry's path in a
+        refusal; None if this account can write every one of them that is
+        there.
     """
     lock = registry_lock(registry)
     notes = lock.with_name(f"{lock.name}.holders")
@@ -206,16 +233,71 @@ def _refuse_what_this_account_cannot_write(registry: Path, config: RunConfig) ->
         ),
     ):
         if path.exists() and not os.access(path, os.W_OK):
-            raise PipelineError(
-                f"{_named_by(config)} {registry}, {which}. A build writes the"
-                " registry and its lock. To build in a workspace of your own,"
-                " number with a copy of the registry: name a file of your"
-                " workspace with id_registry in config.toml, and copy the"
-                f" registry there, as {A_WORKSPACE_OF_YOUR_OWN} says"
-            )
+            return which
+    return None
 
 
-def checked_registry(workspace: Workspace, config: RunConfig) -> Path:
+def _refuse_what_this_account_cannot_write(
+    workspace: Workspace, config: RunConfig, registry: Path, command: str
+) -> None:
+    """Refuse a registry of ids that this account cannot write, before any work.
+
+    A build reads the registry first and writes it last, under its lock, so
+    a registry that cannot be written would end a build of many minutes in a
+    traceback. A researcher whose ``root`` is the data folder of another
+    account may read the registry there and not write it. Only what is there
+    is looked at: the registry, its folder, its lock and the folder of the
+    lock's notes. A folder that is not there yet is made with the lock, and
+    a missing registry is refused by the build in its own words.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration, which names the registry.
+    registry : Path
+        The place of the registry.
+    command : str
+        The command that writes it, ``gex build-db`` or ``gex
+        restore-registry`` (:data:`BUILD_COMMAND`, :data:`RESTORE_COMMAND`),
+        for the words.
+
+    Raises
+    ------
+    PipelineError
+        If this account cannot write one of these. The words name it, and
+        the way out. For the shared registry (:func:`_is_shared`): a build
+        in a workspace of one's own numbers with a copy
+        (:data:`A_WORKSPACE_OF_YOUR_OWN`), which ``gex restore-registry``
+        does not make; and the account that runs the shared builds must own
+        the registry (:data:`RUN_A_SYNC_AND_A_BUILD`). For a workspace's own
+        registry: the command is run as the account that owns it.
+    """
+    which = _what_this_account_cannot_write(registry)
+    if which is None:
+        return
+    words = (
+        f"{_named_by(config)} {registry}, {which}. {command} writes the registry"
+        " and its lock"
+    )
+    if not _is_shared(workspace, config, registry):
+        raise PipelineError(f"{words}: run it as the account that owns them")
+    if command == BUILD_COMMAND:
+        words += (
+            ". To build in a workspace of your own on the shared data, number"
+            " with a copy of the registry: name a file of your workspace with"
+            " id_registry in config.toml, and copy the registry there, as"
+            f" {A_WORKSPACE_OF_YOUR_OWN} says"
+        )
+    raise PipelineError(
+        f"{words}. If this account runs the shared builds, it must own the"
+        " registry: see the entry Permission denied under <root>/nzgd/state in"
+        f" {RUN_A_SYNC_AND_A_BUILD}"
+    )
+
+
+def checked_registry(workspace: Workspace, config: RunConfig, command: str) -> Path:
     """Locate the registry of ids, refusing at once what no lock would mend.
 
     What is refused here is refused before the lock's file and folder are
@@ -231,6 +313,9 @@ def checked_registry(workspace: Workspace, config: RunConfig) -> Path:
     config : RunConfig
         Its configuration, which names the place of the registry
         (:func:`id_registry`).
+    command : str
+        The command that will write the registry, :data:`BUILD_COMMAND` or
+        :data:`RESTORE_COMMAND`, for the words of a refusal.
 
     Returns
     -------
@@ -252,7 +337,7 @@ def checked_registry(workspace: Workspace, config: RunConfig) -> Path:
     registry = id_registry(workspace, config)
     _refuse_what_is_not_a_registry(registry, config, under_the_lock=False)
     _refuse_to_pass_by_the_own_registry(workspace, registry)
-    _refuse_what_this_account_cannot_write(registry, config)
+    _refuse_what_this_account_cannot_write(workspace, config, registry, command)
     return registry
 
 

@@ -1659,11 +1659,17 @@ A registry that this account cannot write is refused too, at once, before
 any work, in one line that names it and the way out: the registry, its
 folder, its lock or the folder of its lock's notes, of those that are
 there. A build writes the registry at its end, and it would otherwise fail
-there. So an account that may read the data folder of another, and not
-write in it, numbers with a copy of the registry in a workspace of its
-own, which `id_registry` names:
+there. `gex restore-registry` is refused in the same way. The way out
+depends on the registry. The shared one (under `root`, or one that
+`id_registry` names outside the workspace) is written only by the account
+that runs the shared builds, which must own it: see the entry
+[`Permission denied` under `<root>/nzgd/state`](docs/tasks/run-a-sync-and-a-build.md#permission-denied-under-rootnzgdstate).
+An account that may read the data folder of another, and not write in it,
+numbers with a copy of the registry in a workspace of its own, which
+`id_registry` names:
 [A workspace of your own on the shared data](docs/tasks/a-workspace-of-your-own.md)
-shows how. `gex restore-registry` is refused in the same way.
+shows how, and the words of `gex build-db` say so. A workspace's own
+registry is written by the account that owns it.
 
 - The first build, which begins the registry, is told that it is the first:
   `gex build-db my-workspace --first-build`. Every later build needs the
