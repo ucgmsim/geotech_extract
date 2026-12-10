@@ -75,8 +75,9 @@ gex summary my-workspace    # one row per record, as CSV
 `--first-build` begins a new registry of ids, at the place that the
 configuration names. Give it only where no registry was ever made for
 these data: the practice workspace, a new set of data, or the first build
-with a registry of its own, set under `id_registry` before it (see
-[Ids](#ids)). Every later build needs that registry. Never give it only
+of part of NZGD with a new registry of its own, set under `id_registry`
+before it (never a copy of the shared registry; see [Ids](#ids)). Every
+later build needs that registry. Never give it only
 because a build said that no registry is there: the registry may be
 lost, or the configuration may name the wrong place (read [The registry of ids is
 missing](docs/tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing)).
@@ -2032,8 +2033,9 @@ registry is written by the account that owns it.
 - The first build, which begins the registry, is told that it is the first:
   `gex build-db my-workspace --first-build`. Give the option only where no
   registry was ever made for these data: the practice workspace, a new set
-  of data, or the first build with a registry of its own, set under
-  `id_registry` before it. Every later build needs the
+  of data, or the first build of part of NZGD with a new registry of its
+  own, set under `id_registry` before it (never a copy of the shared
+  registry). Every later build needs the
   registry of the build before it and is refused without it, because it
   would give every reading another id. Never give the option only because
   a build said that no registry is there: the registry may be lost, or the

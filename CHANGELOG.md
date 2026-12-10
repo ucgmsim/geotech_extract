@@ -137,9 +137,12 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     condition, in the same words.
   - The same refusal ends with where the option `--first-build` is right,
     and the help of `--first-build` says it too: both now name, beside the
-    practice workspace and a new set of data, `the first build with a
-    registry of its own, set under id_registry before it`, as the run
-    recipe's box allows.
+    practice workspace and a new set of data, `the first build of part of
+    NZGD with a new registry of its own, set under id_registry before it`,
+    as the run recipe's box allows, and add `never a copy of the shared
+    registry`: in a workspace of your own whose copy of the shared
+    registry was not made, the option would give every test a new id. The
+    recipe of a workspace of your own has an entry for that refusal.
   - The stop of `gex sync run` at a plan that trips a safeguard named the
     option `--allow-large-plan` before any advice to read. After `Nothing
     was fetched or moved.` it now says, in this order: read the plan and

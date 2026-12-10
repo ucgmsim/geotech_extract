@@ -270,12 +270,12 @@ give them a second time.
 
 Only where no registry was ever made for these data, give `gex build-db`
 the option `--first-build`: the practice workspace, a new set of data, or
-the first build with a registry of its own, set under `id_registry`
-before it (a build of part of NZGD: read the box at the top of [Run a
-sync and a build](tasks/run-a-sync-and-a-build.md)). It begins a new
-registry. Never give it only because a build said that no registry is
-there: the registry may be lost, or the configuration may name the wrong
-place.
+the first build of part of NZGD with a new registry of its own, set under
+`id_registry` before it (never a copy of the shared registry; read the
+box at the top of [Run a sync and a build](tasks/run-a-sync-and-a-build.md)).
+It begins a new registry. Never give it only because a build said that no
+registry is there: the registry may be lost, or the configuration may
+name the wrong place.
 
 ### mass retirement
 

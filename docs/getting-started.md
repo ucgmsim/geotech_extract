@@ -130,8 +130,9 @@ the same ids. This workspace has no registry of ids yet: its first build
 begins one, which is right here. The option that begins a new registry
 is `--first-build`. Give it only where no registry was ever made for
 these data: the practice workspace, a new set of data, or the first
-build with a registry of its own, set under `id_registry` before it (see
-[Run a sync and a build](tasks/run-a-sync-and-a-build.md)). Never give
+build of part of NZGD with a new registry of its own, set under
+`id_registry` before it (never a copy of the shared registry; see [Run a
+sync and a build](tasks/run-a-sync-and-a-build.md)). Never give
 it for the shared registry of the real data, nor only because a build
 said that no registry is there: the registry may be lost, or the
 configuration may name the wrong place. Read

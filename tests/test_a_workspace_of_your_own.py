@@ -266,6 +266,19 @@ def test_a_researcher_builds_on_a_data_folder_they_cannot_write_with_the_owner_s
             ),
             encoding="utf-8",
         )
+        # Step 3 without step 4: the build is refused with the words of an
+        # entry of the recipe's If it refuses, which says never to give
+        # --first-build here.
+        refused = runner.invoke(app, ["build-db", str(mine.root)])
+        assert refused.exit_code == 1
+        (line,) = refused.stderr.splitlines()
+        heading = "no registry of ids is at my-workspace/state/id_registry.db"
+        assert line.startswith(f"Error: {heading}:")
+        recipe = RECIPE.read_text(encoding="utf-8")
+        entry = recipe.split(f"### `{heading}`\n", 1)[1].split("\n### ", 1)[0]
+        assert "step 4" in entry
+        assert "Never\ngive `--first-build` here" in entry
+        assert not list((mine.root / "databases").glob("*.db"))
         script = tmp_path / "copy_registry.py"
         script.write_text(_the_script_of_the_recipe(script.name), encoding="utf-8")
         shared = state / "id_registry.db"

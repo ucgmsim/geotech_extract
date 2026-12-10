@@ -327,8 +327,9 @@ gex build-db my-workspace
 every test keeps its id and only the new sounding gets a new one. The
 option that begins a new registry, `--first-build`, gives every test a
 new id. Give it only where no registry was ever made for these data: the
-practice workspace, a new set of data, or the first build with a registry
-of its own, set under `id_registry` before it. This workspace has a
+practice workspace, a new set of data, or the first build of part of
+NZGD with a new registry of its own, set under `id_registry` before it
+(never a copy of the shared registry). This workspace has a
 registry already, so do not add `--first-build` here. Never give it only
 because a build said that no registry is there: the registry may be
 lost, or the configuration may name the wrong place. (On the real data,

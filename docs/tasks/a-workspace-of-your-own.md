@@ -244,6 +244,18 @@ workspace. Your builds there add their provisional ids to it, and a new
 copy would disagree with your databases. What to do: make a new
 workspace for a new copy.
 
+### `no registry of ids is at my-workspace/state/id_registry.db`
+
+Usual cause: step 4 was not done. `id_registry` names a file of your
+workspace, as step 3 says, but nothing was copied there, so there is no
+registry to number with.
+
+What to do: step 4, then give `gex build-db my-workspace` again. Never
+give `--first-build` here, although the message names it: here it would
+give every record and test a new id, and your databases would not agree
+with the shared ones. The message's other way, `gex restore-registry`,
+is not for this case either: your registry is a copy of the shared one.
+
 ### `a registry of ids is at <path>: this is not the first build`
 
 Usual cause: you gave `gex build-db` the option that begins a new
