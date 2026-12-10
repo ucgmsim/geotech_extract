@@ -2437,10 +2437,22 @@ Running a step again replaces what its earlier run left in the workspace.
 What an earlier version wrote is refused with a message that says what to
 run: `gex build-db` stops on a workspace indexed or extracted by a version
 that left no statements of what its results were made from (run
-`gex index`, then `gex extract`), on a `cpt_supplemental_values.csv` that lacks a
-column it reads (run `gex extract --only cpt` again), and
-`gex curate`, `gex combine` and `gex summary` stop on a database of another
-version of the shape. A `config.toml` that still has a parameters.dedup
+`gex index`, then `gex extract`). It stops too on a result file that
+lacks a column it reads: a CSV file of a stage, such as
+`cpt_supplemental_values.csv`, or a file of CPT traces
+(`results/cpt_trace/<record>.parquet`). A borehole result
+(`results/spt/records/<kind>/<record>.json`) must also hold each field of
+the result as a whole, and each column in every row of its tests, its
+soil layers and its density layers: the stage writes them all, an empty
+value as null. The line names the file and what it `lacks the columns`
+(of a borehole result, also what it `lacks the fields`), says that it was
+written by an earlier version of gex, and ends with what to run:
+`gex extract --only <stage>` again, with the stage that wrote the file.
+One gap is left: a `supplemental_findings.csv` or an
+`ags_groundwater_readings.csv` without its column `nzgd_id` still stops
+the build with a traceback (a `ValueError` of pandas). `gex curate`,
+`gex combine` and `gex summary` stop on a database of another version of
+the shape. A `config.toml` that still has a parameters.dedup
 table is refused with what to put under `parameters.curation` instead;
 parameters.supplemental and parameters.cpt.search_patterns are no
 longer parameters and are refused: delete them.
