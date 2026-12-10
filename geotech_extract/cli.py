@@ -331,6 +331,7 @@ def _run_step(
     *,
     reads_source: bool = False,
     reads_catalog: bool = False,
+    source_holder: str | None = None,
 ) -> None:
     """Run one pipeline step on a workspace, holding the workspace's lock.
 
@@ -355,6 +356,9 @@ def _run_step(
         True if the step reads the source's catalog of records (``gex
         index``): where it is a sync's, under the same gate
         (:func:`_holding_the_catalogs_read`).
+    source_holder : str or None
+        The words by which the note of the sync's lock names the step, with
+        ``reads_source``; ``gex extract WORKSPACE`` if None.
 
     Raises
     ------
@@ -372,7 +376,10 @@ def _run_step(
         with (
             target.lock(),
             reading.holding_the_mirrors_read(
-                target, config, holder=f"gex extract {workspace}", cannot_hold=_fail
+                target,
+                config,
+                holder=source_holder or f"gex extract {workspace}",
+                cannot_hold=_fail,
             )
             if reads_source
             else _holding_the_catalogs_read(
@@ -484,6 +491,7 @@ def extract(
         ``record``; nothing is read.
     """
     kinds = [kind.value for kind in only or []]
+    holder = None
     if not record and to is None:
         step = functools.partial(pipeline.extract, only=kinds, workers=workers)
     elif record and to is not None:
@@ -494,12 +502,15 @@ def extract(
             only=kinds,
             workers=workers,
         )
+        # The note of the sync's lock says that this one takes minutes.
+        chosen = " ".join(f"--record {each}" for each in record)
+        holder = f"gex extract {workspace} {chosen} --to {to}"
     else:
         raise typer.BadParameter(
             "--record and --to go together: --record names the records to extract,"
             " and --to the folder their results go into"
         )
-    _run_step(workspace, step, reads_source=True)
+    _run_step(workspace, step, reads_source=True, source_holder=holder)
 
 
 @app.command(

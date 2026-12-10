@@ -649,6 +649,35 @@ def test_extract_holds_the_source_shared_while_it_runs(
         pass
 
 
+@pytest.mark.parametrize(
+    ("given", "holder"),
+    [
+        ([], "gex extract {workspace}"),
+        (
+            ["--record", "7", "--record", "3", "--to", "try"],
+            "gex extract {workspace} --record 7 --record 3 --to try",
+        ),
+    ],
+)
+def test_the_note_of_the_holder_of_the_source_says_which_extraction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, given: list[str], holder: str
+) -> None:
+    """A chosen extraction takes minutes, the whole one hours: the note says which."""
+    ws, layout = _workspace_with_a_source_root(tmp_path)
+    seen = []
+
+    def reading(workspace: Workspace, config: object, **options: object) -> None:
+        seen.extend(note.holder for note in locks.noted_holders(layout.lock) or [])
+
+    monkeypatch.setattr(pipeline, "extract", reading)
+    monkeypatch.setattr(pipeline, "extract_chosen_records", reading)
+
+    result = runner.invoke(app, ["extract", str(ws.root), *given])
+
+    assert result.exit_code == 0, result.output
+    assert seen == [holder.format(workspace=ws.root)]
+
+
 def test_extract_without_a_source_root_takes_no_source_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

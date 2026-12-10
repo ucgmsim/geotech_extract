@@ -191,7 +191,7 @@ stay in the index, with the place names `unclassified`.
 `gex extract --only spt` runs one stage. The README says how each stage
 reads its files, in its section [Usage](../README.md#usage).
 `gex extract --record <NZGD id> --to <folder>` extracts only that record,
-into a folder of its own and never into `results/`: see
+into a folder of its own and never into the workspace's `results/`: see
 [chosen records](glossary.md#chosen-records)
 (`geotech_extract/pipeline.py::extract_chosen_records`).
 

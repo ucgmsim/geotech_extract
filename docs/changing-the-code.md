@@ -904,13 +904,16 @@ Add a column name or a layout show how. In short:
    gex compare my-workspace my-records
    ```
 
-   Their results there are those that the whole extraction would give
-   them (see [Trying a change on a few
+   Everything in `my-records/results` is removed first. Their results
+   there are those that the whole extraction would give them (see
+   [Trying a change on a few
    records](../README.md#trying-a-change-on-a-few-records) in the
    README). On a workspace of the real data, this too reads the source
-   files and keeps the sync out while it runs: ask the word of 1 for it.
-   Then run again the step that your change touches, and each step after
-   it up to `gex curate`. For a change of a stage, that is
+   files and keeps the sync out while it runs: ask for the word of the
+   person of step 1. It does not take the place of the whole extraction:
+   `gex build-db` takes only the workspace's `results/`. So then run
+   again the step that your change touches, and each step after it up to
+   `gex curate`. For a change of a stage, that is
    `gex extract --only <stage>`, then `gex build-db` and `gex curate`. For
    a change of curation, it is `gex curate` alone.
 4. Compare with the copy (step 8 of the recipe): `gex compare` for the

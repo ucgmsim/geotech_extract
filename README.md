@@ -934,10 +934,13 @@ than once; `--to` names the folder, and the two go together. `--only` and
 laid out as a workspace's: `record_index.csv.gz` (the rows of the chosen
 records in the workspace's index), the results of each kind of extraction,
 and `chosen_records.json`, which names the records, the kinds, the
-workspace, the SHA-256 of its index, the version and commit of the package,
-and when the extraction began and ended (`ended_at` is `null` until it
-ended). It never gets a statement, a database or a `config.toml`, so
-`gex build-db` cannot take it, and nothing of the workspace is written. A
+workspace (its whole path), the SHA-256 of its index, the version and
+commit of the package, and when the extraction began and ended
+(`ended_at` is `null` until it ended). It never gets a statement, a
+database or a `config.toml`, so `gex build-db` cannot take it, and
+nothing of the workspace is written. It does not take the place of the
+whole extraction: before `gex build-db`, run `gex extract my-workspace`
+(with `--only` for one stage), whose results a build takes. A
 record's results there are those that the whole extraction gives it: no
 stage lets a record's results depend on the other records it reads
 (`tests/test_results_of_each_record.py` holds this).

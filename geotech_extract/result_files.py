@@ -52,11 +52,10 @@ supplemental values, in order."""
 
 CHOSEN_RECORDS = "chosen_records.json"
 """The file, in a folder of results, that says it holds the results of chosen
-records only, and which records. It holds the keys
-``records`` (NZGD's ids, sorted), ``kinds``, ``workspace``,
-``record_index_sha256``, ``package_version``, ``git_commit``, ``started_at``
-and ``ended_at`` (null until the extraction ended). ``gex compare`` reads
-it."""
+records only, and which records. It holds the keys ``records`` (NZGD's ids,
+sorted), ``kinds``, ``workspace`` (its whole path), ``record_index_sha256``,
+``package_version``, ``git_commit``, ``started_at`` and ``ended_at`` (null
+until the extraction ended). ``gex compare`` reads it."""
 
 DILATOMETER_FINDING_COLUMNS = (
     *FINDING_COLUMNS,

@@ -6,6 +6,7 @@ session (``practice_built``), and never writes in the built one.
 
 import hashlib
 import json
+import shlex
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -171,6 +172,51 @@ def test_each_record_alone_gives_its_results_of_the_whole_extraction(
     lines = compared.stdout.splitlines()
     assert lines[2].startswith(f"B holds the chosen records {record}: ")
     assert lines[-1] == "Equal."
+
+
+def test_the_file_of_chosen_records_names_the_workspace_by_its_whole_path(
+    practice: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(practice.root.parent)
+    to = tmp_path / "try"
+
+    result = _extract(Workspace(Path(practice.root.name)), to, 3)
+
+    assert result.exit_code == 0, result.output
+    assert _chosen(to)["workspace"] == str(practice.root)
+
+
+def test_the_printed_command_of_gex_compare_can_be_copied_with_a_space_in_a_path(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    to = tmp_path / "my records"
+
+    result = _extract(practice, to, 3)
+
+    assert result.exit_code == 0, result.output
+    command = result.stdout.split("; ", 1)[1].removesuffix(
+        " compares them with the workspace's results\n"
+    )
+    assert command == f"gex compare {practice.root} '{to}'"
+    words = shlex.split(command)
+    compared = runner.invoke(app, words[1:])
+    assert compared.exit_code == 0, compared.output
+    assert compared.stdout.splitlines()[-1] == "Equal."
+
+
+def test_an_unknown_kind_of_extraction_is_refused_by_the_step_of_a_kind(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    with pytest.raises(ValueError, match="'cpt-traces'"):
+        pipeline._extract_kind(
+            Layout(Workspace(tmp_path / "try")),
+            practice.files_dir,
+            "cpt-traces",
+            {},
+            None,
+        )
+
+    assert not (tmp_path / "try").exists()
 
 
 def test_only_the_kinds_asked_are_extracted_in_their_order(

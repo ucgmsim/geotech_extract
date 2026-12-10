@@ -10,6 +10,7 @@ import contextlib
 import json
 import math
 import re
+import shlex
 import shutil
 from collections.abc import Collection, Generator, Mapping, Sequence
 from dataclasses import dataclass
@@ -1015,6 +1016,11 @@ def _extract_kind(
     workers : int or None
         The number of worker processes. None leaves the stage its own
         default.
+
+    Raises
+    ------
+    ValueError
+        If ``kind`` is not one of ``EXTRACT_KINDS``: nothing is run.
     """
     worker_option = {} if workers is None else {"workers": workers}
     if kind == "cpt":
@@ -1075,6 +1081,12 @@ def _extract_kind(
             layout.dilatometer_as_reported,
             layout.dilatometer_sheets,
             **worker_option,
+        )
+
+    else:
+        raise ValueError(
+            f"no kind of extraction is named {kind!r}: the kinds are"
+            f" {', '.join(EXTRACT_KINDS)}"
         )
 
 
@@ -1179,7 +1191,7 @@ def extract_chosen_records(
     about: dict[str, Any] = {
         "records": chosen_ids,
         "kinds": kinds,
-        "workspace": str(workspace.root),
+        "workspace": str(workspace.root.absolute()),
         "record_index_sha256": sha256_file(layout.record_index),
         "package_version": made.package_version,
         "git_commit": made.git_commit,
@@ -1204,8 +1216,8 @@ def extract_chosen_records(
     say(
         f"extracted the chosen records {', '.join(str(id) for id in chosen_ids)}"
         f" ({', '.join(kinds)}) into {chosen.workspace.results_dir};"
-        f" gex compare {workspace.root} {to} compares them with the workspace's"
-        " results"
+        f" gex compare {shlex.quote(str(workspace.root))} {shlex.quote(str(to))}"
+        " compares them with the workspace's results"
     )
 
 
