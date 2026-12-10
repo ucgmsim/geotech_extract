@@ -122,8 +122,9 @@ Such a header cannot be mended on this page: see
 
 Put the names in this order: depth, cone resistance, sleeve friction,
 pore pressure. The place of a name in the combination says its quantity.
-**A name in the wrong place is not refused: the package then reads the
-wrong column.** Step 8 shows how to see it. For a table without a pore
+**A name in the wrong place is usually not refused: the package then reads
+the wrong column. When it is refused, the reason does not speak of the
+order.** Step 8 shows how to see it. For a table without a pore
 pressure, give `""` as the fourth name. Give only the pore pressure at the
 shoulder of the cone (u2): the package stores no other. The example gives:
 
@@ -269,21 +270,29 @@ Save this script as `check_columns.py`. Set `NZGD_ID` to NZGD's id of the
 record of your sheet:
 
 ```python
+from pathlib import Path
+
 import pandas as pd
 
 WORKSPACE = "my-workspace"
 NZGD_ID = 40  # NZGD's id of the record of your sheet
 
-# The header that the package took for each quantity, from the report of the sheets.
+# The header that the package took for each quantity, from the report of the sheets,
+# and what it judged and noted of the sheet.
 sheets = pd.read_csv(f"{WORKSPACE}/results/cpt_sheets.csv")
 for sheet in sheets[sheets["nzgd_id"] == NZGD_ID].to_dict("records"):
     print(sheet["file_name"], sheet["sheet_name"], sheet["outcome"])
     for quantity in ["depth", "qc", "fs", "u"]:
         print(f"   {quantity:6} {sheet[quantity + '_header']}")
+    print("   judged:", sheet["judged_conversions"], "| notes:", sheet["notes"])
 
-# The middle value of each column of the trace, in metres and MPa.
-trace = pd.read_parquet(f"{WORKSPACE}/results/cpt_trace/{NZGD_ID}.parquet")
-print(trace[["Depth", "qc", "fs", "u"]].median().round(4).to_string())
+# The middle value of each column of each sheet's trace, in metres and MPa.
+path = Path(f"{WORKSPACE}/results/cpt_trace/{NZGD_ID}.parquet")
+if not path.exists():
+    raise SystemExit("The record gives no trace: run the script of step 1 to see why.")
+trace = pd.read_parquet(path)
+columns = ["Depth", "qc", "fs", "u"]
+print(trace.groupby(["file_name", "sheet_name"])[columns].median().round(4).to_string())
 ```
 
 ```bash
@@ -291,9 +300,8 @@ python check_columns.py
 ```
 
 `qc` is the cone resistance, `fs` the sleeve friction and `u` the pore
-pressure. Open the sheet, and check that each header is the column of
-that quantity. In a trace, the cone resistance is many times the sleeve
-friction. For the example, with the right combination:
+pressure. `nan` means an empty cell. For the example, with the right
+combination:
 
 ```text
 CPT_40_Raw01.xlsx CPT Results trace
@@ -301,10 +309,10 @@ CPT_40_Raw01.xlsx CPT Results trace
    qc     Cone tip resistance (MPa)
    fs     Sleeve resistance (MPa)
    u      Pore pressure u2 (MPa)
-Depth    0.4100
-qc       5.7715
-fs       0.0325
-u        0.0195
+   judged: nan | notes: nan
+                               Depth      qc      fs       u
+file_name         sheet_name
+CPT_40_Raw01.xlsx CPT Results   0.41  5.7715  0.0325  0.0195
 ```
 
 With `"sleeve resistance"` in the second place and
@@ -317,13 +325,34 @@ CPT_40_Raw01.xlsx CPT Results trace
    qc     Sleeve resistance (MPa)
    fs     Cone tip resistance (MPa)
    u      Pore pressure u2 (MPa)
-Depth    0.4100
-qc       0.0325
-fs       5.7715
-u        0.0195
+   judged: nan | notes: nan
+                               Depth      qc      fs       u
+file_name         sheet_name
+CPT_40_Raw01.xlsx CPT Results   0.41  0.0325  5.7715  0.0195
 ```
 
-If you see this, put the names in the right order, and run steps 5 to 8
+The headers are the check: each must be the column of its quantity in the
+sheet. Do not judge by the sizes alone: where a column seems to be in kPa
+the package divides it by 1000, and an exchanged pair can then look right.
+In another made-up workbook, whose sleeve friction is about 0.2 MPa, the
+same wrong order gives a cone resistance 14 times the sleeve friction:
+
+```text
+CPT_40_Raw01.xlsx CPT Results trace
+   depth  Penetration (m)
+   qc     Sleeve resistance (MPa)
+   fs     Cone tip resistance (MPa)
+   u      Pore pressure u2 (MPa)
+   judged: fs was converted from kPa to MPa | notes: the header gives the sleeve friction in mpa, but its values are a thousand times too large for that
+                               Depth      qc      fs       u
+file_name         sheet_name
+CPT_40_Raw01.xlsx CPT Results   3.05  0.1998  0.0143  0.0547
+```
+
+If `judged_conversions` or `notes` say a value is a thousand times too
+large, that a unit is in doubt, or that the rows were not in order of
+depth, look again at the order of your names. If the headers are not in
+their places, put the names in the right order, and run steps 5 to 8
 again.
 
 **The results and the reports.** Compare the folders with the copy:
@@ -475,8 +504,9 @@ workspace (a new workspace has no registry of ids):
 
 ## A new label of a supplemental value
 
-A [supplemental value](../glossary.md#supplemental-value) (a groundwater
-level, a predrill depth, ...) is read only beside a label that is listed
+A [supplemental value](../glossary.md#supplemental-value) of a CPT or
+dilatometer file (a groundwater level, a predrill depth, ...) is read only
+beside a label that is listed
 for its quantity. The labels are not a setting: they are the table
 `LABELS` in the code, `geotech_extract/cpt/supplemental_labels.py`.
 
@@ -662,9 +692,11 @@ names: a name is written in another way in your combination.
 
 What to do: write your combination with the names that this reason gives.
 
-A combination with the right names in the wrong order is NOT refused: the
-sheet gives a trace with the wrong columns. Only the check "The columns"
-of step 8 shows it.
+A combination with the right names in the wrong order is usually NOT
+refused: the sheet gives a trace with the wrong columns. Only the check
+"The columns" of step 8 shows it. When it is refused, the reason does not
+speak of the order, such as
+`no row names two of the depth, the cone resistance and the sleeve friction`.
 
 ## Where this page ends
 
