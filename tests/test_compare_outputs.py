@@ -203,6 +203,28 @@ def test_a_file_changed_with_its_size_and_its_time_kept_differs(
     )
 
 
+def test_a_statement_whose_keys_stand_in_another_order_is_equal(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """The order of the keys of an object does not count, at any depth."""
+    before, after = _copies(practice_built, tmp_path)
+    path = after / "results" / "statements" / "cpt.json"
+    statement = json.loads(path.read_text())
+    statement["parameters"]["cpt"] = dict(
+        reversed(list(statement["parameters"]["cpt"].items()))
+    )
+    path.write_text(json.dumps(dict(reversed(list(statement.items())))))
+    assert (
+        path.read_bytes()
+        != (before / "results" / "statements" / "cpt.json").read_bytes()
+    )
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[-1] == "Equal."
+
+
 def test_a_left_out_key_deeper_in_a_statement_is_compared(
     practice_built: SimpleNamespace, tmp_path: Path
 ) -> None:
