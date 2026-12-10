@@ -2269,6 +2269,19 @@ def test_a_build_refused_by_a_check_takes_no_stamp(
     assert stamped == []
 
 
+def test_a_build_refused_by_its_statements_and_its_registry_names_its_statements(
+    workspace: Workspace,
+) -> None:
+    """What the results owe is said first, before the place of the registry."""
+    layout = _with_the_results_in_place(workspace)
+    layout.statement("cpt").unlink()
+
+    with pytest.raises(PipelineError, match="there is no statement"):
+        pipeline.build_databases(
+            workspace, config({"id_registry": "results"}), first_build=True
+        )
+
+
 @pytest.mark.parametrize(
     ("stage", "key", "value"),
     [
