@@ -1180,7 +1180,7 @@ def test_a_file_that_forbids_reading_its_text_is_named_without_its_folder(
 
     monkeypatch.setattr(miner, "PDFDocument", Forbidding)
 
-    with pytest.warns(UserWarning, match="Borehole_9_Rep01.pdf"):
+    with pytest.warns(UserWarning) as warned:
         report = miner.process_borehole_no_exceptions(
             (RECORD, log, None, None),
             default_parameters.hammer_efficiency_bounds_percent,
@@ -1189,6 +1189,14 @@ def test_a_file_that_forbids_reading_its_text_is_named_without_its_folder(
     assert report.note == (
         "the file could not be read: "
         "Text extraction not allowed in Borehole_9_Rep01.pdf"
+    )
+    # The line printed names the record and the kind of file, not the file:
+    # its name can hold a person's name or an address.
+    (printed,) = [str(warning.message) for warning in warned]
+    assert printed == (
+        f"record {RECORD}: a PDF log could not be read (Text extraction not"
+        " allowed in the file); the report of the pages, pdf_pages.csv, names"
+        " the file"
     )
 
 
@@ -1199,7 +1207,7 @@ def test_an_error_that_gives_the_path_of_the_file_is_noted_with_its_name_only(
     """The system's own errors give the whole path of the file they failed on."""
     missing = tmp_path / "Borehole_9_Rep01.pdf"
 
-    with pytest.warns(UserWarning, match="Borehole_9_Rep01.pdf"):
+    with pytest.warns(UserWarning) as warned:
         report = miner.process_borehole_no_exceptions(
             (RECORD, missing, None, None),
             default_parameters.hammer_efficiency_bounds_percent,
@@ -1208,3 +1216,9 @@ def test_an_error_that_gives_the_path_of_the_file_is_noted_with_its_name_only(
     assert report.note.startswith("the file could not be read: ")
     assert "Borehole_9_Rep01.pdf" in report.note
     assert str(tmp_path) not in report.note
+    (printed,) = [str(warning.message) for warning in warned]
+    assert printed == (
+        f"record {RECORD}: a PDF log could not be read ([Errno 2] No such file or"
+        " directory: 'the file'); the report of the pages, pdf_pages.csv, names"
+        " the file"
+    )

@@ -555,7 +555,15 @@ def process_borehole_no_exceptions(
             report, borehole_id, efficiency_bounds, name, final_depth
         )
     except Exception as e:
-        warnings.warn(f"Failed to data_extraction {report}: {e}")
+        # The line printed names the record, not the file: a file's name can
+        # hold a person's name or an address. The error's words can give the
+        # file's path (an error of the system) or its name.
+        printed = str(e).replace(str(report), "the file")
+        printed = printed.replace(report.name, "the file")
+        warnings.warn(
+            f"record {borehole_id}: a PDF log could not be read ({printed}); the"
+            " report of the pages, pdf_pages.csv, names the file"
+        )
         # The note goes into the report of the pages, which others read:
         # an error that gives the path of the file is noted with its name.
         why = str(e).replace(str(report), report.name)

@@ -80,6 +80,13 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     assignments would change`, a fault of the code (was `append-only
     violation: an existing sidecar row changed`). Each says that nothing was
     written, and whom to tell.
+  - A PDF log that the borehole stage of `gex extract` cannot read gives
+    the warning `record <n>: a PDF log could not be read (<why>); the report
+    of the pages, pdf_pages.csv, names the file`. It was `Failed to
+    data_extraction <the whole path of the file>: <why>`. A file's name can
+    hold a person's name or an address, so the warning names neither the
+    path nor the name: where the words of the error give either, they say
+    `the file`. The note in `pdf_pages.csv` is as before.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of
