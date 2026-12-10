@@ -37,6 +37,21 @@ take_unlisted_column_name_combinations = false
 
 # A list of combinations in a config.toml adds to this one: its combinations
 # come after these, so that of two that a header holds one of these is taken.
+#
+# Before you add a combination, read the recipe
+# docs/tasks/add-a-column-name-or-layout.md. Two warnings:
+# - The place of a name in its combination says its quantity: first the
+#   depth, then the cone resistance, the sleeve friction and the pore
+#   pressure. A name in the wrong place is usually not refused: the package
+#   then reads the wrong column for that quantity, and stores it.
+# - A name stands for one quantity only. Before you add a name, search this
+#   file and the workspace's config.toml for it, with its quotes. If a name
+#   is listed for two quantities, every record fails with a ValueError, and
+#   gex extract prints nothing about it.
+# Add a new combination at the end of the list, under the last heading, with
+# a comment that gives the record where it was seen. The settings are checked
+# by geotech_extract/parameters.py, and the names are read by
+# geotech_extract/cpt/names.py.
 
 column_name_combinations = [
   # One make of logger writes each reading twice: as logged, and "clean",
@@ -101,12 +116,23 @@ column_name_combinations = [
   # A mechanical cone, read from its gauges every 0.2 m.
   ["depth", "cone", "local friction", ""],
   ["depth", "resist", "frict", ""],
+  # Added later, each with the record where it was seen.
 ]
 # A column of a table must hold more numbers than this to be taken, and a
 # table more depths.
 min_num_data_points_per_column = 3
 # Values that source files use to mean "no measurement". A list in a
 # config.toml adds to this one.
+# Where they come from: the list was taken over from the older extraction
+# code (commit 901eba4). Commit c540ddc added -9876, which one logger writes
+# where it has no reading, and -7777.003, -7776.9996 and -77770, which are
+# -7777 with noise in its last digits or ten times over. Each form that a
+# file writes is listed: a value is not matched within a tolerance.
+# Five values here are placeholders only as numbers of megapascals: -9.999,
+# -8.888, -7.7777, -7.777 and -7.752. In a column whose header states
+# another unit they are readings. The code names them in
+# geotech_extract/cpt/trace.py::_PLACEHOLDERS_OF_MEGAPASCALS: if you add a
+# value here that is a placeholder only in megapascals, add it there too.
 known_missing_value_placeholders = [
   9999,
   -8.888,
@@ -148,6 +174,13 @@ CPT_73271 = "corrupt_file - data columns are not recognized"
 # that were divided by 100 on the word of a header that says centimetres,
 # whichever makes them so; of several, the one that brings the step nearest
 # the usual step.
+# Where they come from: commit 820cdcd set the limits by hand from what a
+# cone records, and checked them on the 83,589 traces of the older
+# extraction of the whole mirror: the rule left 83,535 traces as they were
+# stored, read in metres the 51 traces that the older rule had made ten
+# times too shallow, and read one count of centimetres (1,468 "m") as
+# 14.68 m. usual_depth_step_m and min_distinct_depths were set by hand; no
+# study is recorded.
 min_depth_step_m = 0.004
 max_depth_step_m = 0.3
 max_depth_m = 150.0
@@ -159,6 +192,21 @@ min_distinct_depths = 10
 # soil, where its header states none, or one that its values cannot be in.
 # Values are taken to be in megapascals; if the relation below fails they are
 # taken to be in kilopascals. A single wild value decides nothing.
+# Where they come from: commit 20a3443 set the rules of the sleeve friction
+# and of the pore pressure, and checked them on the 5,000 traces of the
+# reference sample that state their units. Of the sample's sleeve friction
+# columns, the right ones have a median friction ratio of 0.07 at most; those
+# in kilopascals, read as megapascals, have a median above 1. Hence
+# max_friction_ratio and least_friction_ratio_of_kpa. Read blind, 373 of the
+# 374 sleeve frictions and 359 of the 363 pore pressures that state
+# kilopascals were known as such. Commit 12dd4fd judged the sleeve friction
+# by a share of its readings in place of their median. Commit 5221da0 made
+# max_plausible_fs_mpa a test of its own (the 95th percentile, below).
+# qc_kpa_threshold, its share (75 per cent) and the value of
+# max_plausible_fs_mpa were taken over from the older extraction code
+# (commit 901eba4); there max_plausible_qc_mpa was 500, and commit 20a3443
+# made it 150. water_mpa_per_m is the unit weight of water, 9.8 kN/m3. The
+# other values were set by hand; no study is recorded.
 [parameters.cpt.unit_judgement]
 # A column with fewer readings than this that can be judged is left as it is.
 min_rows = 10
