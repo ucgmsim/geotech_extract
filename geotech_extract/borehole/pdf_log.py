@@ -1065,6 +1065,20 @@ def _the_total_of_the_main_drive_is_short(in_order: Sequence[str]) -> bool:
     )
 
 
+@dataclasses.dataclass
+class _Figure:
+    """A figure of blows on the lines of a test (see :func:`_drive_of`)."""
+
+    blows: int
+    """The blows."""
+
+    length: int | None = None
+    """The length in millimetres written after it, if any."""
+
+    ends_the_seating_drive: bool = False
+    """Whether ``//`` follows it, which ends the seating drive."""
+
+
 def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
     """Read the drive that the blows by increment of a test's lines make.
 
@@ -1093,40 +1107,48 @@ def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
         figures before ``//``, a form the logs do not have.
     """
     of_blows = " ".join(line for line in lines if _BLOWS.fullmatch(line.strip()))
-    found: list[tuple[int, int | None, bool]] = []
+    found: list[_Figure] = []
     for part in _PART_OF_A_DRIVE.finditer(of_blows):
         if part["blows"] is not None:
-            found.append((int(part["blows"]), None, False))
+            found.append(_Figure(int(part["blows"])))
         elif not found:
             continue
         elif part["seated"] is not None:
-            found[-1] = (found[-1][0], found[-1][1], True)
-        elif found[-1][1] is None:
+            found[-1].ends_the_seating_drive = True
+        elif found[-1].length is None:
             # A length is that of the figure before it, on its line or the
             # line above; one that has its own, or no figure before it, is
             # not read.
-            found[-1] = (found[-1][0], int(part["length"]), found[-1][2])
+            found[-1].length = int(part["length"])
     if not found:
         return None, 0
-    seated_at = next((place for place, (*_, ended) in enumerate(found) if ended), None)
-    blows = [count for count, _, _ in found]
+    # The place of the figure that ends the seating drive, if one does.
+    seated_at = None
+    for place, figure in enumerate(found):
+        if figure.ends_the_seating_drive:
+            seated_at = place
+            break
+    blows = [figure.blows for figure in found]
     if seated_at is not None and seated_at + 1 not in _FIGURES_OF_A_SEATING_DRIVE:
         return None, sum(blows)
-    step = (
-        SEATING_DRIVE_MM / (seated_at + 1)
-        if seated_at is not None and seated_at > 0
-        else SEATING_DRIVE_MM
-        if seated_at is None and len(found) == 3
-        else USUAL_INCREMENT_MM
-    )
-    lengths = [
-        length
-        if length is not None
-        else SEATING_DRIVE_MM
-        if seated_at == 0 and place == 0
-        else step
-        for place, (_, length, _) in enumerate(found)
-    ]
+    # The length of each figure that has none written after it.
+    if seated_at is not None and seated_at > 0:
+        # Two or six figures share the seating drive.
+        step = SEATING_DRIVE_MM / (seated_at + 1)
+    elif seated_at is None and len(found) == 3:
+        # Three figures without "//": each is a drive of 150 mm.
+        step = SEATING_DRIVE_MM
+    else:
+        step = USUAL_INCREMENT_MM
+    lengths = []
+    for place, figure in enumerate(found):
+        if figure.length is not None:
+            lengths.append(figure.length)
+        elif seated_at == 0 and place == 0:
+            # One figure before "//" is the whole seating drive.
+            lengths.append(SEATING_DRIVE_MM)
+        else:
+            lengths.append(step)
     return read_drive(blows, lengths), sum(blows)
 
 
