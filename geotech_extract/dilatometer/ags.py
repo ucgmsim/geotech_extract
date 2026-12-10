@@ -103,7 +103,6 @@ P1_ABOVE_B = (
 
 _KEYS = (("LOCA_ID", "DMTG_TESN", "DMTT_DPTH"), ("PointID", "ItemKey", "Depth"))
 _DEPTH_WITHOUT_A_UNIT = "Depth"
-_KPA_OF = (1.0, 100.0)
 _OF_A_READING = (
     *READINGS,
     *PRESSURES,
@@ -524,10 +523,10 @@ def _in_kpa(
     holding, checked = setup.units_that_hold(
         readings,
         calibration_b,
-        _KPA_OF,
+        setup.KPA_OF.values(),
         lambda factor, b: [
             (_scaled(readings, factor), setup.scaled(b, of_the_calibration))
-            for of_the_calibration in _KPA_OF
+            for of_the_calibration in setup.KPA_OF.values()
         ],
     )
     if len(holding) != 1:
@@ -563,7 +562,7 @@ def _p1_above_b(
         as headed in the unit its heading states (kPa, or bar of 100 kPa);
         a B of another unit is not compared.
     """
-    of_the_heading = {"kpa": 1.0, "bar": 100.0}.get(unit_of_b.strip().lower())
+    of_the_heading = setup.KPA_OF.get(unit_of_b.strip().lower())
     pairs = []
     for headed_reading, settled_reading in zip(as_headed, in_kpa, strict=True):
         b, p1 = settled_reading.measured[1], settled_reading.measured[4]

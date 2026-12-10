@@ -87,9 +87,9 @@ _KIND_OF_AN_ORIGIN = {
 _COLLAPSED = "hole collapse"
 _UNKNOWN = "unknown"
 
-# How far a corrected pressure may lie from what the readings and the
-# calibrations give, in kPa: the files write whole kilopascals.
-_KPA_OF = {"kpa": 1.0, "bar": 100.0}
+KPA_OF = {"kpa": 1.0, "bar": 100.0}
+"""The units a dilatometer file states its pressures in, by name in lower case,
+each with how many kPa one of it is."""
 
 
 @dataclass(frozen=True)
@@ -506,13 +506,13 @@ def calibrations_borne_out(
     """
     if calibration_a is None or calibration_b is None:
         return None, None, ""
-    stated = _KPA_OF.get(unit.lower())
+    stated = KPA_OF.get(unit.lower())
     if stated is None and unit:
         return None, None, f"the calibrations are headed {unit}: not stored"
     holding, checked = units_that_hold(
         readings,
         calibration_b,
-        _KPA_OF.values(),
+        KPA_OF.values(),
         lambda factor, b: [(readings, scaled(b, factor))],
     )
     if len(holding) != 1:
