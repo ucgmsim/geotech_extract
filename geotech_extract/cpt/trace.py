@@ -585,6 +585,8 @@ def read_trace(
     stated: list[str] = []
     for quantity in _MEASURED:
         column = table.columns.get(quantity)
+        # _stated_factor covers a column with no unit too: the unit is asked
+        # here so that the type checker knows it is text in the note below.
         if column is None or column.unit is None:
             continue
         factor = _stated_factor(column)
