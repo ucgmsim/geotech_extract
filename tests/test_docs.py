@@ -46,7 +46,6 @@ PAGES_NOT_YET_WRITTEN = {
     "docs/tasks/recover-a-stopped-sync.md",
     "docs/tasks/adapt-to-an-api-change.md",
     "docs/changing-the-code.md",
-    "docs/how-it-works.md",
 }
 """Pages that the map already links but nobody has written yet, as paths from
 the root of the repository. A link to one of them is not a dead link. Whoever
