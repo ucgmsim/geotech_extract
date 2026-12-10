@@ -2,23 +2,29 @@
 
 Each part of the page is done here as the page tells a reader to do it, on
 the made-up records of the practice workspace: record 3, a borehole with an
-AGS file, and record 4, a borehole with a PDF log. What the page shows
+AGS file, and record 4, a borehole with a PDF log. The commands are those
+of the page: the lines of "Keep a copy", the ``gex`` lines of a step, and
+the ``gex`` commands of "How to check the result", in their order, with
+the folders in the order that the page gives them. What the page shows
 after a script or a command is what it printed (see ``_not_printed`` and
-``_printed_together`` of ``tests/test_docs.py``). The lines that the page
-adds to the code are put in place for the test with ``monkeypatch``: the
-workers of the stage are made by fork, so they read the code as the test
-left it.
+``_printed_together`` of ``tests/test_docs.py``).
+
+The lines that the page adds to the code are put into the text of the
+module, where the page says, and the module so changed is run in place of
+the module of the package (``monkeypatch``). The workers of the stage are
+made by fork, so they run it too.
 """
 
 import contextlib
 import re
+import shlex
 import shutil
 import sqlite3
-import textwrap
+import subprocess
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -33,9 +39,13 @@ from geotech_extract.workspace import Workspace
 from tests.borehole import synthetic
 from tests.synthetic_workspace import AGS_BOREHOLE, PDF_BOREHOLE
 from tests.test_docs import (
+    _HEADING,
     ROOT,
     Block,
+    _code_spans,
+    _command_lines,
     _fenced_blocks,
+    _gex_words,
     _not_printed,
     _printed_together,
     _prose,
@@ -49,29 +59,68 @@ pytestmark = pytest.mark.filterwarnings(
 RECIPE = ROOT / "docs" / "tasks" / "add-an-ags-heading-or-a-pdf-form.md"
 INVESTIGATION = "Site A [BH01]"
 """The investigation name of record 3, which names its hole."""
-OTHER_HEADINGS = {'"ISPT_NVAL"': '"ISPT_N"', '"ISPT_MAIN"': '"ISPT_BLOWS"'}
-"""The two headings that the page makes unknown, and their other names."""
+WORKSPACE = "my-workspace"
+BEFORE = "my-workspace-before"
 
 
 def _copy(practice_built: SimpleNamespace, folder: Path) -> Workspace:
-    """Copy the practice workspace, built, as the page's ``my-workspace``."""
-    workspace = Workspace(folder)
+    """Copy the practice workspace, built, as the page's ``my-workspace`` in a folder."""
+    workspace = Workspace(folder / WORKSPACE)
     shutil.copytree(practice_built.workspace.root, workspace.root)
     return workspace
 
 
-def _gex(*words: str) -> str:
-    """Run one ``gex`` command that succeeds, and give what it printed."""
-    result = CliRunner().invoke(app, list(words))
-    assert result.exit_code == 0, result.output
+def _subcommand(command: str) -> str:
+    """Give the command of ``gex`` that a command line runs, such as ``extract``."""
+    words = _gex_words(command)
+    assert words, command
+    return words[0]
+
+
+def _gex(command: str, folder: Path) -> str:
+    """Run a ``gex`` command of the page in a folder, and give what it printed.
+
+    The folders of the page, ``my-workspace`` and ``my-workspace-before``,
+    are those of the folder. ``gex compare`` finds a difference (1); every
+    other command succeeds.
+    """
+    words = _gex_words(command)
+    assert words is not None, command
+    named = {WORKSPACE: str(folder / WORKSPACE), BEFORE: str(folder / BEFORE)}
+    result = CliRunner().invoke(app, [named.get(word, word) for word in words])
+    assert result.exit_code == (1 if words[0] == "compare" else 0), result.output
     return result.output
 
 
-def _compare(before: Workspace, after: Workspace) -> str:
-    """Run ``gex compare``, which finds a difference, and give what it printed."""
-    result = CliRunner().invoke(app, ["compare", str(before.root), str(after.root)])
-    assert result.exit_code == 1, result.output
-    return result.output
+def _section(heading: str) -> tuple[int, int]:
+    """Give the first and the last line of the page under a heading, before the next."""
+    lines = _prose(RECIPE).split("\n")
+    first = next(
+        number
+        for number, line in enumerate(lines, start=1)
+        if (found := _HEADING.match(line)) and found.group(1) == heading
+    )
+    last = next(
+        (
+            number - 1
+            for number, line in enumerate(lines, start=1)
+            if number > first and _HEADING.match(line)
+        ),
+        len(lines),
+    )
+    return first, last
+
+
+def _prose_of(heading: str) -> str:
+    """Give the sentences under a heading, each run of spaces and line ends one space."""
+    first, last = _section(heading)
+    return " ".join(" ".join(_prose(RECIPE).split("\n")[first - 1 : last]).split())
+
+
+def _spans_of(heading: str) -> list[str]:
+    """Give the pieces of code of the sentences under a heading, in order."""
+    first, last = _section(heading)
+    return [code for line, code in _code_spans(RECIPE) if first <= line <= last]
 
 
 def _block(heading: str, language: str, holding: str = "") -> Block:
@@ -84,6 +133,11 @@ def _block(heading: str, language: str, holding: str = "") -> Block:
         and holding in block.text
     ]
     return block
+
+
+def _commands(heading: str) -> list[str]:
+    """Give the command lines of the shell block under a heading."""
+    return [command for _, command in _command_lines(_block(heading, "bash"))]
 
 
 def _shown_after(script: Block) -> Block:
@@ -104,7 +158,7 @@ def _run(
     ``my-workspace`` in it is the workspace; ``nzgd_id`` is put in place of
     the id of the record that the script names.
     """
-    text = script.text.replace("my-workspace", str(workspace.root))
+    text = script.text.replace(WORKSPACE, str(workspace.root))
     if nzgd_id is not None:
         text = re.sub(
             r"^NZGD_ID = \d+", f"NZGD_ID = {nzgd_id}", text, flags=re.MULTILINE
@@ -118,22 +172,58 @@ def _first_script() -> Block:
     return next(block for block in _fenced_blocks(RECIPE) if block.language == "python")
 
 
-def _shown(shown: Block, printed: str, workspace: Workspace | None = None) -> None:
+def _shown(shown: Block, printed: str) -> None:
     """Assert that the lines of a shown block are lines of what was printed, together."""
-    text = shown.text
-    if workspace is not None:
-        text = text.replace("my-workspace", str(workspace.root))
-    assert _printed_together(text, printed), (
+    assert _printed_together(shown.text, printed), (
         f"{RECIPE.name}, line {shown.line}: printed was\n{printed}"
     )
 
 
-def _edit(path: Path, replacements: dict[str, str]) -> None:
+def _edit(path: Path, replacements: Sequence[tuple[str, str]]) -> None:
     text = path.read_bytes().decode("ascii")
-    for old, new in replacements.items():
+    for old, new in replacements:
         assert old in text, old
         text = text.replace(old, new)
     path.write_bytes(text.encode("ascii"))
+
+
+def _keep_a_copy(folder: Path) -> None:
+    """Run the lines of "Keep a copy" in the folder that holds ``my-workspace``."""
+    for command in _commands("Keep a copy"):
+        subprocess.run(shlex.split(command), cwd=folder, check=True)
+
+
+def _check_the_result(folder: Path) -> str:
+    """Run the ``gex`` commands of "How to check the result", in their order.
+
+    ``retired`` is the number of rows of ``retired_id`` in the copy, as step
+    3 says, and ``retired_id`` has no row only after.
+
+    Returns
+    -------
+    str
+        What ``gex compare`` printed.
+    """
+    commands = {
+        _subcommand(code): code
+        for code in _spans_of("How to check the result")
+        if code.startswith("gex ") and WORKSPACE in code
+    }
+    assert list(commands) == ["extract", "compare", "build-db", "curate"]
+    printed = {name: _gex(command, folder) for name, command in commands.items()}
+    copy, built = (
+        folder / name / "databases" / "as_extracted.db" for name in (BEFORE, WORKSPACE)
+    )
+    retired = []
+    for database in (copy, built):
+        with contextlib.closing(
+            sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+        ) as con:
+            rows = "SELECT kind, id, record_id, was, reason FROM retired_id"
+            retired.append(set(con.execute(rows).fetchall()))
+    assert f"retired={len(retired[0])}," in printed["build-db"]
+    assert retired[1] <= retired[0], "rows of retired_id only after"
+    return printed["compare"]
 
 
 def _n_values(workspace: Workspace) -> list[int | None]:
@@ -156,6 +246,32 @@ def _parameters() -> BoreholeParameters:
     return borehole_parameters(load_defaults()["parameters"])
 
 
+def _changed(module: ModuleType, changes: Sequence[tuple[str, str]]) -> dict:
+    """Give the names of a module whose text is changed, each old text for its new.
+
+    Each old text stands once in the module. The module so changed is run
+    under the module's own name, and gives its names.
+    """
+    source = Path(str(module.__file__)).read_text()
+    for old, new in changes:
+        assert source.count(old) == 1, old
+        source = source.replace(old, new)
+    names = {"__name__": module.__name__, "__file__": module.__file__}
+    exec(compile(source, str(module.__file__), "exec"), names)  # noqa: S102
+    return names
+
+
+def _change(
+    module: ModuleType,
+    changes: Sequence[tuple[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Run a module, changed as ``_changed`` says, in place of the module."""
+    for name, value in _changed(module, changes).items():
+        if not name.startswith("__"):
+            monkeypatch.setattr(module, name, value, raising=False)
+
+
 def _test_of_the_page() -> Callable[..., object]:
     """Give the test that step 3 of the AGS part adds, defined from its block."""
     block = _block(
@@ -173,6 +289,36 @@ def _test_of_the_page() -> Callable[..., object]:
     return test
 
 
+def _the_headings_made_unknown() -> list[tuple[str, str]]:
+    """Give the headings that step 1 of the AGS part renames, each with its new name."""
+    spans = [
+        code
+        for code in _spans_of("1. See which heading was not read")
+        if re.fullmatch(r'"ISPT_\w+"', code)
+    ]
+    assert len(spans) == 4, spans
+    return [(spans[0], spans[1]), (spans[2], spans[3])]
+
+
+def _the_lines_that_teach_the_heading() -> list[tuple[str, str]]:
+    """Give the page's two additions to ags_miner.py, each as an old text and its new.
+
+    The list goes under the list ``ISPT_COLUMNS``; the lines that use it
+    go under the line that the excerpt of the page shows.
+    """
+    heading = "3. Write the test first, then teach the heading"
+    constant = _block(heading, "text", "OTHER_NAMES_OF_ISPT_HEADINGS = ").text
+    lines = _block(heading, "text", 'if "ISPT" in tables').text
+    under = _block(heading, "py").text
+    source = Path(str(ags_miner.__file__)).read_text()
+    columns = re.search(r"^ISPT_COLUMNS = \[\n(?:.*\n)*?\]\n", source, re.MULTILINE)
+    assert columns is not None
+    return [
+        (columns.group(), f"{columns.group()}\n{constant}"),
+        (under, f"{under}{lines}"),
+    ]
+
+
 def test_a_heading_of_the_page_is_not_read_then_taught_as_the_page_shows(
     practice_built: SimpleNamespace,
     tmp_path: Path,
@@ -183,21 +329,21 @@ def test_a_heading_of_the_page_is_not_read_then_taught_as_the_page_shows(
 
     Step 1: the stage says nothing, the tests are kept without a count, and
     the two scripts print what the page shows. Step 3: the page's test
-    fails, and passes with the page's lines. Step 4: ``gex compare`` prints
-    what the page shows, and the N values are in the database.
+    fails, and passes with the page's lines; a group that has both names
+    keeps the heading of the map. Step 4: ``gex compare`` prints what the
+    page shows, and the N values in the database are those the page gives.
     """
-    workspace = _copy(practice_built, tmp_path / "my-workspace")
+    workspace = _copy(practice_built, tmp_path)
     ags_file = workspace.files_dir / str(AGS_BOREHOLE) / "Borehole_3.ags"
-    heading_line = ags_file.read_bytes().decode("ascii").split("\r\n")[1]
-    assert all(old in heading_line for old in OTHER_HEADINGS), "the second line"
-    _edit(ags_file, OTHER_HEADINGS)
-
-    printed = _gex("extract", str(workspace.root), "--only", "spt")
-    assert "ISPT_N" not in printed
-    _gex("build-db", str(workspace.root))
-    _gex("curate", str(workspace.root))
+    unknown = _the_headings_made_unknown()
+    assert "On its second line" in _prose_of("1. See which heading was not read")
+    second_line = ags_file.read_bytes().decode("ascii").split("\r\n")[1]
+    assert all(old in second_line for old, _ in unknown)
+    _edit(ags_file, unknown)
 
     heading = "1. See which heading was not read"
+    for command in _commands(heading):
+        assert "ISPT_N" not in _gex(command, tmp_path)
     printed = _run(_first_script(), workspace, capsys)
     assert "   extracted_spt_measurements: 1" in printed.splitlines()
     _shown(_block(heading, "text", "AGS result:"), printed)
@@ -205,62 +351,114 @@ def test_a_heading_of_the_page_is_not_read_then_taught_as_the_page_shows(
     headings = _block(heading, "python", "load_ags_tables")
     _shown(_shown_after(headings), _run(headings, workspace, capsys))
 
-    before = Workspace(tmp_path / "my-workspace-before")
-    shutil.copytree(workspace.root, before.root)
+    _keep_a_copy(tmp_path)
     test_of_the_page = _test_of_the_page()
     with pytest.raises(AssertionError):
         test_of_the_page(tmp_path / "first", _parameters())
-
-    lines = textwrap.dedent(
-        _block("3. Write the test first, then teach the heading", "text").text
-    )
-    readable_groups = ags_miner._readable_groups
-
-    def taught(ags_file: Path, data: bytes | None) -> dict[str, pd.DataFrame]:
-        tables = readable_groups(ags_file, data)
-        exec(compile(lines, str(RECIPE), "exec"), {"tables": tables})  # noqa: S102
-        return tables
-
-    monkeypatch.setattr(ags_miner, "_readable_groups", taught)
+    _change(ags_miner, _the_lines_that_teach_the_heading(), monkeypatch)
     test_of_the_page(tmp_path / "second", _parameters())
+    # A file with ISPT_N beside ISPT_NVAL keeps the counts of ISPT_NVAL.
+    both = synthetic.write_two_borehole_ags(tmp_path / "both" / "Borehole_7.ags")
+    lines = both.read_bytes().decode("ascii").split("\r\n")
+    added = ['"ISPT_N"', '""', '"X"', *['"99"'] * 3]
+    lines[1:7] = [
+        f"{line},{cell}" for line, cell in zip(lines[1:7], added, strict=True)
+    ]
+    both.write_bytes("\r\n".join(lines).encode("ascii"))
+    result = ags_miner.process_borehole(7, both, INVESTIGATION, _parameters())
+    assert [test.nval for test in result.report.tests] == ["12", "25"]
 
-    _gex("extract", str(workspace.root), "--only", "spt")
-    _shown(
-        _block("4. Check the heading", "text"), _compare(before, workspace), workspace
-    )
-    assert "retired=0" in _gex("build-db", str(workspace.root))
-    assert _n_values(workspace) == [12, 25]
+    printed = _check_the_result(tmp_path)
+    _shown(_block("4. Check the heading", "text"), printed)
+    n_values = _n_values(workspace)
+    assert n_values == [12, 25]
+    stated = "was empty, and is now {} and {}".format(*n_values)
+    assert stated in _prose_of("4. Check the heading")
 
 
-def test_a_group_without_its_description_drops_the_file_as_the_page_shows(
-    practice_built: SimpleNamespace, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("renamed", "warned"),
+    [
+        ((("GEOL_DESC", "GEOL_DESCRIPTION"),), "could not be mined"),
+        (
+            (
+                ("ISPT_NVAL", "ISPT_N"),
+                ("ISPT_MAIN", "ISPT_BLOWS"),
+                ("ISPT_REP", "ISPT_REPORTED"),
+            ),
+            "no SPT test is kept",
+        ),
+    ],
+    ids=["no GEOL_DESC", "no ISPT_REP"],
+)
+def test_a_file_that_keeps_nothing_says_so_as_the_page_shows(
+    renamed: tuple[tuple[str, str], ...],
+    warned: str,
+    practice_built: SimpleNamespace,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """A GEOL group without GEOL_DESC: six zeros, no result, and the warning shown."""
-    workspace = _copy(practice_built, tmp_path / "my-workspace")
-    ags_file = workspace.files_dir / str(AGS_BOREHOLE) / "Borehole_3.ags"
-    _edit(ags_file, {'"GEOL_DESC"': '"GEOL_DESCRIPTION"'})
+    """A file that gives no SPT test: the flags, and the warning the page names.
 
-    _gex("extract", str(workspace.root), "--only", "spt")
+    Without ``GEOL_DESC`` the file gives nothing: six zeros, no result, and
+    the warning that the page shows. With ``ISPT_REP`` renamed too, the file
+    gives no SPT test, and the warning that the opening of the page names.
+    Each warning holds the words the page says to search the log for.
+    """
+    workspace = _copy(practice_built, tmp_path)
+    ags_file = workspace.files_dir / str(AGS_BOREHOLE) / "Borehole_3.ags"
+    _edit(ags_file, [(f'"{old}"', f'"{new}"') for old, new in renamed])
+
+    _gex(_commands("1. See which heading was not read")[0], tmp_path)
 
     printed = _run(_first_script(), workspace, capsys).splitlines()
-    assert len([line for line in printed if line.endswith(": 0")]) == 6
-    assert not [line for line in printed if line.startswith("AGS result:")]
-    with pytest.warns(UserWarning) as warned:
+    with pytest.warns(UserWarning) as warnings:
         ags_miner.process_borehole_no_exceptions(
             (AGS_BOREHOLE, ags_file, INVESTIGATION), _parameters()
         )
-    (shown,) = [
-        block
-        for block in _fenced_blocks(RECIPE)
-        if block.language == "text" and block.text.startswith("UserWarning:")
+    messages = "\n".join(f"UserWarning: {warning.message}" for warning in warnings)
+    searched = re.search(
+        r"search the log .* for `([^`]+)` and for `([^`]+)`",
+        _prose_of("1. See which heading was not read"),
+    )
+    assert searched is not None
+    assert warned in searched.groups()
+    assert warned in messages
+    if renamed[0][0] == "GEOL_DESC":
+        assert len([line for line in printed if line.endswith(": 0")]) == 6
+        assert not [line for line in printed if line.startswith("AGS result:")]
+        (shown,) = [
+            block
+            for block in _fenced_blocks(RECIPE)
+            if block.language == "text" and block.text.startswith("UserWarning:")
+        ]
+        missing = _not_printed(shown.text, messages)
+        assert not missing, f"{RECIPE.name}, line {shown.line}: not warned: {missing}"
+    else:
+        assert "   extracted_spt_measurements: 0" in printed
+        (bullet,) = [
+            code
+            for code in _spans_of("Add an AGS heading, a PDF form or a record type")
+            if code.startswith(warned)
+        ]
+        assert bullet in messages
+
+
+def _cases_of_the_form() -> list[tuple[str, int]]:
+    """Give the cases that step 3 of the PDF part adds to the test of the forms."""
+    cases = [
+        re.fullmatch(r'\("([^"]+)", (\d+)\),', code)
+        for code in _spans_of("3. Write the test first, then teach the form")
     ]
-    messages = "\n".join(f"UserWarning: {warning.message}" for warning in warned)
-    missing = _not_printed(shown.text, messages)
-    assert not missing, f"{RECIPE.name}, line {shown.line}: not warned: {missing}"
+    return [(case[1], int(case[2])) for case in cases if case is not None]
 
 
-_COUNT_SIGNS = ("(?P<sign>>=|=>|=|>)", "(?P<sign>>=|=>|=|>|:)")
-_OTHER_SIGNS = ("(?:>=|=>|=|>)", "(?:>=|=>|=|>|:)")
+def _the_lines_that_teach_the_form() -> list[tuple[str, str]]:
+    """Give each old text of pdf_log.py with its new one, as the page writes "becomes"."""
+    return re.findall(
+        r"`([^`]+)` becomes `([^`]+)`",
+        _prose_of("3. Write the test first, then teach the form"),
+    )
 
 
 def test_a_form_of_the_page_is_not_read_then_taught_as_the_page_shows(
@@ -271,43 +469,41 @@ def test_a_form_of_the_page_is_not_read_then_taught_as_the_page_shows(
 ) -> None:
     """The PDF part: counts written "N: 12" give no test, then are read.
 
-    The log of record 4 is written again with a colon in each count. The
-    two patterns are changed as step 3 of the part says; then ``gex
-    compare`` names record 4 as step 4 shows.
+    The log of record 4 is written again by the page's script, and the stage
+    run by the page's command. The cases that step 3 adds fail before the
+    page's changes and hold after them; without the last change, the six
+    increments give the first figure. Then ``gex compare`` names record 4
+    as step 4 shows, and its result is that of the practice build.
     """
-    workspace = _copy(practice_built, tmp_path / "my-workspace")
-    texts = [
-        (x, y, text.replace("N = ", "N: ")) for x, y, text in synthetic._PDF_LOG_TEXTS
-    ]
-    assert [text for _, _, text in texts if "N: " in text] == ["N: 12", "N: 25"]
-    synthetic.write_pdf_log(
-        workspace.files_dir / str(PDF_BOREHOLE) / "log_4.pdf", only=texts
-    )
-
-    _gex("extract", str(workspace.root), "--only", "spt")
+    workspace = _copy(practice_built, tmp_path)
+    heading = "1. See which form was not read"
+    _run(_block(heading, "python", "write_pdf_log"), workspace, capsys)
+    for command in _commands(heading):
+        _gex(command, tmp_path)
 
     printed = _run(_first_script(), workspace, capsys, nzgd_id=PDF_BOREHOLE)
-    _shown(_block("1. See which form was not read", "text"), printed)
-    assert pdf_log.blow_count("N: 12") is None
-    assert pdf_log.blow_count("N = 12") == 12
+    _shown(_block(heading, "text"), printed)
+    calls = re.findall(
+        r"`(pdf_log\.blow_count\([^`]*\))` gives (\w+)", _prose_of(heading)
+    )
+    assert len(calls) == 2
+    for call, count in calls:
+        given = eval(call, {"pdf_log": pdf_log})
+        assert given == (None if count == "None" else int(count)), call
 
-    prose = " ".join(_prose(RECIPE).split())
-    for signs in (_COUNT_SIGNS, _OTHER_SIGNS):
-        assert f"`{signs[0]}` becomes `{signs[1]}`" in prose
-    before = Workspace(tmp_path / "my-workspace-before")
-    shutil.copytree(workspace.root, before.root)
-    for name, (old, new) in (
-        ("_COUNT", _COUNT_SIGNS),
-        ("_SIGN_OF_A_COUNT", _OTHER_SIGNS),
-    ):
-        pattern = getattr(pdf_log, name).pattern
-        assert pattern.count(old) == 1, name
-        monkeypatch.setattr(pdf_log, name, re.compile(pattern.replace(old, new)))
-    assert pdf_log.blow_count("N: 12") == 12
+    _keep_a_copy(tmp_path)
+    cases = _cases_of_the_form()
+    assert cases == [("N: 12", 12), ("N: 2,3/3,3,3,3", 12)]
+    assert all(pdf_log.blow_count(text) != count for text, count in cases)
+    changes = _the_lines_that_teach_the_form()
+    assert len(changes) == 3
+    without_the_last = _changed(pdf_log, changes[:2])["blow_count"]
+    assert without_the_last("N: 2,3/3,3,3,3") == 2
+    _change(pdf_log, changes, monkeypatch)
+    assert all(pdf_log.blow_count(text) == count for text, count in cases)
     assert pdf_log.blow_count("S: 3") == 3
 
-    _gex("extract", str(workspace.root), "--only", "spt")
-    _shown(_block("4. Check the form", "text"), _compare(before, workspace))
+    _shown(_block("4. Check the form", "text"), _check_the_result(tmp_path))
     results = Layout(workspace).spt_results_dir / "pdf" / f"{PDF_BOREHOLE}.json"
     built = Layout(practice_built.workspace).spt_results_dir / "pdf" / results.name
     assert results.read_bytes() == built.read_bytes()
@@ -329,10 +525,10 @@ def test_a_type_of_the_page_is_read_once_listed_as_the_page_shows(
     In a copy of the catalog, record 4 has the made-up type of the page,
     and the copy is indexed again, so the stage does not read the record.
     The lines of the page added to ``config.toml`` make ``gex build-db``
-    refuse as the page shows, and, once the stage is extracted again, ``gex
-    compare`` names record 4 and the setting.
+    refuse as the page shows; the checks of the page then name record 4 and
+    the setting.
     """
-    workspace = _copy(practice_built, tmp_path / "my-workspace")
+    workspace = _copy(practice_built, tmp_path)
     added = _block("3. Write the test first, then list it", "toml").text
     (practice_type,) = re.findall(r'"([^"]+)"', added)
     configured = workspace.config_path.read_text()
@@ -342,16 +538,15 @@ def test_a_type_of_the_page_is_read_once_listed_as_the_page_shows(
     records.to_csv(tmp_path / "catalog.csv.gz", index=False)
     configured = configured.replace(catalog, str(tmp_path / "catalog.csv.gz"))
     workspace.config_path.write_text(configured)
-    _gex("index", str(workspace.root))
-    _gex("extract", str(workspace.root))
+    for command in (f"gex index {WORKSPACE}", f"gex extract {WORKSPACE}"):
+        _gex(command, tmp_path)
     script = _block("1. See which type was not read", "python")
     printed = _run(script, workspace, capsys).splitlines()
     assert [line.split() for line in printed if practice_type in line] == [
         ["BH", *practice_type.split(), "1"]
     ]
 
-    before = Workspace(tmp_path / "my-workspace-before")
-    shutil.copytree(workspace.root, before.root)
+    _keep_a_copy(tmp_path)
     with workspace.config_path.open("a") as config:
         config.write("\n" + added)
     refused = CliRunner().invoke(app, ["build-db", str(workspace.root)])
@@ -360,8 +555,7 @@ def test_a_type_of_the_page_is_read_once_listed_as_the_page_shows(
     missing = _not_printed(shown.text, refused.output)
     assert not missing, f"{RECIPE.name}, line {shown.line}: printed {refused.output}"
 
-    _gex("extract", str(workspace.root), "--only", "spt")
-    printed = _compare(before, workspace)
+    printed = _check_the_result(tmp_path)
     assert "  records only in B: 4" in printed.splitlines()
     _shown(_block("4. Check the type", "text"), printed)
 
@@ -369,7 +563,7 @@ def test_a_type_of_the_page_is_read_once_listed_as_the_page_shows(
 def test_a_setting_written_wrong_is_refused_as_the_page_shows(
     practice_built: SimpleNamespace, tmp_path: Path
 ) -> None:
-    workspace = _copy(practice_built, tmp_path / "my-workspace")
+    workspace = _copy(practice_built, tmp_path)
     with workspace.config_path.open("a") as config:
         config.write('\n[parameters.borehole]\nrecord_type = ["Practice boring"]\n')
 
@@ -377,6 +571,6 @@ def test_a_setting_written_wrong_is_refused_as_the_page_shows(
 
     assert refused.exit_code != 0
     shown = _block("A setting that is not known", "text")
-    text = shown.text.replace("my-workspace", str(workspace.root))
+    text = shown.text.replace(WORKSPACE, str(workspace.root))
     missing = _not_printed(text, refused.output)
     assert not missing, f"{RECIPE.name}, line {shown.line}: not printed: {missing}"
