@@ -6,7 +6,10 @@ files (:meth:`NzgdApi.page`), whether one record is still there
 (:meth:`NzgdApi.record_exists`), and the signed links to the blobs of a
 record's files (:meth:`NzgdApi.files`). It sends one request at a time,
 keeps to the rate limit, and checks the shape of each answer. An answer of
-another shape stops the run, with words that say what was expected.
+another shape is :class:`UnexpectedAnswer`, with words that say what was
+expected, and it stops the run. The one exception is the answer with the
+links of a record: the fetch and ``gex sync verify`` note the event
+``links not had``, and go on.
 
 Where it sits in a run: ``common.make_client`` makes the client. The listing
 (``listing.list_all``) asks for the count and the pages; ``run.py`` asks

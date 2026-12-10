@@ -6,10 +6,11 @@ file asks the file store for one blob at a time: what it is
 run downloads (``sync/fetch.py``), and ``gex sync verify`` asks with a HEAD
 (``sync/check.py``); each makes its :class:`Blobs` in ``sync/run.py`` or
 ``sync/verify.py``. Change this file when the file store answers in another
-way: other headers, or other statuses. A file that cannot be had is not
-fetched, and the run goes on: the words of a :class:`BlobError` in the
-report begin ``GET <host>:`` or ``HEAD <host>:`` (the host only, no path),
-and come from here.
+way: other headers, or other statuses. A blob that cannot be had now is a
+:class:`BlobError`: its file is not fetched (or, in a verify, not
+checked), and the run goes on. Its words in the report begin
+``GET <host>:`` or ``HEAD <host>:`` (the host only, no path), and come from
+here.
 
 The details follow. The API gives a signed link to each blob
 (``NzgdApi.files``), good for a few minutes. :class:`Blobs` asks for one
