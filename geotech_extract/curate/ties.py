@@ -24,8 +24,9 @@ word that names no sounding: add such a word to ``GENERIC_WORDS``. Why a
 sheet of values goes by its name: docs/methods/curation.md, rule 7.
 
 Be careful: the README lists the generic words one by one (in "What
-curation decides"), and no test keeps that list equal to
-``GENERIC_WORDS``: change both.
+curation decides"), and
+``test_the_generic_words_of_the_readme_are_those_of_the_code`` fails
+when that list is not equal to ``GENERIC_WORDS``: change both.
 """
 
 import re
