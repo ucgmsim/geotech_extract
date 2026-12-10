@@ -601,7 +601,7 @@ def test_a_reading_without_fs_is_kept_with_the_default_weight_and_no_fs() -> Non
     whole = example(8.0, 0.05, 0.05, 6.0, 1.0)
 
     assert state.depth_m.size == 12
-    assert sounding["depth_m"].size == 12
+    assert state.depth_m.size == sounding["depth_m"].size
     assert np.isnan(state.fs_kpa[-2:]).all()
     # Audit section 10: the default where the equation of Robertson and Cabal
     # (2010) cannot be taken, and counted.
