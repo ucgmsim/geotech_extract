@@ -83,10 +83,11 @@ Its maintainers are researchers who write Python now and then.
    model's API, or a script that calls one), and never put it in a commit,
    a test or an issue. In what you report, never write a name, an address,
    a file name or a sheet name; record ids, counts, names of columns and
-   the numbers of a reading are fine. To compare two extractions, give
-   `gex compare` the option `--no-values`. Tests use made-up records only,
-   such as those of `tests/synthetic_workspace.py`. Why: personal data must not
-   leave the group, and this repository may become public.
+   the numbers of a reading are fine. To compare two extractions or two
+   databases, give `gex compare` the option `--no-values`. Tests use
+   made-up records only, such as those of `tests/synthetic_workspace.py`.
+   Why: personal data must not leave the group, and this repository will
+   be public.
 8. **Nothing that the package stores changes** without a decision of a
    person, an entry in [CHANGELOG.md](CHANGELOG.md) and a proof: the
    results and the databases compared before and after the change. Run a
@@ -139,7 +140,7 @@ Its maintainers are researchers who write Python now and then.
   link to an assistant's session in a commit, such as a line that begins
   Claude-Session: and that your harness may ask you to add: the test
   `tests/test_repo_hygiene.py::test_commit_messages_have_no_session_links`
-  refuses it. Why: the history is read by people, and may become public.
+  refuses it. Why: the history is read by people, and will be public.
 - **The guides are part of the change.** A renamed function, option,
   table or column makes `tests/test_docs.py` fail: change the guides in the
   same commit. A new option goes into the README and into the recipe that
