@@ -24,7 +24,7 @@ AUDIT_REL = 5e-5
         ("clay", 59.066, 216.82),
     ],
 )
-def test_brandenberg_matches_the_audits_worked_example(
+def test_brandenberg_matches_the_worked_example(
     group: str, stress_kpa: float, expected: float
 ) -> None:
     value = spt_correlations.brandenberg_2010(N60_EXAMPLE, stress_kpa, group)
@@ -47,7 +47,7 @@ def test_brandenberg_matches_the_audits_worked_example(
         ("clay", 20, N60_EXAMPLE, 59.066, 230.66),
     ],
 )
-def test_kwak_matches_the_audits_worked_examples(
+def test_kwak_matches_the_worked_examples(
     group: str, n_value: float, n60: float, stress_kpa: float, expected: float
 ) -> None:
     value = spt_correlations.kwak_2015(n60, n_value, stress_kpa, group)
@@ -56,7 +56,7 @@ def test_kwak_matches_the_audits_worked_examples(
 
 @pytest.mark.parametrize("group", list(spt_correlations.KWAK_COEFFICIENTS))
 @pytest.mark.parametrize("n60", [0.0, 5.0])
-def test_kwak_at_n_0_matches_the_audits_worked_example(group: str, n60: float) -> None:
+def test_kwak_at_n_0_matches_the_worked_example(group: str, n60: float) -> None:
     # Section 13 ("Push, N = 0, s'v 59.066": 106.87); Kwak et al. (2015),
     # Table 4 (p. 1925), the push case, one row for SG1-7: b0 4.537, b1 0,
     # b2 0.033. Whatever the group, and N60 is not taken.
@@ -224,7 +224,7 @@ def test_every_row_of_kwak_table_3_from_50(group: str, stress_kpa: float) -> Non
     assert value == pytest.approx(expected, rel=1e-6)
 
 
-def test_kwak_silt_refusal_row_matches_the_audit() -> None:
+def test_kwak_silt_refusal_row_matches_the_worked_example() -> None:
     # audit_numbers_output.txt line 123: SG4 silt N = 60, 237.65 at 69.676 kPa.
     value = spt_correlations.kwak_2015(N60_REFUSAL, 60.0, 69.676, "silt")
     assert value == pytest.approx(237.65, rel=AUDIT_REL)

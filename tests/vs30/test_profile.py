@@ -335,7 +335,7 @@ def test_the_standard_deviation_takes_boore_2011s_slope() -> None:
         ("2011", 5, 0.3392),
     ],
 )
-def test_the_sigmas_give_the_audits_standard_deviations(
+def test_the_sigmas_give_the_old_codes_standard_deviations(
     table: str, row_m: int, printed: float
 ) -> None:
     if table == "2004":

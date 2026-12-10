@@ -35,7 +35,7 @@ def soil_types_of_the_database() -> set[str]:
 # N60
 
 
-def test_n60_of_the_audits_example() -> None:
+def test_n60_of_the_worked_example() -> None:
     # Audit section 12 (and audit_numbers_output.txt): N = 20 at 5.0 m, an
     # energy ratio of 75 %, a borehole of 150 mm: 20 x 1.25 x 1.05 x 0.85.
     # Youd and Idriss (2001) Table 2: CE = ER/60, CB 1.05 at 150 mm, CR 0.85
@@ -499,7 +499,7 @@ def test_a_layer_that_cannot_be_used_is_refused(
         ("silt", 61.762),
     ],
 )
-def test_the_stress_of_the_audits_example(soil: str, stress_kpa: float) -> None:
+def test_the_stress_of_the_worked_example(soil: str, stress_kpa: float) -> None:
     found = spt.effective_stress_at_kpa(
         5.3048,
         soil_log((0.0, soil)),

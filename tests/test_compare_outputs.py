@@ -73,7 +73,7 @@ def _all_files(folder: Path) -> int:
     return sum(1 for path in folder.rglob("*") if path.is_file())
 
 
-def test_the_constants_are_those_of_the_plan() -> None:
+def test_the_constants_keep_their_values() -> None:
     assert LEFT_OUT_OF_STATEMENTS == (
         "started_at",
         "ended_at",

@@ -130,7 +130,7 @@ def test_a_kind_of_test_is_found_by_its_word() -> None:
         shape.kind_of_test("record")
 
 
-def test_the_tables_of_the_design_are_all_declared() -> None:
+def test_the_tables_of_the_databases_are_all_declared() -> None:
     assert {table.name for table in shape.TABLES} == {
         "record",
         "cpt",
@@ -181,7 +181,7 @@ def test_the_sounding_keeps_the_measured_level_apart_from_the_assumed() -> None:
     assert "has_cpt_data" not in names
 
 
-def test_a_dilatometer_test_has_the_columns_of_the_design() -> None:
+def test_a_dilatometer_test_has_its_columns_in_order() -> None:
     assert _columns("dilatometer") == [
         "dilatometer_id",
         "record_id",

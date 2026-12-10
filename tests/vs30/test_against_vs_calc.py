@@ -716,7 +716,7 @@ def test_the_package_does_not_import_vs_calc() -> None:
 # The audit's examples, through the harness
 
 
-def test_the_harness_gives_the_audits_figures_for_its_examples(
+def test_the_harness_gives_the_figures_of_the_worked_examples(
     cone_readings: pd.DataFrame,
 ) -> None:
     examples = cone_readings[cone_readings["seed"] == AUDIT]

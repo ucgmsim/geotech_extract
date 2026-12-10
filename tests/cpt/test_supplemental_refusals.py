@@ -566,7 +566,7 @@ def test_reasons_under_their_label(text: str, reason: str) -> None:
         ),
     ],
 )
-def test_wordings_that_the_review_found_mis_classed(
+def test_wordings_that_a_review_found_mis_classed(
     text: str, reason: str | None
 ) -> None:
     found = supplemental.reason_of(text, under_its_label=False)

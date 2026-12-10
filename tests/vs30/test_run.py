@@ -316,7 +316,7 @@ def test_each_sounding_is_read_with_its_readings_and_its_values(
     }
 
 
-def test_water_not_encountered_is_tied_to_a_sounding_by_departure_d2(
+def test_water_not_encountered_is_tied_to_its_sounding(
     build: SimpleNamespace,
 ) -> None:
     """The file says no water was met, gives no level, and the note is the sounding's.
