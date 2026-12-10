@@ -1,5 +1,6 @@
 """The PDF borehole miner on a synthetic one-page log."""
 
+import os
 import warnings
 from pathlib import Path
 
@@ -1200,12 +1201,28 @@ def test_a_file_that_forbids_reading_its_text_is_named_without_its_folder(
     )
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Borehole_9_Rep01.pdf",
+        'a quote\'s "log".pdf',
+        "back\\slash.pdf",
+        "a\ttab.pdf",
+        os.fsdecode(b"not-utf-8-\xff.pdf"),
+    ],
+)
 def test_an_error_that_gives_the_path_of_the_file_is_noted_with_its_name_only(
     tmp_path: Path,
     default_parameters: BoreholeParameters,
+    name: str,
 ) -> None:
-    """The system's own errors give the whole path of the file they failed on."""
-    missing = tmp_path / "Borehole_9_Rep01.pdf"
+    """The system's own errors give the whole path of the file they failed on.
+
+    They write it as Python writes text, with escapes for a quote, a
+    backslash, a tab or a byte that is not UTF-8: the line printed gives
+    the error's own words without the file, whatever its name.
+    """
+    missing = tmp_path / name
 
     with pytest.warns(UserWarning) as warned:
         report = miner.process_borehole_no_exceptions(
@@ -1214,11 +1231,11 @@ def test_an_error_that_gives_the_path_of_the_file_is_noted_with_its_name_only(
         )
 
     assert report.note.startswith("the file could not be read: ")
-    assert "Borehole_9_Rep01.pdf" in report.note
-    assert str(tmp_path) not in report.note
+    if name == "Borehole_9_Rep01.pdf":
+        assert name in report.note
+        assert str(tmp_path) not in report.note
     (printed,) = [str(warning.message) for warning in warned]
     assert printed == (
-        f"record {RECORD}: a PDF log could not be read ([Errno 2] No such file or"
-        " directory: 'the file'); the report of the pages, pdf_pages.csv, names"
-        " the file"
+        f"record {RECORD}: a PDF log could not be read (No such file or"
+        " directory); the report of the pages, pdf_pages.csv, names the file"
     )

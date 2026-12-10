@@ -556,10 +556,15 @@ def process_borehole_no_exceptions(
         )
     except Exception as e:
         # The line printed names the record, not the file: a file's name can
-        # hold a person's name or an address. The error's words can give the
-        # file's path (an error of the system) or its name.
-        printed = str(e).replace(str(report), "the file")
-        printed = printed.replace(report.name, "the file")
+        # hold a person's name or an address. An error of the system that
+        # names a file writes it with escapes (a quote, a tab, a byte that is
+        # not UTF-8), so only its own words are printed; another error's
+        # words can give the file's path or its name.
+        if isinstance(e, OSError) and e.filename is not None:
+            printed = e.strerror or type(e).__name__
+        else:
+            printed = str(e).replace(str(report), "the file")
+            printed = printed.replace(report.name, "the file")
         warnings.warn(
             f"record {borehole_id}: a PDF log could not be read ({printed}); the"
             " report of the pages, pdf_pages.csv, names the file"

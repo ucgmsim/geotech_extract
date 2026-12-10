@@ -96,9 +96,14 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     the warning `record <n>: a PDF log could not be read (<why>); the report
     of the pages, pdf_pages.csv, names the file`. It was `Failed to
     data_extraction <the whole path of the file>: <why>`. A file's name can
-    hold a person's name or an address, so the warning names neither the
-    path nor the name: where the words of the error give either, they say
-    `the file`. The note in `pdf_pages.csv` is as before.
+    hold a person's name or an address, and the warning goes to the screen
+    (standard error) and, with the run recipe's command, into
+    `logs/extract.log`, so it names neither the path nor the name: where
+    the words of the error give either, they say `the file`, and an error
+    of the system that names the file gives only its own words, such as
+    `No such file or directory`, since it writes a name with a quote, a
+    backslash, a tab or a byte that is not UTF-8 in another form. The note
+    in `pdf_pages.csv` is as before.
   - The refusal of `gex build-db` of a velocity profile without all its
     readings ends `The two files are not of one run: run gex extract --only
     velocity again.`, as the same refusal of a dilatometer test does.
