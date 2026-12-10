@@ -1,4 +1,4 @@
-"""``gex sync status``: how the sync stands, read without NZGD, the key or writing.
+"""``gex sync status``: how the sync stands, read without NZGD or the key.
 
 :func:`read_status` reads the sync's store and the lock of its data folder
 and says, in one dict, how the sync stands: the last run, its phase, whether
@@ -9,11 +9,16 @@ JSON (``--json``, for a program such as the unattended runner) or as the
 lines of :func:`status_lines` (for a person). The README's section "How the
 sync stands" lists every key.
 
-It sits beside the sync and changes nothing of it: it asks NZGD nothing,
-reads no key, takes no lock (``locks.held_alone`` only looks), and opens the
-store read-only by plain SQL, never through ``store.Store``, which makes a
-missing store and brings an old one to this version. So an account that may
-read the data folder but not write in it can ask.
+It sits beside the sync and never changes the store or its log, never
+waits, asks NZGD nothing and reads no key. It holds the source's lock shared
+for an instant, without waiting, to learn whether a command holds it alone
+(``locks.held_alone``). It opens the store read-only by plain SQL, never
+through ``store.Store``, which makes a missing store and brings an old one
+to this version: ``immutable``, so that nothing beside the store is read or
+made, but where a command cut off left a log with changes in it; then SQLite
+must read the log, and, where the caller may write, it writes the log's
+index, ``sync.sqlite-shm``, as any reader does (:func:`_open_store`). So an
+account that may read the data folder but not write in it can ask.
 
 Change this file when the sync gains a phase, a kind of run or a class of
 stop: what the next run does with each must then be said here, and
@@ -226,7 +231,7 @@ itself what stopped the run; a class not here is "an error (<class>)"."""
 def read_status(
     workspace: Workspace, config: RunConfig, *, now: float
 ) -> dict[str, Any]:
-    """Say how the sync of a workspace stands, reading and writing nothing else.
+    """Say how the sync of a workspace stands, changing nothing of it.
 
     The rule of ``state``, ``needs_a_person`` and ``next_action``, in order:
 
@@ -563,8 +568,8 @@ def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> tuple[str, str]:
             f"the sync's store {store} cannot be read without writing"
             f" ({error}): a command that was cut off left changes beside it,"
             f" which SQLite can read only by writing in {state}, and"
-            f" gex sync status, run here as {_account(os.geteuid())}, only"
-            f" reads. The folder is owned by {owner}: the next gex sync run, run"
+            f" gex sync status runs here as {_account(os.geteuid())}, who may"
+            f" not write there. The folder is owned by {owner}: the next gex sync run, run"
             f" as {owner}, takes the changes in, and then gex sync status can"
             " read the store. Nothing was changed"
         )

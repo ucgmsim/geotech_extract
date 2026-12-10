@@ -1595,3 +1595,10 @@ def test_the_help_of_gex_sync_status_says_what_it_reads_and_its_exit_status() ->
     assert "--json" in words
     for option in DANGEROUS:
         assert option not in words
+    # Status holds the lock shared for an instant, and SQLite may write the
+    # log's index: no word says that it takes no lock or only reads.
+    listed = runner.invoke(app, ["sync", "--help"])
+    short = " ".join(listed.output.replace("│", " ").split())
+    assert "the next run will do; asks NZGD nothing" in short
+    for claim in ("reads only", "read only", "no lock", "writes nothing"):
+        assert claim not in words + short

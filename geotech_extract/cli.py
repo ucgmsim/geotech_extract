@@ -828,7 +828,7 @@ def sync_verify_command(
 
 @sync_app.command(
     "status",
-    short_help="Say how the sync stands and what the next run will do; reads only.",
+    short_help="Say how the sync stands and what the next run will do; asks NZGD nothing.",
     help="Say how the sync stands, without asking NZGD anything and without the "
     "key: the last run, its phase, whether it ended, stopped or was interrupted "
     "and why, what the next gex sync run will do, where its report is, and the "
@@ -847,7 +847,7 @@ def sync_status_command(
         ),
     ] = False,
 ) -> None:
-    """Say how the sync stands: read only, no key, no request, no lock taken.
+    """Say how the sync stands: no key, no request to NZGD, no change to the store.
 
     Parameters
     ----------
