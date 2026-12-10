@@ -544,6 +544,30 @@ class NzgdApi:
             words = str(error)
         raise UnexpectedAnswer(f"{words}, where an answer must be found")
 
+    def _address(self, path: str, query: Sequence[tuple[str, str]]) -> str:
+        """Make the URL of a request: the API's address, the path and the query.
+
+        Parameters
+        ----------
+        path : str
+            The path after the API's address.
+        query : Sequence[tuple[str, str]]
+            The parameters, by name, in order. Each value is percent-encoded;
+            a name is sent as it is.
+
+        Returns
+        -------
+        str
+            The URL; with ``?`` and the parameters, joined by ``&``, if there
+            are any.
+        """
+        url = self._base_url + path
+        if query:
+            url += "?" + "&".join(
+                f"{name}={quote(value, safe=_SAFE)}" for name, value in query
+            )
+        return url
+
     def _ask(
         self,
         path: str,
@@ -590,11 +614,7 @@ class NzgdApi:
         StoreError
             If the limiter's store cannot be read or written.
         """
-        url = self._base_url + path
-        if query:
-            url += "?" + "&".join(
-                f"{name}={quote(value, safe=_SAFE)}" for name, value in query
-            )
+        url = self._address(path, query)
         request = where("GET", url)
         if self._refusal is not None:
             raise Refused(self._refusal)
