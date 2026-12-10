@@ -7,7 +7,6 @@ optional geospatial ones, so nothing here is paid for until a step runs.
 """
 
 import contextlib
-import functools
 import math
 import re
 import shutil
@@ -918,13 +917,11 @@ def extract(
             statements.source_state(syncs),
         ),
     )
-    stating = functools.partial(_stating, layout, config, syncs)
 
     if "cpt" in wanted:
         from geotech_extract.cpt.run import extract_cpt_soundings
 
-        _clear(layout, "cpt")
-        with stating("cpt"):
+        with _stating(layout, config, syncs, "cpt"):
             extract_cpt_soundings(
                 layout.record_index,
                 source_dir,
@@ -942,8 +939,7 @@ def extract(
     if "spt" in wanted:
         from geotech_extract.borehole.run import mine_boreholes
 
-        _clear(layout, "spt")
-        with stating("spt"):
+        with _stating(layout, config, syncs, "spt"):
             mine_boreholes(
                 layout.record_index,
                 source_dir,
@@ -961,8 +957,7 @@ def extract(
     if "velocity" in wanted:
         from geotech_extract.velocity.run import extract_velocity_profiles
 
-        _clear(layout, "velocity")
-        with stating("velocity"):
+        with _stating(layout, config, syncs, "velocity"):
             extract_velocity_profiles(
                 layout.record_index,
                 source_dir,
@@ -975,8 +970,7 @@ def extract(
     if "dilatometer" in wanted:
         from geotech_extract.dilatometer import run as dilatometer
 
-        _clear(layout, "dilatometer")
-        with stating("dilatometer"):
+        with _stating(layout, config, syncs, "dilatometer"):
             dilatometer.extract_dilatometer_tests(
                 layout.record_index,
                 source_dir,
@@ -993,7 +987,7 @@ def extract(
 def _stating(
     layout: Layout, config: RunConfig, syncs: Sequence[SourceLayout], kind: str
 ) -> Generator[None]:
-    """Run a kind of extraction, and state what its results were made from if it ends.
+    """Clear a kind of extraction, run it, and state what its results were made from if it ends.
 
     Parameters
     ----------
@@ -1005,8 +999,8 @@ def _stating(
         The syncs whose mirror the source files are
         (:func:`~geotech_extract.statements.syncs_of_the_files`).
     kind : str
-        The kind of extraction; its statement was removed when it was
-        cleared (:func:`_clear`).
+        The kind of extraction. What an earlier run of it left is cleared
+        first (:func:`_clear`), its statement with it.
 
     Yields
     ------
@@ -1020,6 +1014,7 @@ def _stating(
         If the record index is another file when the kind ends than when it
         began, or the store of a sync cannot be read.
     """
+    _clear(layout, kind)
     stage = _STAGE[kind]
     begun = statements.begin(layout.record_index, syncs)
     yield
