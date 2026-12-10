@@ -1,5 +1,6 @@
 """Every reading gets an id once, and keeps it."""
 
+import itertools
 import shutil
 import sqlite3
 import time
@@ -702,6 +703,148 @@ def test_an_id_given_twice_has_not_the_signature_of_a_rename(tmp_path: Path) -> 
 
     assert standing.disagreeing == [("cpt", 20_000_002)]
     assert standing.renamed_and_name_given_again == []
+
+
+# How the registry stands to one id of a database, for every combination of
+# what the registry holds. The database's build, b2, gave the id 20_000_001
+# to the trace a.csv of a record, and b5 last held it. The registry may know
+# that reading ("known": under no id, under this id, or under another id,
+# 20_000_002) and may hold the id 20_000_001 for a reading ("given"): of the
+# same record or another, under the same key or another, given by the same
+# build or another, and last held by a build before b5, by b5, or by a later
+# one. A "-" is where the registry does not hold the id. The last column
+# says where the id is counted. The id 20_000_002, under which the registry
+# knows the reading, is ahead as well: the database does not hold it.
+_EVERY_STANDING = [
+    # known,       record,  key,     first,   last,      counted
+    ("none",       "-",     "-",     "-",     "-",       "behind"),
+    ("none",       "same",  "other", "same",  "earlier", "behind"),
+    ("none",       "same",  "other", "same",  "same",    "disagreeing"),
+    ("none",       "same",  "other", "same",  "later",   "ahead"),
+    ("none",       "same",  "other", "other", "earlier", "disagreeing"),
+    ("none",       "same",  "other", "other", "same",    "disagreeing"),
+    ("none",       "same",  "other", "other", "later",   "disagreeing"),
+    ("none",       "other", "same",  "same",  "earlier", "disagreeing"),
+    ("none",       "other", "same",  "same",  "same",    "disagreeing"),
+    ("none",       "other", "same",  "same",  "later",   "disagreeing"),
+    ("none",       "other", "same",  "other", "earlier", "disagreeing"),
+    ("none",       "other", "same",  "other", "same",    "disagreeing"),
+    ("none",       "other", "same",  "other", "later",   "disagreeing"),
+    ("none",       "other", "other", "same",  "earlier", "disagreeing"),
+    ("none",       "other", "other", "same",  "same",    "disagreeing"),
+    ("none",       "other", "other", "same",  "later",   "disagreeing"),
+    ("none",       "other", "other", "other", "earlier", "disagreeing"),
+    ("none",       "other", "other", "other", "same",    "disagreeing"),
+    ("none",       "other", "other", "other", "later",   "disagreeing"),
+    ("this id",    "same",  "same",  "same",  "earlier", "nowhere"),
+    ("this id",    "same",  "same",  "same",  "same",    "nowhere"),
+    ("this id",    "same",  "same",  "same",  "later",   "nowhere"),
+    ("this id",    "same",  "same",  "other", "earlier", "nowhere"),
+    ("this id",    "same",  "same",  "other", "same",    "nowhere"),
+    ("this id",    "same",  "same",  "other", "later",   "nowhere"),
+    ("another id", "-",     "-",     "-",     "-",       "disagreeing"),
+    ("another id", "same",  "other", "same",  "earlier", "disagreeing"),
+    ("another id", "same",  "other", "same",  "same",    "disagreeing"),
+    ("another id", "same",  "other", "same",  "later",   "disagreeing, renamed"),
+    ("another id", "same",  "other", "other", "earlier", "disagreeing"),
+    ("another id", "same",  "other", "other", "same",    "disagreeing"),
+    ("another id", "same",  "other", "other", "later",   "disagreeing"),
+    ("another id", "other", "same",  "same",  "earlier", "disagreeing"),
+    ("another id", "other", "same",  "same",  "same",    "disagreeing"),
+    ("another id", "other", "same",  "same",  "later",   "disagreeing"),
+    ("another id", "other", "same",  "other", "earlier", "disagreeing"),
+    ("another id", "other", "same",  "other", "same",    "disagreeing"),
+    ("another id", "other", "same",  "other", "later",   "disagreeing"),
+    ("another id", "other", "other", "same",  "earlier", "disagreeing"),
+    ("another id", "other", "other", "same",  "same",    "disagreeing"),
+    ("another id", "other", "other", "same",  "later",   "disagreeing"),
+    ("another id", "other", "other", "other", "earlier", "disagreeing"),
+    ("another id", "other", "other", "other", "same",    "disagreeing"),
+    ("another id", "other", "other", "other", "later",   "disagreeing"),
+]  # fmt: skip
+
+
+def test_the_table_of_standings_holds_every_combination_once() -> None:
+    """Every combination is in the table, once, but those that cannot be.
+
+    The registry knows each reading under one id at most: where it holds
+    the id for the same record and key, it knows the reading under this id.
+    """
+    every = []
+    for first in ("same", "other"):
+        for last in ("earlier", "same", "later"):
+            every.append(("this id", "same", "same", first, last))
+    for known in ("none", "another id"):
+        every.append((known, "-", "-", "-", "-"))
+        for record, key, first, last in itertools.product(
+            ("same", "other"),
+            ("same", "other"),
+            ("same", "other"),
+            ("earlier", "same", "later"),
+        ):
+            if (record, key) != ("same", "same"):
+                every.append((known, record, key, first, last))
+
+    assert sorted(case[:5] for case in _EVERY_STANDING) == sorted(every)
+
+
+@pytest.mark.parametrize(
+    ("known", "record", "key", "first", "last", "counted"), _EVERY_STANDING
+)
+def test_how_the_registry_stands_to_an_id_of_a_database_in_every_case(
+    tmp_path: Path,
+    known: str,
+    record: str,
+    key: str,
+    first: str,
+    last: str,
+    counted: str,
+) -> None:
+    the_id, other_id = ("cpt", 20_000_001), ("cpt", 20_000_002)
+    a_csv, b_csv = ("a.csv", "Sheet1", ""), ("b.csv", "Sheet1", "")
+    in_the_database = [
+        registry_module._Entry("cpt", 20_000_001, RECORD, a_csv, "f1", "b2", "b5")
+    ]
+    in_the_registry = []
+    if known == "another id":
+        in_the_registry.append(
+            registry_module._Entry("cpt", 20_000_002, RECORD, a_csv, "f1", "b2", "b5")
+        )
+    if record != "-":
+        in_the_registry.append(
+            registry_module._Entry(
+                "cpt",
+                20_000_001,
+                RECORD if record == "same" else OTHER_RECORD,
+                a_csv if key == "same" else b_csv,
+                "f1",
+                "b2" if first == "same" else "b1",
+                {"earlier": "b4", "same": "b5", "later": "b6"}[last],
+            )
+        )
+    # The registry's file, and the database: the registry reads only its
+    # table id_registry, so the database is that table alone.
+    path, database = tmp_path / "ids.db", tmp_path / "as_extracted.db"
+    for file, entries in ((path, in_the_registry), (database, in_the_database)):
+        connection = sqlite3.connect(file)
+        connection.execute(registry_module._CREATE)
+        connection.executemany(
+            registry_module._INSERT, [entry.row() for entry in entries]
+        )
+        connection.commit()
+        connection.close()
+
+    ahead = [the_id] if counted == "ahead" else []
+    if known == "another id":
+        ahead.append(other_id)
+    assert Registry(path).standing(database) == registry_module.Standing(
+        behind=[the_id] if counted == "behind" else [],
+        ahead=ahead,
+        disagreeing=[the_id] if counted.startswith("disagreeing") else [],
+        renamed_and_name_given_again=(
+            [the_id] if counted == "disagreeing, renamed" else []
+        ),
+    )
 
 
 def test_the_last_build_is_the_one_known_to_be_after_the_others_whatever_the_clock(
