@@ -13,6 +13,12 @@ The words of every error name the request as :func:`where` does,
 ``<METHOD> <host><path>``, and what became of it: never the query, a header
 or the body. What the standard library raised is neither passed on nor
 chained, since its words may hold the URL.
+
+Who uses it: the client of the API (``sync/client.py``) and the client of
+the file store (``sync/blobs.py``) send every request through a transport;
+``common.default_transport`` makes the one of a run. When to change it:
+:data:`BASE_URL` if NZGD moves its API, and :data:`KEY_HEADER` if NZGD wants
+the key in another header.
 """
 
 import http.client
@@ -140,7 +146,11 @@ class TransportError(RuntimeError):
 
 
 def where(method: str, url: str) -> str:
-    """Name a request in the words an error may hold.
+    """Name a request for the words of an error: its method, host and path.
+
+    The query is left out, as it may hold a secret (the signature of a
+    signed link), and so are a user and a password written before the host,
+    and a fragment.
 
     Parameters
     ----------
@@ -152,7 +162,8 @@ def where(method: str, url: str) -> str:
     Returns
     -------
     str
-        ``<METHOD> <host><path>``: no user, query or fragment.
+        ``<METHOD> <host><path>``, such as
+        ``GET api.nzgd.org.nz/v1/Investigation``: no user, query or fragment.
     """
     parts = urlsplit(url)
     host = parts.netloc.rpartition("@")[2]  # drop user:password@
