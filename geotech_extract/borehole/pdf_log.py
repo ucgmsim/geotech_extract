@@ -866,23 +866,23 @@ def _refusal_as_written(
         ),
         None,
     )
-    stopped_short = (
+    # The line of the count gives its blows for a length short of the main
+    # drive, without a unit ("N=25/15").
+    short_on_its_line = (
         mark is not None
         and mark.re is _LENGTH_WITHOUT_A_UNIT
-        and int(match["blows"]) >= BLOWS_OF_A_REFUSAL
         and int(mark[1]) < MAIN_DRIVE_MM
     )
+    stopped_short = short_on_its_line and int(match["blows"]) >= BLOWS_OF_A_REFUSAL
+    # The lines of the test in their order down the page, the count's line
+    # from after its figure.
+    in_order = [*above, after, *under]
     if not (
         stopped_short
         or says_refused(count_line)
-        or _the_total_of_the_main_drive_is_short([*above, after, *under])
+        or _the_total_of_the_main_drive_is_short(in_order)
         or _the_other_lines_tell_a_refusal(
-            blow_count(count_line) or 0,
-            mark is not None
-            and mark.re is _LENGTH_WITHOUT_A_UNIT
-            and int(mark[1]) < MAIN_DRIVE_MM,
-            [*above, after, *under],
-            [*above, *under],
+            blow_count(count_line) or 0, short_on_its_line, in_order, [*above, *under]
         )
     ):
         return None
