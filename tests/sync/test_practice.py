@@ -414,6 +414,171 @@ def test_the_practice_command_refuses_a_folder_it_did_not_make(
     assert no_network.requests == []
 
 
+def _a_sync(tmp_path: Path) -> Path:
+    """A made-up sync that is not for practice; give its data folder."""
+    states.build(tmp_path / "sync", "done", now=NOW)
+    return tmp_path / "sync" / "data" / "nzgd"
+
+
+def _a_practice_sync(tmp_path: Path) -> Path:
+    """A practice sync; give its folder."""
+    states.build(tmp_path / "practice", "done", now=NOW, practice=True)
+    return tmp_path / "practice"
+
+
+def _in_a_data_folder(folder: Path, data: Path) -> str:
+    return (
+        f"Error: {folder} is inside {data.resolve()}, the data folder of a sync:"
+        " nothing but gex sync writes in a data folder. Make the practice sync in"
+        " a new folder of your own, such as ~/gex-practice-sync\n"
+    )
+
+
+def _in_a_practice_sync(folder: Path, top: Path) -> str:
+    return (
+        f"Error: {folder} is inside {top.resolve()}, a practice sync: a practice"
+        " sync is not made inside another. Make it in a new folder of your own,"
+        " such as ~/gex-practice-sync\n"
+    )
+
+
+def _in_the_repository(folder: Path) -> str:
+    return (
+        f"Error: {folder} is inside the repository, {ROOT}: a practice sync is"
+        " made outside it, so that its made-up files never land in the"
+        " repository. Make it in a new folder of your own, such as"
+        " ~/gex-practice-sync\n"
+    )
+
+
+def _the_mirror_of_a_sync(tmp_path: Path) -> tuple[Path, str]:
+    data = _a_sync(tmp_path)
+    folder = data / "mirror" / "new"
+    return folder, _in_a_data_folder(folder, data)
+
+
+def _the_top_of_a_data_folder(tmp_path: Path) -> tuple[Path, str]:
+    data = _a_sync(tmp_path)
+    return data / "new", _in_a_data_folder(data / "new", data)
+
+
+def _the_state_of_a_sync(tmp_path: Path) -> tuple[Path, str]:
+    data = _a_sync(tmp_path)
+    folder = data / "state" / "runs" / "new"
+    return folder, _in_a_data_folder(folder, data)
+
+
+def _a_data_folder_itself(tmp_path: Path) -> tuple[Path, str]:
+    data = _a_sync(tmp_path)
+    return data, _in_a_data_folder(data, data)
+
+
+def _the_archive_of_a_practice_sync(tmp_path: Path) -> tuple[Path, str]:
+    data = _a_practice_sync(tmp_path) / "data" / "nzgd"
+    folder = data / "archive" / "new"
+    return folder, _in_a_data_folder(folder, data)
+
+
+def _the_workspace_of_a_practice_sync(tmp_path: Path) -> tuple[Path, str]:
+    top = _a_practice_sync(tmp_path)
+    folder = top / "workspace" / "new"
+    return folder, _in_a_practice_sync(folder, top)
+
+
+def _a_link_into_a_mirror(tmp_path: Path) -> tuple[Path, str]:
+    data = _a_sync(tmp_path)
+    (tmp_path / "link").symlink_to(data / "mirror")
+    folder = tmp_path / "link" / "new"
+    return folder, _in_a_data_folder(folder, data)
+
+
+def _the_repository(tmp_path: Path) -> tuple[Path, str]:
+    folder = ROOT / "made-up-practice-sync-never-made"
+    return folder, _in_the_repository(folder)
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        pytest.param(_the_mirror_of_a_sync, id="the mirror of a sync"),
+        pytest.param(_the_top_of_a_data_folder, id="the top of a data folder"),
+        pytest.param(_the_state_of_a_sync, id="the state of a sync"),
+        pytest.param(_a_data_folder_itself, id="a data folder itself"),
+        pytest.param(_the_archive_of_a_practice_sync, id="a practice data folder"),
+        pytest.param(_the_workspace_of_a_practice_sync, id="a practice sync"),
+        pytest.param(_a_link_into_a_mirror, id="a link into a mirror"),
+        pytest.param(_the_repository, id="the repository"),
+    ],
+)
+def test_make_refuses_a_folder_inside_a_data_folder_a_practice_sync_or_the_repository(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    where: Callable[[Path], tuple[Path, str]],
+) -> None:
+    folder, words = where(tmp_path)
+    before = _tree(tmp_path)
+    existed = folder.exists()
+
+    # Were the refusal missing, nothing would be made all the same.
+    with unittest.mock.patch.object(practice, "make") as make:
+        assert practice.main(["make", str(folder), "--state", "done"]) == 1
+
+    assert capsys.readouterr().err == words
+    assert not make.called
+    assert _tree(tmp_path) == before
+    assert folder.exists() == existed
+
+
+def test_make_refuses_a_relative_folder_given_in_the_repository(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(ROOT)
+    folder = ROOT / "gex-practice-sync"
+    assert not folder.exists()
+
+    # Were the refusal missing, nothing would be made in the repository.
+    with unittest.mock.patch.object(practice, "make") as make:
+        assert practice.main(["make", "gex-practice-sync", "--state", "done"]) == 1
+
+    assert capsys.readouterr().err == _in_the_repository(folder)
+    assert not make.called
+    assert not folder.exists()
+
+
+def test_the_practice_run_uses_the_configuration_it_checked(
+    tmp_path: Path, no_network: NoNetwork, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The run is given the configuration whose root was checked, read once.
+
+    Were config.toml read again for the run, a change between the check and
+    the run would send the run to another data folder.
+    """
+    folder = tmp_path / "practice"
+    _make(folder, "done", capsys)
+    other = _a_sync(tmp_path)
+    elsewhere = tmp_path / "elsewhere.toml"
+    config = (folder / "workspace" / "config.toml").read_text(encoding="utf-8")
+    elsewhere.write_text(
+        config.replace('"../data"', f'"{other.parent}"'), encoding="utf-8"
+    )
+    loaded: list[Path] = []
+    real_load = practice.load_config
+
+    def load_then_change(path: Path) -> Any:
+        loaded.append(path)
+        return real_load(path if len(loaded) == 1 else elsewhere)
+
+    before = _tree(other)
+
+    with unittest.mock.patch.object(practice, "load_config", load_then_change):
+        assert practice.main(["run", str(folder)]) == 0
+
+    assert loaded == [folder / "workspace" / "config.toml"]
+    assert _tree(other) == before
+    assert _runs(_layout(folder)) == [("done", ""), ("done", "")]
+    assert no_network.requests == []
+
+
 def test_the_practice_command_makes_its_folder_only_in_a_new_or_empty_one(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

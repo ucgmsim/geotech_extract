@@ -43,7 +43,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from geotech_extract.cli import _SYNC_FAILURES
-from geotech_extract.config import load_config
+from geotech_extract.config import RunConfig, load_config
 from geotech_extract.credentials import redact
 from geotech_extract.logs import configure_logging
 from geotech_extract.sync import common
@@ -63,6 +63,15 @@ STATES = ("done", "stopped-at-plan", "interrupted-in-fetch", "interrupted-in-app
   began. ``gex sync run`` itself finishes it, with no key: a run half
   applied asks NZGD nothing.
 """
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+"""The folder of the repository: a practice sync is never made inside it."""
+
+_DATA_FOLDER_PARTS = ("mirror", "archive", "staging", "state")
+"""The folders of a data folder of the sync (``geotech_extract/sync/layout.py``)."""
+
+_INSTEAD = "a new folder of your own, such as ~/gex-practice-sync"
+"""What a refusal of ``make`` asks for instead: the pages' own folder."""
 
 _NO_FOLDER = (
     'no folder was given. If you wrote "$PRACTICE_SYNC", the name PRACTICE_SYNC'
@@ -161,24 +170,30 @@ def make(folder: Path, state: str) -> str:
     )
 
 
-def go_on(folder: Path, *, plan_only: bool, allow_large_plan: bool) -> None:
+def go_on(
+    workspace: Workspace,
+    config: RunConfig,
+    *,
+    plan_only: bool,
+    allow_large_plan: bool,
+) -> None:
     """Give the next run of the sync on a practice sync, against the made-up NZGD.
 
     The run is the one ``gex sync run`` would give, with the same options,
-    and prints its line as that command does. Only call it on a folder that
-    :func:`not_made_here` lets through.
+    and prints its line as that command does. Only give it what
+    :func:`made_here` gave: the configuration whose root was checked.
 
     Parameters
     ----------
-    folder : Path
-        The folder that ``make`` made.
+    workspace : Workspace
+        The workspace of the practice sync.
+    config : RunConfig
+        Its configuration, as :func:`made_here` read it.
     plan_only : bool
         Stop once the plan is written.
     allow_large_plan : bool
         Carry out the plan that a safeguard stopped.
     """
-    workspace = Workspace(folder / "workspace")
-    config = load_config(workspace.config_path)
     states.go_on(
         workspace,
         config,
@@ -188,15 +203,8 @@ def go_on(folder: Path, *, plan_only: bool, allow_large_plan: bool) -> None:
     )
 
 
-def not_made_here(folder: Path) -> str | None:
-    """Say why a folder is not a practice sync that ``make`` made, if it is not.
-
-    It is one when its marker, ``data/nzgd/practice-folder.txt``, is the file
-    ``make`` wrote (a file itself, not a link, holding
-    ``states.PRACTICE_TEXT``), and its workspace's ``config.toml`` names that
-    data folder as the source's. So this command never runs on real data:
-    there it would plan against the made-up NZGD, and take every file of the
-    mirror to the archive.
+def not_made_here(folder: Path) -> str:
+    """Give the words that refuse a folder that ``make`` did not make.
 
     Parameters
     ----------
@@ -205,8 +213,37 @@ def not_made_here(folder: Path) -> str | None:
 
     Returns
     -------
-    str or None
-        The words of the refusal; None for a practice sync.
+    str
+        The words of the refusal.
+    """
+    return (
+        f"{folder} is not a practice folder made by python -m tests.sync.practice"
+        " make (there is no data/nzgd/practice-folder.txt, or its config.toml"
+        " names another root): this command never runs on real data"
+    )
+
+
+def made_here(folder: Path) -> tuple[Workspace, RunConfig] | None:
+    """Give the workspace and the configuration of a practice sync that ``make`` made.
+
+    A folder is one when its marker, ``data/nzgd/practice-folder.txt``, is
+    the file ``make`` wrote (a file itself, not a link, holding
+    ``states.PRACTICE_TEXT``), and its workspace's ``config.toml`` names
+    that data folder as the source's. So this command never runs on real
+    data: there it would plan against the made-up NZGD, and take every file
+    of the mirror to the archive. ``config.toml`` is read once: the run is
+    given the configuration whose root was checked here.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder given, whole.
+
+    Returns
+    -------
+    tuple of Workspace and RunConfig, or None
+        Its workspace and configuration; None if it is not a practice sync
+        that ``make`` made.
 
     Raises
     ------
@@ -214,19 +251,14 @@ def not_made_here(folder: Path) -> str | None:
         If the marker is there, but the workspace's configuration is missing
         or names no source folder.
     """
-    words = (
-        f"{folder} is not a practice folder made by python -m tests.sync.practice"
-        " make (there is no data/nzgd/practice-folder.txt, or its config.toml"
-        " names another root): this command never runs on real data"
-    )
     marker = folder / "data" / common.SOURCE / common.PRACTICE_MARKER
     if not _is_the_marker(marker):
-        return words
+        return None
     workspace = Workspace(folder / "workspace")
-    layout = source_layout(workspace, load_config(workspace.config_path))
-    if layout.root.resolve() != marker.parent.resolve():
-        return words
-    return None
+    config = load_config(workspace.config_path)
+    if source_layout(workspace, config).root.resolve() != marker.parent.resolve():
+        return None
+    return workspace, config
 
 
 def _is_the_marker(marker: Path) -> bool:
@@ -250,6 +282,72 @@ def _is_the_marker(marker: Path) -> bool:
         return marker.read_text(encoding="utf-8") == states.PRACTICE_TEXT
     except (OSError, UnicodeDecodeError):
         return False
+
+
+def _holds_a_data_folder(folder: Path) -> bool:
+    """Tell whether a folder is a data folder of a sync: it holds a store or a marker.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder to look in.
+
+    Returns
+    -------
+    bool
+        True if it holds ``state/sync.sqlite`` or ``practice-folder.txt``,
+        in any form.
+    """
+    return os.path.lexists(folder / "state" / "sync.sqlite") or os.path.lexists(
+        folder / common.PRACTICE_MARKER
+    )
+
+
+def _inside_a_sync_or_the_repository(folder: Path) -> str | None:
+    """Say why ``make`` must not write in a folder, if it must not.
+
+    ``make`` refuses a folder inside a data folder of a sync (nothing but
+    ``gex sync`` writes there), inside a practice sync, or inside the
+    repository, where its made-up files would land in the repository. Each
+    folder above the given one is looked at, after the links on the way are
+    followed, and the given one too.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder given, whole.
+
+    Returns
+    -------
+    str or None
+        The words of the refusal; None for a folder outside all of them.
+    """
+    resolved = folder.resolve()
+    for above in (resolved, *resolved.parents):
+        if _holds_a_data_folder(above):
+            data = above
+        elif above.name in _DATA_FOLDER_PARTS and _holds_a_data_folder(above.parent):
+            data = above.parent
+        else:
+            data = None
+        if data is not None:
+            return (
+                f"{folder} is inside {data}, the data folder of a sync: nothing but"
+                f" gex sync writes in a data folder. Make the practice sync in"
+                f" {_INSTEAD}"
+            )
+        if os.path.lexists(above / "data" / common.SOURCE / common.PRACTICE_MARKER):
+            return (
+                f"{folder} is inside {above}, a practice sync: a practice sync is"
+                f" not made inside another. Make it in {_INSTEAD}"
+            )
+    if resolved == REPOSITORY or REPOSITORY in resolved.parents:
+        return (
+            f"{folder} is inside the repository, {REPOSITORY}: a practice sync is"
+            " made outside it, so that its made-up files never land in the"
+            f" repository. Make it in {_INSTEAD}"
+        )
+    return None
 
 
 def _new_or_empty(folder: Path) -> str | None:
@@ -305,18 +403,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     folder = Path(words.folder).expanduser().absolute()
     try:
         if words.command == "make":
-            refusal = _new_or_empty(folder)
+            refusal = _inside_a_sync_or_the_repository(folder) or _new_or_empty(folder)
             if refusal is not None:
                 return _error(refusal)
             print(make(folder, words.state))
             return 0
-        refusal = not_made_here(folder)
-        if refusal is not None:
-            return _error(refusal)
+        found = made_here(folder)
+        if found is None:
+            return _error(not_made_here(folder))
         # The run's log lines go to standard error, as those of gex sync run do.
         configure_logging()
         go_on(
-            folder,
+            *found,
             plan_only=words.plan_only,
             allow_large_plan=words.allow_large_plan,
         )
