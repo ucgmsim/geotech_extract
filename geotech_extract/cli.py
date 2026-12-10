@@ -352,12 +352,12 @@ def _holding_the_catalogs_read(
     # The loop is a copy of the one in sync.reading.holding_the_mirrors_read,
     # over other syncs: a change to how a step holds a sync goes into both.
     with contextlib.ExitStack() as stack:
-        for layout in statements.syncs_of_the_catalog(workspace, config):
+        for sync in statements.syncs_of_the_catalog(workspace, config):
             try:
-                stack.enter_context(hold(layout.lock, shared=True, holder=holder))
+                stack.enter_context(hold(sync.lock, shared=True, holder=holder))
             except OSError as error:
                 _fail(error)
-            reading.refuse_half_applied(layout)
+            reading.refuse_half_applied(sync)
         yield
 
 
