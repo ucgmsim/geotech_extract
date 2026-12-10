@@ -1922,7 +1922,9 @@ Neither removes another file, nor a folder of such a name.
   dilatometer test (`dilatometer`, `dilatometer_reading`), each under its
   record (`record`). This is the database to use. Hand over `curated.db`
   with `site_context.db`, or the one file `combined.db` (below) that holds
-  both.
+  both, once SQLite's own check has found each file sound (check 5 of
+  [How to check the
+  result](docs/tasks/run-a-sync-and-a-build.md#how-to-check-the-result)).
 - `as_extracted.db` holds every reading of every file, before anything was
   merged or left out, under the same ids. It is there to check a decision.
 - `site_context.db` holds the names of each record's place

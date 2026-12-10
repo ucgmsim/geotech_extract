@@ -798,7 +798,9 @@ site_context.db [('ok',)]
 ## What to hand over, and what never leaves the group
 
 Each file that a build leaves in `$NEW/databases/` and `$NEW/reports/`
-is named in one of the two lists below.
+is named in one of the two lists below. Hand over only a database that
+check 5 of [How to check the result](#how-to-check-the-result) found
+sound (`PRAGMA quick_check` answered `[('ok',)]`).
 
 Hand over, from `$NEW/databases/`:
 

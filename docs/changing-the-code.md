@@ -954,7 +954,9 @@ Then build again from `gex index` to `gex curate` with the new code. The
 results of one build must all come from one commit of the code: never
 hand over a build of mixed results. The recipe says how to check this,
 in [Before you hand the databases
-over](tasks/add-a-column-name-or-layout.md#before-you-hand-the-databases-over).
+over](tasks/add-a-column-name-or-layout.md#before-you-hand-the-databases-over),
+and also how to check that each file is sound, with check 5 of [Run a sync
+and a build](tasks/run-a-sync-and-a-build.md#how-to-check-the-result).
 To try the change on the real data first, where the data folder belongs to
 another account, use [A workspace of your own on the shared
 data](tasks/a-workspace-of-your-own.md): its databases are for the proof.

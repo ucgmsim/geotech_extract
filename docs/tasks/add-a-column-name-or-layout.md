@@ -608,6 +608,11 @@ workspace (a new workspace has no registry of ids):
    `12a5e6e9b5760205bd97755e6b364d363b02e9a6`. After steps 5 to 7 alone, the
    same commit was followed by `(results not made by this commit)`. Before
    the commit, it was `(uncommitted changes; results not made by this commit)`.
+4. Check that each file you hand over is sound, with SQLite's own check,
+   `PRAGMA quick_check`, as check 5 of [How to check the
+   result](run-a-sync-and-a-build.md#how-to-check-the-result) shows. Put
+   the path of `my-workspace/databases` in its script. `gex compare` does
+   not see a damaged file.
 
 ## A new label of a supplemental value
 
