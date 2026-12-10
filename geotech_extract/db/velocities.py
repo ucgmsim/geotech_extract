@@ -153,8 +153,9 @@ def load(
             raise InputError(
                 f"{profile['file_name']} of record {profile['nzgd_id']}: {count} "
                 "readings were found for a profile that the report of velocity "
-                f"columns gives {profile['readings']}. The two files are not of one "
-                "run: run `gex extract --only velocity` again."
+                f"columns gives {profile['readings']}. {columns_path.name} and "
+                f"{readings_path.name} are not of one run: run `gex extract --only "
+                "velocity` again."
             )
         rows = (
             [] if measured is None else measured[_READING_COLUMNS].to_numpy().tolist()

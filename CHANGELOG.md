@@ -105,8 +105,9 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     backslash, a tab or a byte that is not UTF-8 in another form. The note
     in `pdf_pages.csv` is as before.
   - The refusal of `gex build-db` of a velocity profile without all its
-    readings ends `The two files are not of one run: run gex extract --only
-    velocity again.`, as the same refusal of a dilatometer test does.
+    readings ends `velocity_columns.csv and velocity_measurements.csv are
+    not of one run: run gex extract --only velocity again.`, as the same
+    refusal of a dilatometer test ends with what to run.
   - The refusal of `gex build-db` where a database is there and no registry
     of ids says first `Stop, and tell the person who looks after the data:
     the registry is lost, or the configuration names the wrong place`, and

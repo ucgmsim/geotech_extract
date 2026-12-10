@@ -319,7 +319,11 @@ def test_a_record_number_that_is_not_whole_is_refused_where_data_is_looked_for(
 def test_a_profile_without_all_its_readings_is_refused_with_what_to_run(
     workspace: Workspace,
 ) -> None:
-    """The report of velocity columns and the readings are then not of one run."""
+    """The report of velocity columns and the readings are then not of one run.
+
+    The words name the two files as the workspace names them: in a workspace
+    of ``gex``, velocity_columns.csv and velocity_measurements.csv.
+    """
     path = workspace.inputs.velocity_columns
     rows = pd.read_csv(path, dtype=str, keep_default_na=False)
     rows.loc[0, "readings"] = "2"
@@ -330,8 +334,9 @@ def test_a_profile_without_all_its_readings_is_refused_with_what_to_run(
 
     assert str(refused.value) == (
         f"s.xlsx of record {SEISMIC}: 1 readings were found for a profile that"
-        " the report of velocity columns gives 2. The two files are not of one"
-        " run: run `gex extract --only velocity` again."
+        " the report of velocity columns gives 2. velocity columns.csv and"
+        " velocity readings.csv are not of one run: run `gex extract --only"
+        " velocity` again."
     )
 
 
