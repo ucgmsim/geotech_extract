@@ -705,7 +705,8 @@ as they were. It refuses so for every stage, also with `--only spt`.
 
 What to do: search `geotech_extract/resources/defaults.toml` and the
 `config.toml` of your workspace for each of the two names, with its quotes.
-One of them is yours: use another name for that column. Run step 5 again
+At least one of them is yours. If you wrote a name in single quotes, search
+for it in single quotes. Use another name for your column. Run step 5 again
 before anything else.
 
 ### The stage was run with other settings
