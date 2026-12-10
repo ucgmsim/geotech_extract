@@ -22,25 +22,55 @@ its reader. The tests here check, in every document:
   out an argument, such as the workspace, and a placeholder (``<stage>``,
   ``...``) may stand for a value. An option written alone is an option of
   some command;
+- each other piece of code that has the form of a name of the package
+  (see ``_kind``) is one the package has. A name in lower case, with ``_``
+  and ``.``, is a table, a column (alone or as ``table.column``), a word of
+  the vocabulary, a file or folder, a column of a result file, a setting
+  (its key, alone or dotted, or its text) or a string of the code; words in
+  lower case with spaces are among these or inside a string of the code. A
+  section, ``[parameters.cpt]``, is a section of ``config.toml``. A path
+  that begins with a folder of a workspace or of the sync's folder
+  (``results/``, ``mirror/``, ``state/``, ...) or with a placeholder
+  (``<root>/``) is a path of the practice build or of the layouts of the
+  package. ``read.<name>`` is in ``read``. The names and words of the note
+  on the old database are not checked: they are those of that database;
 - the map, ``docs/README.md``, links every other document.
+
+What the tests do not check: a piece of code that is none of these forms,
+such as a word with capitals (an AGS heading, a field of NZGD's catalog), a
+number, or a label as a file writes it; that a name is the right one where
+it stands (a column of the table the sentence names); a name in a fenced
+block other than ``sql``, ``python`` and a shell block, such as ``toml``;
+that a command a guide shows is not refused when it runs, though it parses
+(``--abandon`` with ``--plan-only``); and anything a sentence says in words.
 """
 
 import ast
+import functools
+import inspect
+import json
 import re
 import shlex
+import shutil
 import sqlite3
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NamedTuple
 
+import pandas as pd
 import pytest
 import typer
 from typer.core import TyperGroup
 from typer.exceptions import TyperException
 from typer.main import get_command
+from typer.testing import CliRunner
 
-from geotech_extract import read
+from geotech_extract import config, read
 from geotech_extract.cli import app
+from geotech_extract.pipeline import Layout
+from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.workspace import Workspace
 
 # The practice build runs the context step, whose libraries warn of threads.
 pytestmark = pytest.mark.filterwarnings(
@@ -92,6 +122,17 @@ _REPOSITORY_PATH = re.compile(r"(?<![\w./<>-])(?:geotech_extract|tests|docs)/[\w
 _OPTION = re.compile(r"--[a-z][\w-]*(=\S*)?")
 # A placeholder, which stands for one name or value: <workspace>, <NZGD id>.
 _PLACEHOLDER = re.compile(r"<[^<>/]+>")
+# A function or other name of the read module: read.place_names, read.findings().
+_READ_NAME = re.compile(r"read\.(\w+)(?:\(.*\))?")
+# A section of config.toml: [source], [parameters.cpt].
+_SECTION = re.compile(r"\[([a-z_][a-z0-9_.]*)\]")
+# A name as the package writes its names, in lower case with _ and .: a table
+# (merged_test), a column (measured_gwl_m, cpt.source_file), a setting
+# (max_archived_files, source.root), a file (curated.db) or a word (cpt).
+_NAME = re.compile(r"[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)*")
+# Words in lower case, as the vocabulary of the databases has many of them:
+# not given, same sounding in one record, near-identical readings.
+_PHRASE = re.compile(r"[a-z][a-z0-9-]*(?: [a-z0-9-]+)+")
 _SHELL_LANGUAGES = {"bash", "shell", "sh", "console"}
 _SHELL_JOINS = {"|", "||", "&&", ";", "&"}
 
@@ -385,6 +426,259 @@ def _options() -> set[str]:
     return options
 
 
+def _layout_paths() -> set[str]:
+    """Give the paths that the layouts of the package name.
+
+    They are the paths of a workspace (``Workspace`` and ``pipeline.Layout``),
+    from the workspace, and those of a source's folder of the sync
+    (``SourceLayout``), from that folder and from the folder above it, as
+    ``nzgd/state/sync.sqlite``.
+    """
+    above = Path("/root")
+    workspace = Workspace(above / "workspace")
+    source = SourceLayout(above / "nzgd")
+    paths = set()
+    for layout, start in (
+        (workspace, workspace.root),
+        (Layout(workspace), workspace.root),
+        (source, source.root),
+        (source, above),
+    ):
+        for name, member in inspect.getmembers(type(layout)):
+            value = getattr(layout, name) if isinstance(member, property) else None
+            if (
+                isinstance(value, Path)
+                and value != start
+                and value.is_relative_to(start)
+            ):
+                paths.add(value.relative_to(start).as_posix())
+    return paths
+
+
+_TOP_FOLDERS = {path.split("/")[0] for path in _layout_paths()}
+"""The names a path of a workspace or of the sync's folder begins with:
+``results``, ``databases``, ``mirror``, ``state`` and the others."""
+
+
+@functools.cache
+def _strings_of_the_code() -> frozenset[str]:
+    """Give every string the code of the package writes, as it stands in the code.
+
+    A docstring is not among them.
+    """
+    strings = set()
+    for file in (ROOT / "geotech_extract").rglob("*.py"):
+        tree = ast.parse(file.read_text())
+        docstrings = {
+            id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)
+        }
+        strings |= {
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in docstrings
+        }
+    return frozenset(strings)
+
+
+def _texts(value: object) -> list[str]:
+    """Give the strings in a value of a setting, which may be a list of lists."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [text for item in value for text in _texts(item)]
+    return []
+
+
+def _settings(table: dict, dotted: str, names: set[str], sections: set[str]) -> None:
+    """Add the names of a table of settings: each key, alone and dotted, and each text.
+
+    The table and each table inside it are added to the sections, as
+    ``parameters.cpt``.
+    """
+    sections.add(dotted)
+    for key, value in table.items():
+        names |= {key, f"{dotted}.{key}"}
+        if isinstance(value, dict):
+            _settings(value, f"{dotted}.{key}", names, sections)
+        else:
+            names |= set(_texts(value))
+
+
+def _kind(code: str) -> str:
+    """Say what a piece of code is, by its form alone.
+
+    Returns
+    -------
+    str
+        ``command`` (it runs gex), ``option`` (it begins --), ``repository``
+        (a pointer, or a path of the repository), ``read`` (read.<name>),
+        ``section`` ([source]), ``path`` (it holds a / and begins with a
+        folder of a workspace or of the sync's folder, or with a placeholder),
+        ``name`` (as _NAME), ``phrase`` (as _PHRASE), or ``text``: anything
+        else, such as a word with capitals, a number or a label as a file
+        writes it, which is not checked.
+    """
+    if _gex_words(code) is not None:
+        return "command"
+    if code.startswith("--"):
+        return "option"
+    if "::" in code or _REPOSITORY_PATH.search(code):
+        return "repository"
+    if _READ_NAME.fullmatch(code):
+        return "read"
+    if _SECTION.fullmatch(code):
+        return "section"
+    unnamed = _PLACEHOLDER.sub("x", code)
+    first = code.split("/")[0]
+    if (
+        "/" in unnamed
+        and " " not in unnamed
+        and (first in _TOP_FOLDERS or _PLACEHOLDER.fullmatch(first))
+    ):
+        return "path"
+    if _NAME.fullmatch(code):
+        return "name"
+    if _PHRASE.fullmatch(code):
+        return "phrase"
+    return "text"
+
+
+def _pattern(path: str) -> re.Pattern:
+    """Make a pattern of a path of a guide: a placeholder matches any one name."""
+    parts = _PLACEHOLDER.split(path)
+    return re.compile("[^/]+".join(re.escape(part) for part in parts))
+
+
+def _is_a_known_path(path: str, known: set[str]) -> bool:
+    """Say whether a path of a guide is one the practice build or a layout has.
+
+    A placeholder, such as ``<run>``, stands for any one name. A path that
+    begins with a placeholder (``<root>/nzgd/mirror``) is also tried
+    without it. Below a known folder, the names may all be placeholders
+    (``mirror/<NZGD id>/<file>``), and the last one may be the name of a
+    file that the code writes (``state/runs/<run>/report.txt``).
+    """
+    names = path.rstrip("/").split("/")
+    tries = [names, names[1:]] if _PLACEHOLDER.fullmatch(names[0]) else [names]
+    for parts in tries:
+        for cut in range(len(parts), 0, -1):
+            head = _pattern("/".join(parts[:cut]))
+            if not any(head.fullmatch(other) for other in known):
+                continue
+            tail = parts[cut:]
+            last = _PLACEHOLDER.sub("", tail[-1]) if tail else ""
+            if all(_PLACEHOLDER.fullmatch(name) for name in tail[:-1]) and (
+                not tail
+                or _PLACEHOLDER.fullmatch(tail[-1])
+                or last in _strings_of_the_code()
+            ):
+                return True
+    return False
+
+
+def _unknown(kind: str, code: str, practice: SimpleNamespace) -> str | None:
+    """Say what is wrong with a name of a guide, if it is not one the package has."""
+    if kind == "read":
+        name = code.removeprefix("read.").partition("(")[0]
+        return None if hasattr(read, name) else f"read has no {name}"
+    if kind == "section":
+        known = code[1:-1] in practice.sections
+        return None if known else "it is not a section of config.toml"
+    if kind == "path":
+        known = _is_a_known_path(code, practice.paths)
+        return (
+            None if known else "it is not a path of a workspace or of the sync's folder"
+        )
+    if kind == "name" and code not in practice.names:
+        return (
+            "no table, column, word of the vocabulary, file, column of a result"
+            " file, setting or string of the code has this name: fix the name,"
+            " or write it without backticks"
+        )
+    in_the_code = any(code in string for string in _strings_of_the_code())
+    if kind == "phrase" and code not in practice.names and not in_the_code:
+        return (
+            "these words are not a word of the vocabulary, nor words of a setting"
+            " or of the code: fix them, or write them without backticks"
+        )
+    return None
+
+
+@pytest.fixture(scope="module")
+def practice(
+    built: SimpleNamespace, tmp_path_factory: pytest.TempPathFactory
+) -> SimpleNamespace:
+    """Give every name that the practice build, the settings and the code have.
+
+    The practice build of the session is copied, and ``gex vs30`` and ``gex
+    combine --with-vs30`` run on the copy, so that the files of the session
+    stay as they are and the databases of Vs30 are read too.
+
+    Returns
+    -------
+    SimpleNamespace
+        ``names``: every table and view, column (alone and as
+        ``table.column``), word of the vocabulary, file and folder, column
+        of a result file, setting (its key, alone and dotted, and its text)
+        and string of the code. ``vocabulary``: the words of the
+        vocabulary. ``sections``: the sections of ``config.toml``.
+        ``paths``: the paths of the practice workspace, and those the
+        layouts name.
+    """
+    workspace = tmp_path_factory.mktemp("practice") / "workspace"
+    shutil.copytree(built.workspace.root, workspace)
+    for arguments in (["vs30"], ["combine", "--with-vs30"]):
+        command = [arguments[0], str(workspace), *arguments[1:]]
+        result = CliRunner().invoke(app, command)
+        assert result.exit_code == 0, result.output
+    names: set[str] = set(_strings_of_the_code())
+    vocabulary: set[str] = set()
+    for database in sorted((workspace / "databases").glob("*.db")):
+        con = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+        try:
+            for (table,) in con.execute(
+                "select name from sqlite_master where type in ('table', 'view')"
+            ):
+                names.add(table)
+                for column in con.execute(f"pragma table_info('{table}')"):
+                    names |= {column[1], f"{table}.{column[1]}"}
+            vocabulary |= {
+                word for (word,) in con.execute("select word from vocabulary")
+            }
+        finally:
+            con.close()
+    names |= vocabulary
+    paths = {path.relative_to(workspace).as_posix() for path in workspace.rglob("*")}
+    paths |= _layout_paths()
+    names |= {path.split("/")[-1] for path in paths}
+    for table in (*workspace.rglob("*.csv"), *workspace.rglob("*.csv.gz")):
+        names |= set(pd.read_csv(table, nrows=0).columns)
+    for traces in workspace.rglob("*.parquet"):
+        names |= set(pd.read_parquet(traces).columns)
+    for statement in (workspace / "results" / "statements").glob("*.json"):
+        names |= set(json.loads(statement.read_text()))
+    sections: set[str] = set()
+    defaults = ROOT / "geotech_extract" / "resources" / "defaults.toml"
+    _settings(
+        tomllib.loads(defaults.read_text())["parameters"], "parameters", names, sections
+    )
+    own = tomllib.loads((workspace / "config.toml").read_text())
+    for table in ("source", "context"):
+        _settings(own[table], table, names, sections)
+    source_keys = {"name", *config._SOURCE_KEYS}
+    names |= source_keys | {f"source.{key}" for key in source_keys}
+    names |= {
+        *config._SYNC_LIMITS,
+        *(f"source.sync.{key}" for key in config._SYNC_LIMITS),
+    }
+    sections.add("source.sync")
+    return SimpleNamespace(
+        names=names, vocabulary=vocabulary, sections=sections, paths=paths
+    )
+
+
 def test_the_documents_show_queries() -> None:
     assert NOTE.exists()
     shown = [str(block.values[0].name) for block in _blocks("sql")]
@@ -530,6 +824,25 @@ def test_a_gex_command_of_a_guide_is_known() -> None:
                 problems.append(
                     f"{_name(document)}, line {line}: {text}\n    {problem}"
                 )
+    assert not problems, "\n".join(problems)
+
+
+def test_a_name_of_a_guide_is_one_the_package_has(practice: SimpleNamespace) -> None:
+    """A table, column, word, setting, path or read.<name> in a piece of code exists.
+
+    Which pieces of code are names is told by their form alone (see _kind).
+    The note on the old database names the tables and columns of that
+    database, which are gone: its names and words are not checked.
+    """
+    problems = []
+    for document in DOCUMENTS:
+        for line, code in _code_spans(document):
+            kind = _kind(code)
+            if document == NOTE and kind in ("name", "phrase"):
+                continue
+            problem = _unknown(kind, code, practice)
+            if problem is not None:
+                problems.append(f"{_name(document)}, line {line}: `{code}`: {problem}")
     assert not problems, "\n".join(problems)
 
 

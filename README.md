@@ -33,7 +33,7 @@ is one supported data source, and a plain folder of files is another.
 ## Status
 
 Under active development and not yet released. The package needs a POSIX
-system (Linux or macOS): its locks are `fcntl` locks, and it moves files by
+system (Linux or macOS): its locks are fcntl locks, and it moves files by
 hard links. It is built and tested for one Linux machine and a local
 filesystem: the commands that share a mirror or a registry of ids are to run
 on that one machine, since a lock names its holder by the process's id there.
@@ -247,8 +247,8 @@ text is read only under a label of remarks (`comments`, `remarks`, `notes`,
 ...). There a number is a groundwater level only where it follows a word
 for the water directly, or with a joining word between (`SWL 1.3 m`, `GWL
 dipped at 2.1 m`, `water level @ 0.9 m`), in the same sentence, and the
-sentence does not say that no level was got (`not measured`, `unable to
-dip`); a collapse depth, a predrill depth and the reason the sounding ended
+sentence does not say that no level was got ("not measured", "unable to
+dip"); a collapse depth, a predrill depth and the reason the sounding ended
 are read from listed wordings in the same way (`hole collapsed at 1.8 m`,
 `predrilled to 0.5 m`, `effective refusal, tip`). The labels and the
 wordings are the tables of `geotech_extract/cpt/supplemental_labels.py`. A
@@ -308,7 +308,7 @@ entered: under such a label a 0 and a level or a predrill of exactly 30,
 60 or 100 m are `not given`; any other number that was typed is read. A
 level of 0 is kept only where the cell of origin says it was measured or
 words say that the water stands at the surface; a 0 under a label that
-says `dipped` or `measured`, and a 0 in a remark, are `not given`. Under
+says "dipped" or "measured", and a 0 in a remark, are `not given`. Under
 the labels whose sheets write a depth as a height (`water level`, `assumed
 GWL`, `predrill`), a negative number is a depth below the ground. In a
 remark a dash before a number is not a sign. The depth at which a hole had
@@ -349,8 +349,8 @@ writes four files in `results/supplemental_values/`:
   this file.
 - `supplemental_findings.csv`: every finding, with its file, sheet, row and
   column, its kind, the label it stands with, the cell as written, and a
-  note where a rule was applied (`was converted from cm to m`, `0 is what
-  the field holds before anything is entered`).
+  note where a rule was applied ("was converted from cm to m", "0 is what
+  the field holds before anything is entered").
 - `supplemental_values.csv`: one row for each CPT record with the value
   chosen for it of each quantity, its kind, the file it is from, the cell
   as written and how many distinct values its files hold. The choice is the
@@ -570,11 +570,11 @@ refusal in an AGS file: a `>` or `≥` before a figure that is no
 percentage (a `>` before no figure is none), a plus after a figure (not
 between two, which adds increments up), blows for a length in millimetres
 that is not the 300 mm of a main drive nor the 450 mm of a whole test
-(`50/75mm`, `50 for 75 mm`), a word of refusal (`refusal`, `ref`, `N =
-R`) or of bouncing; but `refus...`, `ref` and a word of bouncing are not
-taken where `no`, `not` or `non` stands directly before them, with spaces,
-a hyphen or nothing between (`no refusal`, `not bouncing`, `non-refusal`;
-`no N = R` is still a refusal); and so does a count of 50 or more
+(`50/75mm`, `50 for 75 mm`), a word of refusal ("refusal", "ref", "N =
+R") or of bouncing; but "refus...", "ref" and a word of bouncing are not
+taken where "no", "not" or "non" stands directly before them, with spaces,
+a hyphen or nothing between ("no refusal", "not bouncing", "non-refusal";
+"no N = R" is still a refusal); and so does a count of 50 or more
 followed by a slash and a figure below 300 without a unit (`N=50/75`). The
 test's other lines are
 read only where they hold its blows, its depth or words of a test and
@@ -1298,7 +1298,7 @@ another commit, or from a checkout with changes, as their statements say,
 marks together are `(uncommitted changes; results not made by this
 commit)`. The statements in the workspace's `results/statements/` say which
 step was made by which. The package writes the first mark from commit
-`aa495a1` (2026-12-04T21:31Z) on, the second from commit `1d1552e`
+aa495a1 (2026-12-04T21:31Z) on, the second from commit 1d1552e
 (2026-12-04T21:50Z): a bare commit older than these, as in any database
 built before then (its `built_at`; one curated or combined since among
 them), says nothing of its checkout. `package_version` does not tell which:
@@ -1457,7 +1457,7 @@ its temporary names goes with the next run, which removes it at its start.
   letter in lower case (`CPTU001B` gives `1b`); one led by `sheet`
   (`Sheet2`, Excel's own name of a sheet) is dropped. Any other token is a
   word, in lower case, dropped where it is generic; a single letter is kept
-  (`402 B Header` gives `402` and `b`). The generic words
+  ("402 B Header" gives "402" and "b"). The generic words
   (`GENERIC_WORDS` of `geotech_extract/curate/ties.py`) are `page cover
   presentation cone zero zeroes zeros log bore general header headers cpt
   cptu scpt scptu details detail description point data raw dileneated
@@ -1785,9 +1785,9 @@ that left no statements of what its results were made from (run
 `gex index`, then `gex extract`), on a `cpt_supplemental_values.csv` that lacks a
 column it reads (run `gex extract --only cpt` again), and
 `gex curate`, `gex combine` and `gex summary` stop on a database of another
-version of the shape. A `config.toml` that still has a `parameters.dedup`
+version of the shape. A `config.toml` that still has a parameters.dedup
 table is refused with what to put under `parameters.curation` instead;
-`parameters.supplemental` and `parameters.cpt.search_patterns` are no
+parameters.supplemental and parameters.cpt.search_patterns are no
 longer parameters and are refused: delete them.
 
 ## Development
