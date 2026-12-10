@@ -808,7 +808,20 @@ def test_a_table_written_by_names_of_its_own_has_every_column_of_the_shape() -> 
     curated = {table.name for table in shape.tables_of(shape.CURATED)}
     of_the_shape = {table: names for table, names in named.items() if table in curated}
 
-    assert {"cpt_reading", "borehole", "value_source"} <= set(of_the_shape)
+    # Every table found today. A statement written in another way (its names
+    # made by a function, or joined from parts) is no longer found: then this
+    # fails, and the table needs a check of its own.
+    assert set(of_the_shape) == {
+        "borehole",
+        "cpt_reading",
+        "curation_run",
+        "emptied_channel",
+        "merged_record",
+        "merged_test",
+        "rejected_record",
+        "rejected_test",
+        "value_source",
+    }
     for table, statements in of_the_shape.items():
         declared = [column.name for column in shape.table(table).columns]
         for names in statements:
