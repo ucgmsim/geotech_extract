@@ -1,18 +1,65 @@
 """Mine the AGS files of the borehole records.
 
 :func:`mine_borehole_log`, which the borehole stage
-(:mod:`geotech_extract.borehole.run`) calls, mines each record's AGS file in
-a worker process (:func:`process_borehole`): the SPTs of the record's own
-borehole with their totals read and reconciled
-(:mod:`geotech_extract.borehole.increments`), a test that the file writes
-as several rows once (:func:`_each_test_once`), the soil types and density
-terms of its layers, the hammer efficiency, the borehole and casing
-diameters, and its water readings (:mod:`geotech_extract.borehole.groundwater`).
-It writes one result per record (:mod:`geotech_extract.borehole.results`),
-the log of how the record's borehole was found among the file's, the
-reports of the water readings and of the SPTs read from their increments,
-and the extraction status of every file, which counts the rows of a test
-written twice that were left out.
+(:func:`geotech_extract.borehole.run.mine_boreholes`) calls, mines each
+record's AGS file in a worker process (:func:`process_borehole`). The file is
+read into its groups by
+:func:`geotech_extract.files.ags_parser.load_ags_tables`. From the record's
+own hole (its borehole) the miner reads: the SPTs, with their totals read and
+reconciled (:mod:`geotech_extract.borehole.increments`), a test that the file
+writes as several rows once (:func:`_each_test_once`); the soil types and
+density terms of its layers; the hammer efficiency; the borehole and casing
+diameters; and its water readings (:mod:`geotech_extract.borehole.groundwater`).
+It writes one result per record (:mod:`geotech_extract.borehole.results`), and
+under ``results/spt/``: the log of how the record's hole was found among the
+file's (``ags_log.csv``), the reports of the water readings
+(``ags_groundwater_readings.csv``) and of the SPTs read from their increments
+(``ags_spt_increments.csv``), and the extraction status of every file
+(``ags_warnings/all_spt_ags_extraction_status.csv``), which counts the rows of
+a test written twice that were left out.
+
+The words: an AGS file holds groups (``ISPT`` for the SPTs, ``GEOL`` for the
+soil layers, and others). Each group has headings, the names of its columns
+(``ISPT_TOP``). Each row names its hole, the borehole it is of, under the
+heading ``LOCA_ID`` (AGS 4) or ``HOLE_ID`` (AGS 3); a file may hold several
+holes. In the names of the functions and variables here, a group is a
+"table", a heading a "column", and a hole a "LOCA_ID" or "location ID".
+
+When you would change it: when a file writes a value under a heading, or in a
+form, that the miner does not read. Where each group and heading is named:
+
+- ``ISPT``, the SPTs: ``ISPT_COLUMNS`` and ``TEST_AS_WRITTEN_COLUMNS`` below;
+  the increments (``ISPT_INC1`` to ``ISPT_INC6``, ``ISPT_PEN1`` to
+  ``ISPT_PEN6``), ``ISPT_SEAT`` and ``ISPT_NPEN`` in
+  :func:`_with_counts_from_increments` and :func:`_drive_of_the_test`.
+- ``GEOL``, the soil layers: :func:`_columns` (``GEOL_TOP``, ``GEOL_BASE``,
+  ``GEOL_DESC`` and ``GEOL_NAME``).
+- ``HDIA`` and ``CDIA``, the diameters: :func:`_first_diameter`.
+- The hammer efficiency: ``ISPT_ERAT``; else a percentage (``RATIO_RE``) near
+  a label (:func:`geotech_extract.borehole.text.hammer_label`) in the text of
+  the file.
+- The water readings: :mod:`geotech_extract.borehole.groundwater`.
+- The hole of a row: ``_LOCATION_HEADINGS`` in
+  :mod:`geotech_extract.files.ags`. The record's own hole is found from its
+  investigation name by :func:`_find_matching_loca_from_investigation`.
+- The soil types: :func:`geotech_extract.borehole.text.extract_soil_report`.
+- The density terms: the words (``dense``, ``loose`` ...) are a setting,
+  ``density_related_keywords`` of ``[parameters.borehole]``; the words that
+  may stand before them (``very``, ``medium``), ``DENSITY_MODIFIERS``, are
+  code, here.
+
+Be careful:
+
+- A ``GEOL`` group without ``GEOL_TOP``, ``GEOL_BASE`` or ``GEOL_DESC`` drops
+  the whole file: nothing of it is kept, its row in the extraction status is
+  all zeros, and the only sign is a warning on the terminal that the file was
+  not mined.
+- An ``ISPT`` group that writes its counts under other headings (``ISPT_N``
+  in place of ``ISPT_NVAL``, say) stores its tests with no count where it
+  gives a reported result (``ISPT_REP``). The extraction status says 1 for
+  its SPTs, and nothing is printed.
+- The order of the ways in which the record's hole is found was set for named
+  records (see :func:`_find_matching_loca_from_investigation`): keep it.
 """
 
 import re
@@ -39,7 +86,11 @@ from geotech_extract.files.ags_parser import NOT_READ, load_ags_tables
 from geotech_extract.parameters import BoreholeParameters
 from geotech_extract.pools import imap_with_progress
 
-# AGS ISPT column names used during extraction and output normalization.
+# The headings of the ISPT group that are kept of each SPT, as the file names
+# them: the depth of the test (ISPT_TOP), its totals (ISPT_MAIN, ISPT_NVAL),
+# its reported result (ISPT_REP), the depth of water at the test (ISPT_WAT)
+# and its energy ratio (ISPT_ERAT). The increments are read before the other
+# headings are dropped (see _with_counts_from_increments).
 ISPT_COLUMNS = [
     "ISPT_TOP",
     "ISPT_MAIN",
@@ -49,6 +100,8 @@ ISPT_COLUMNS = [
     "ISPT_ERAT",
 ]
 
+# The same headings once the SPTs are read: ISPT_TOP is renamed Depth. The
+# rest are as in ISPT_COLUMNS. Change the two lists together.
 DESIRED_ISPT_COLUMNS = [
     "Depth",
     "ISPT_MAIN",
@@ -61,6 +114,13 @@ DESIRED_ISPT_COLUMNS = [
 # Density keyword modifiers (ordered from most specific to least specific)
 # Each is a regex pattern.
 # These modifiers can appear before density keywords to create compound phrases
+# ("very dense"). They are code, not a setting: the density words themselves
+# are the setting density_related_keywords of [parameters.borehole]. The
+# order decides between two patterns of the same length (see
+# _density_patterns), so a new word changes which terms are stored: compare
+# the results of the borehole stage before and after. The list came with the
+# code this package lifted from the nzgd repository (commit 901eba4); it was
+# set by hand, and no study of it is recorded.
 DENSITY_MODIFIERS = (
     # Multi-word intensity modifiers (most specific)
     r"very\s+high",
@@ -115,7 +175,12 @@ DENSITY_MODIFIERS = (
 
 @dataclass
 class LocaDiagnostics:
-    """Holds metadata for LOCA_ID filtering and logging.
+    """What the miner found of the holes of one AGS file: a row of ``ags_log.csv``.
+
+    It says whether the file names several holes, which of them is the
+    record's own (found from the record's investigation name), and which
+    warnings about the matching were given. The groups of the file are
+    then read for that hole alone (see :func:`_filter_by_investigation`).
 
     Attributes
     ----------
@@ -174,14 +239,15 @@ class LocaDiagnostics:
 
 @dataclass
 class BoreholeProcessingResult:
-    """Aggregates the extracted report, its diagnostic log row and its water readings.
+    """What one AGS file gives: the record's result and its rows of the reports.
 
     Attributes
     ----------
     report : results.Report
         What was mined from the file, as its result holds it.
     log_row : dict[str, Any]
-        The row of the location-ID matching log for the file.
+        The file's row of the log of how the record's hole was found
+        (``ags_log.csv``; see :class:`LocaDiagnostics`).
     groundwater_rows : list[dict[str, Any]]
         One row per water reading of the record's borehole, with the columns
         of ``groundwater.REPORT_COLUMNS``.
@@ -380,7 +446,7 @@ def _try_bracket_pattern_match(
 
     This fallback method is a general-purpose strategy for matching bracket patterns
     in InvestigationId. It extracts content from brackets and attempts to match
-    prefixes and numbers to LOCA_IDs. Note that for the 7 problematic NZGD IDs
+    prefixes and numbers to LOCA_IDs. Note that for the four problematic NZGD IDs
     (124644, 124645, 124646, 124647), the context-based match runs first and handles
     these cases before bracket pattern matching is attempted. This method serves as
     a fallback for cases with brackets but no recognized location keywords.
@@ -437,6 +503,14 @@ def _try_bracket_pattern_match(
     return candidates[0]
 
 
+# The map of words to prefixes in the next function (keyword_to_prefix) is
+# code, not a setting. It was written for the four records its docstring
+# names. Add a word to it only for a record whose hole is not found
+# (found_LOCA_ID_match is False in results/spt/ags_log.csv) because its
+# investigation name calls the hole by a place whose short form, then an
+# underscore, begins the hole's name (TH_BH02); add a case for it to
+# tests/borehole/test_ags_miner_alternative_matching.py, and compare the
+# results of the borehole stage before and after.
 def _try_context_based_match(
     loca_ids_with_counts: list[tuple[str, int]],
     investigation_id: str,
@@ -520,20 +594,21 @@ def _find_matching_loca_from_investigation(
 ) -> str | None:
     """Find the best matching LOCA_ID by checking if it appears in InvestigationId.
 
-    The LOCA_IDs come sorted by the number of tables they appear in (descending
-    order), considering only ISPT and GEOL tables. A LOCA_ID matches first when
+    This finds the record's own hole among the holes of its AGS file. The
+    LOCA_IDs come sorted by the number of groups they appear in (descending
+    order), considering only the ISPT and GEOL groups. A LOCA_ID matches first when
     the InvestigationId gives it in full, not touching a letter or a digit on
     either side; the longest such LOCA_ID is returned, and of equally long ones
-    the one in more tables.
+    the one in more groups.
 
     If no LOCA_ID is given in full, the longest LOCA_ID that ends where a word
     of the InvestigationId ends is taken. Failing that, alternative strategies
     are tried as fallbacks, and last of all a LOCA_ID found anywhere in the
     InvestigationId:
-    1. Context-based matching (e.g., "Town Hall" → "TH", "Michael Fowler" → "MF")
-    2. Single prefix match (e.g., NZGD IDs 31205, 97660) - if only one LOCA_ID has
+    1. Single prefix match (e.g., NZGD IDs 31205, 97660) - if only one LOCA_ID has
        a prefix that appears in InvestigationId, that one is selected
-    3. BH-t pattern matching (e.g., "BH-t5" → "BH5" for NZGD ID 99137)
+    2. BH-t pattern matching (e.g., "BH-t5" → "BH5" for NZGD ID 99137)
+    3. Context-based matching (e.g., "Town Hall" → "TH", "Michael Fowler" → "MF")
     4. Bracket pattern matching
 
     These fallback methods successfully match all 7 previously problematic NZGD IDs:
@@ -570,7 +645,7 @@ def _find_matching_loca_from_investigation(
     # "Rail Project Stage 4 [BH434]"; "BH-t1" is not given in full in "BH-t10" or
     # "BH-t12", and "BH314" is not in "[BH314A]". Of several, the longest is the
     # borehole ("BH1-A" before "BH1"); of equally long ones, the first in the
-    # order given (the one in more tables).
+    # order given (the one in more groups).
     given_in_full = [
         loca_id
         for loca_id, _table_count in loca_ids_with_counts
@@ -657,28 +732,36 @@ def _filter_by_investigation(
     investigation_id: str | None,
     diagnostics: LocaDiagnostics,
 ) -> pd.DataFrame:
-    """Filter a table to rows matching the matched location ID (LOCA_ID or HOLE_ID) from diagnostics.
+    """Keep the rows of a group that are of the record's own hole.
+
+    The record's hole is the one found in ``diagnostics`` (a ``LOCA_ID``
+    or ``HOLE_ID``). The first time that a group gives nothing for want of
+    that hole, a warning says so.
 
     Parameters
     ----------
     df : pd.DataFrame
-        The DataFrame to filter.
+        The rows of the group to filter.
     investigation_id : str | None
-        The InvestigationId string (kept for compatibility, but matching is done via diagnostics).
+        The record's investigation name (InvestigationId). The matching is
+        already done (see ``diagnostics``): the name only decides which
+        warning is given, and is quoted in it.
     diagnostics : LocaDiagnostics
-        Diagnostics object containing the matched location ID, and which of
+        Diagnostics object containing the matched hole, and which of
         its warnings were given.
 
     Returns
     -------
     pd.DataFrame
-        Filtered DataFrame containing only rows with the matched location ID.
+        Filtered DataFrame containing only rows with the matched hole.
+        A group without a ``LOCA_ID`` or ``HOLE_ID`` heading is returned
+        whole.
         Returns empty DataFrame if:
         - No match found in InvestigationId, OR
-        - Matched location ID doesn't exist in this table
-        Returns the original DataFrame where the table names one location
-        ID and the file's SPTs and geology name only one, or the table's
-        one ID is the matched one; a table that names one other ID gives an
+        - Matched hole doesn't exist in this group
+        Returns the original DataFrame where the group names one hole
+        and the file's SPTs and geology name only one, or the group's
+        one hole is the matched one; a group that names one other hole gives an
         empty one.
     """
     location_id_col = location_column(df)
@@ -706,7 +789,7 @@ def _filter_by_investigation(
         if matched and unique_loca_ids[0].upper() == matched.strip().upper():
             return df
 
-    # Use the matched location ID from diagnostics
+    # Use the matched hole from diagnostics
     matched_loca_id = diagnostics.matched_loca_id
 
     # If no match was found in InvestigationId, return empty DataFrame
@@ -728,17 +811,17 @@ def _filter_by_investigation(
         # Return empty DataFrame with same columns
         return df.iloc[0:0].copy()
 
-    # Try to filter by matched location ID
+    # Try to filter by matched hole
     mask = (
         df[location_id_col].astype(str).str.strip().str.upper()
         == matched_loca_id.strip().upper()
     )
 
     if mask.any():
-        # Matched location ID exists in this table, return filtered rows
+        # Matched hole exists in this group, return filtered rows
         return df[mask]
     else:
-        # Matched location ID doesn't exist in this table, return empty DataFrame
+        # Matched hole doesn't exist in this group, return empty DataFrame
         if not diagnostics.warned_no_match:
             diagnostics.warned_no_match = True
             warnings.warn(
@@ -887,25 +970,26 @@ def _first_numeric_value(
 def _collect_loca_ids_and_table_counts(
     tables: dict[str, pd.DataFrame],
 ) -> list[tuple[str, int]]:
-    """Collect all location IDs (LOCA_ID or HOLE_ID) and count how many tables each appears in.
+    """Collect all holes (LOCA_ID or HOLE_ID) and count how many groups each appears in.
 
-    Only counts occurrences in ISPT and GEOL tables, ignoring all other tables.
+    Only counts occurrences in the ISPT and GEOL groups, ignoring all other groups.
 
     Parameters
     ----------
     tables : dict[str, pd.DataFrame]
-        Dictionary of table names to DataFrames loaded from an AGS file.
+        The groups of an AGS file, by their names.
 
     Returns
     -------
     list[tuple[str, int]]
-        List of (location_id, table_count) tuples, sorted by table_count descending,
-        then by location_id alphabetically. Location IDs appearing in more tables come first.
-        Only counts occurrences in ISPT and GEOL tables.
+        List of (location_id, table_count) tuples: each hole and the number
+        of groups it appears in, sorted by that number descending,
+        then by the hole alphabetically. Holes appearing in more groups come first.
+        Only counts occurrences in the ISPT and GEOL groups.
     """
     loca_id_to_tables: dict[str, set[str]] = {}
 
-    # Find only ISPT and GEOL tables that have a location ID column (LOCA_ID or HOLE_ID)
+    # Find only the ISPT and GEOL groups that have a heading of the hole (LOCA_ID or HOLE_ID)
     tables_with_loca_id = {}
     for table_name, table in tables.items():
         if isinstance(table, pd.DataFrame) and table_name in ("ISPT", "GEOL"):
@@ -913,19 +997,19 @@ def _collect_loca_ids_and_table_counts(
             if location_id_col:
                 tables_with_loca_id[table_name] = (table, location_id_col)
 
-    # Process each table
+    # Process each group
     for table_name, (table, location_id_col) in tables_with_loca_id.items():
         # The rows of data alone: not those of the units and the types.
         series = data_rows(table)[location_id_col]
         for value in series.dropna():
             value_str = str(value).strip()
             if value_str:
-                # Track which table this location ID appears in
+                # Track which group this hole appears in
                 if value_str not in loca_id_to_tables:
                     loca_id_to_tables[value_str] = set()
                 loca_id_to_tables[value_str].add(table_name)
 
-    # Convert to list of tuples and sort by table count (descending), then by location ID
+    # Convert to list of tuples and sort by group count (descending), then by hole
     result = [
         (loca_id, len(tables_set)) for loca_id, tables_set in loca_id_to_tables.items()
     ]
@@ -940,17 +1024,22 @@ def _build_loca_diagnostics(
     nzgd_id: int,
     ags_file_name: str,
 ) -> LocaDiagnostics:
-    """Build LOCA_ID diagnostics using the new approach.
+    """Find which of the holes of an AGS file is the record's own, for the log.
 
-    The new approach:
-    1. Collects all LOCA_IDs and sorts them by number of tables they appear in (descending)
-    2. Checks if each LOCA_ID appears in the InvestigationId string
-    3. Uses the first matching LOCA_ID (prioritizing those in more tables)
+    The steps:
+    1. The holes (LOCA_IDs) come sorted by the number of groups they appear in
+       (descending; see :func:`_collect_loca_ids_and_table_counts`).
+    2. Where the file names more than one hole, the record's hole is looked
+       for in its InvestigationId string
+       (see :func:`_find_matching_loca_from_investigation`).
+    3. Where the file names one hole or none, no hole is matched; a group
+       that names one hole or none is then read whole (see
+       :func:`_filter_by_investigation`).
 
     Parameters
     ----------
     loca_ids_with_counts : list[tuple[str, int]]
-        The location IDs of the file, each with the number of tables it
+        The holes of the file, each with the number of groups it
         appears in (see :func:`_collect_loca_ids_and_table_counts`).
     investigation_id : str | None
         The raw InvestigationId string from the index.
@@ -1000,14 +1089,20 @@ def process_borehole(
     investigation_id: str | None,
     parameters: BoreholeParameters,
 ) -> BoreholeProcessingResult:
-    """Process a borehole report to extract SPT values and soil types.
+    """Mine one AGS file: what it gives of the record's own hole.
+
+    That is: the SPTs, the soil types and density terms of the layers, the
+    hammer efficiency, the borehole and casing diameters, and the water
+    readings.
 
     Parameters
     ----------
     borehole_id : int
-        The borehole ID.
+        NZGD's id of the record. (The name is older than the database's
+        column ``borehole_id``, which holds another id.)
     report : Path
-        The path to the borehole report AGS.
+        The path of the record's AGS file. (Here "report" is the file, not
+        the result of the record.)
     investigation_id : str or None
         The borehole's InvestigationId, as :func:`investigation_names` gives
         it.
@@ -1022,10 +1117,17 @@ def process_borehole(
         captured for LOCA_ID logging, and every water reading of the
         borehole with the decision made about it.
 
+    Raises
+    ------
+    ValueError
+        If the file gives no SPT with a depth, no soil type, no density term
+        and no hammer efficiency. Any error of reading the file, or of a
+        group that lacks a heading the miner needs (a ``GEOL`` group without
+        ``GEOL_TOP``, ``GEOL_BASE`` or ``GEOL_DESC``), goes on too.
     """
-    # The file is read once: its tables and the search of its text for the
+    # The file is read once: its groups and the search of its text for the
     # hammer efficiency below decode the same content, each in its own way.
-    # A file that cannot be read is left for the reader of the tables to
+    # A file that cannot be read is left for the reader of the groups to
     # fail on, as it always did.
     try:
         data: bytes | None = report.read_bytes()
@@ -1038,8 +1140,8 @@ def process_borehole(
         reason = tables.pop(group).attrs[NOT_READ]
         warnings.warn(f"The group {group} of {report} is not read: {reason}")
 
-    # The boreholes the file's SPT and soil rows name, by the number of those
-    # tables each is in: read once, for the matching and for the water.
+    # The holes the file's SPT and soil rows name, by the number of those
+    # groups each is in: read once, for the matching and for the water.
     loca_ids_with_counts = _collect_loca_ids_and_table_counts(tables)
     diagnostics = _build_loca_diagnostics(
         loca_ids_with_counts,
@@ -1318,7 +1420,7 @@ def _data_rows(
     investigation_id : str or None
         The borehole's InvestigationId.
     diagnostics : LocaDiagnostics
-        The matching of the file's boreholes, whose warnings it keeps.
+        The matching of the file's holes, whose warnings it keeps.
 
     Returns
     -------
@@ -1335,7 +1437,11 @@ def _data_rows(
 def _columns(
     tables: dict[str, pd.DataFrame],
 ) -> tuple[list[str], list[str], list[str]]:
-    """Give the columns of the SPTs and of the geology that are kept of a file.
+    """Give the headings of the SPTs and of the geology that are kept of a file.
+
+    This is where the headings of the ``GEOL`` group that are read are
+    named. A ``GEOL`` group without one of ``GEOL_TOP``, ``GEOL_BASE`` and
+    ``GEOL_DESC`` makes the file fail (see :func:`_geology`).
 
     Parameters
     ----------
@@ -1345,12 +1451,12 @@ def _columns(
     Returns
     -------
     tuple[list[str], list[str], list[str]]
-        The columns of the SPTs as read, the columns of the SPTs as kept
-        (``Depth`` in place of ``ISPT_TOP``), and the columns of the
-        geology, each with the location column of its group first where it
+        The headings of the SPTs as read, the headings of the SPTs as kept
+        (``Depth`` in place of ``ISPT_TOP``), and the headings of the
+        geology, each with the heading of the hole of its group first where it
         has one.
     """
-    # Determine which location ID column name to use (LOCA_ID or HOLE_ID) for each table
+    # Determine which heading of the hole to use (LOCA_ID or HOLE_ID) for each group
     ispt_location_id_col = None
     geol_location_id_col = None
 
@@ -1359,8 +1465,9 @@ def _columns(
     if "GEOL" in tables and isinstance(tables["GEOL"], pd.DataFrame):
         geol_location_id_col = location_column(tables["GEOL"])
 
-    # Build column lists, only including location ID column if it exists
-    # Copy the constant list (using list()) so we can safely prepend the location ID column.
+    # Build the lists of headings, with the heading of the hole only if it exists.
+    # The constant is copied into a new list, so that the heading of the hole
+    # can be put first without changing the constant.
     ispt_columns = [*ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
     if ispt_location_id_col:
         ispt_columns.insert(0, ispt_location_id_col)
@@ -1373,7 +1480,7 @@ def _columns(
     if geol_location_id_col:
         geology_columns.insert(0, geol_location_id_col)
 
-    # Copy the constant list (using list()) so we can safely prepend the location ID column.
+    # A new list again, as above.
     desired_ispt_columns = [*DESIRED_ISPT_COLUMNS, *TEST_AS_WRITTEN_COLUMNS]
     if ispt_location_id_col:
         desired_ispt_columns.insert(0, ispt_location_id_col)
@@ -1395,27 +1502,30 @@ def _spt_table(
     tables : dict[str, pd.DataFrame]
         The groups of the file.
     ispt_columns, desired_ispt_columns : list[str]
-        The columns of the SPTs as read and as kept (see :func:`_columns`).
+        The headings of the SPTs as read and as kept (see :func:`_columns`).
     investigation_id : str or None
         The borehole's InvestigationId.
     diagnostics : LocaDiagnostics
-        The matching of the file's boreholes.
+        The matching of the file's holes.
     report : Path
         The file, named in a warning.
 
     Returns
     -------
     tuple[pd.DataFrame, list[dict[str, Any]]]
-        The SPTs with the kept columns, given their totals by their
+        The SPTs with the kept headings, given their totals by their
         increments (see :func:`_with_counts_from_increments`): each test
         that gives a total, the blows of its increments or a reported
-        result; empty, with a warning, where no test does. Then the rows of
+        result; empty, with a warning, where no test does. A file that
+        writes its totals under other headings than ``ISPT_MAIN`` and
+        ``ISPT_NVAL`` keeps its tests that give a reported result, with no
+        count, and no warning is given. Then the rows of
         the report of the tests read from their increments.
     """
     # Initialize SPT table with empty DataFrame
     spt_table = pd.DataFrame(columns=desired_ispt_columns)
     increment_rows: list[dict[str, Any]] = []
-    # Try to extract SPT data if ISPT table exists
+    # Try to extract SPT data if the ISPT group exists
     if "ISPT" in tables:
         ispt_df = _data_rows(tables["ISPT"], investigation_id, diagnostics)
         ispt_df, increment_rows = _with_counts_from_increments(ispt_df)
@@ -1524,6 +1634,20 @@ def _each_test_once(spt_table: pd.DataFrame) -> tuple[list[results.SptTest], int
     with its N value) and a remnant (the same N value, the reported result
     cut short), the depth ``6.00`` in one and ``6`` in the other.
 
+    The steps, in the order of the code:
+
+    1. Each row is read as the result holds a test (see
+       :func:`_stored_tests`), in their order.
+    2. The tests are put in places. A place is the tests of one hole (a row
+       whose hole is empty is of no hole the file names) at one depth, as
+       it is stored; a test without a depth is in no place.
+    3. The tests of a place are one test where one of them states every
+       value that any of them states (see :func:`_what_it_states`) and no
+       two of them state a value differently: that one is kept, of several
+       such the first, and the others are left out. No cell of one row goes
+       into another's test. In every other case each test of the place is
+       kept.
+
     Parameters
     ----------
     spt_table : pd.DataFrame
@@ -1533,16 +1657,8 @@ def _each_test_once(spt_table: pd.DataFrame) -> tuple[list[results.SptTest], int
     Returns
     -------
     tuple[list[results.SptTest], int]
-        The tests as the result holds them (see :func:`_stored_tests`), in
-        their order, where those of one place are one test, that one alone.
-        A place is the tests of one hole (a row whose hole is empty is of no
-        hole the file names) at one depth, as it is stored; a test without a
-        depth is in no place. The tests of a place are one test where one of
-        them states every value that any of them states (see
-        :func:`_what_it_states`) and no two of them state a value
-        differently: that one is kept, of several such the first. No cell of
-        one row goes into another's test. In every other case each test of
-        the place is kept. Then how many rows were left out.
+        The tests that are kept, in their order; then how many rows were
+        left out.
     """
     stored = _stored_tests(spt_table)
     location = location_column(spt_table)
@@ -1591,11 +1707,11 @@ def _geology(
     tables : dict[str, pd.DataFrame]
         The groups of the file.
     geology_columns : list[str]
-        The columns of the geology that are kept (see :func:`_columns`).
+        The headings of the geology that are kept (see :func:`_columns`).
     investigation_id : str or None
         The borehole's InvestigationId.
     diagnostics : LocaDiagnostics
-        The matching of the file's boreholes.
+        The matching of the file's holes.
     density_related_keywords : Sequence[str]
         Lowercase words that mark a density description.
 
@@ -1606,12 +1722,19 @@ def _geology(
         (see :func:`_stored_soil_layers`), and the density terms of each
         layer (see :func:`_density_layers`), both as the result holds them;
         none where the file has no ``GEOL`` group.
+
+    Raises
+    ------
+    KeyError
+        If the ``GEOL`` group lacks ``GEOL_TOP``, ``GEOL_BASE`` or
+        ``GEOL_DESC``: the whole file is then not mined (see
+        :func:`process_borehole_no_exceptions`).
     """
     # Initialize geology table
     geology_table = pd.DataFrame(columns=geology_columns)
     density_layers: list[results.DensityLayer] = []
 
-    # Try to extract geology data if GEOL table exists
+    # Try to extract geology data if the GEOL group exists
     if tables.get("GEOL") is not None:
         geol_df = _one_row_a_layer(
             _data_rows(
@@ -1788,7 +1911,7 @@ def _first_diameter(
     investigation_id : str or None
         The borehole's InvestigationId.
     diagnostics : LocaDiagnostics
-        The matching of the file's boreholes.
+        The matching of the file's holes.
 
     Returns
     -------
@@ -1825,7 +1948,7 @@ def _efficiency_in_text(report: Path, data: bytes | None) -> float | None:
         report_data = report.read_bytes() if data is None else data
         encoding = chardet.detect(report_data)["encoding"]
         # Where no encoding is detected, the text is read as the reader of
-        # the tables reads it then: UTF-8, a replacement for each byte that
+        # the groups reads it then: UTF-8, a replacement for each byte that
         # is not.
         report_text = (
             report_data.decode(encoding)
@@ -1897,7 +2020,7 @@ def _cell_as_written(cell: object) -> str | None:
     Parameters
     ----------
     cell : object
-        A cell of a table of the file.
+        A cell of a group of the file.
 
     Returns
     -------
@@ -2022,6 +2145,46 @@ def _with_counts_from_increments(
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     """Give the SPTs of a borehole the totals that their increments give.
 
+    The steps, in the order of the code:
+
+    1. The blows and the penetrations of each test are put each in its
+       place where the file writes them in each other's columns (see
+       :func:`geotech_extract.borehole.increments.in_their_places`, and
+       :func:`geotech_extract.borehole.increments.exchanged_by_the_totals`
+       for a test of a borehole whose other tests are mostly written so).
+    2. The main drive of each test is read from its increments
+       (``ISPT_INC1`` to ``ISPT_INC6``; see
+       :func:`geotech_extract.borehole.increments.read_drive`), with what its
+       file states of it (see :func:`_drive_of_the_test`). A main drive read
+       as stopped short whose file gives it as complete in one of two forms
+       (see
+       :func:`geotech_extract.borehole.increments.complete_as_the_file_states`)
+       is read as complete. A main drive read as complete beside words of
+       refusal (see :func:`geotech_extract.borehole.counts.says_refused`)
+       is read as stopped short where the words give a length short of it
+       (see :func:`geotech_extract.borehole.increments.short_by_a_stated_length`),
+       and as stopped at 50 blows where they put a count of exactly 50
+       above 50 (see :func:`geotech_extract.borehole.increments.stopped_at_50`);
+       it is not read where they give 50 or more beside fewer blows (see
+       :func:`geotech_extract.borehole.increments.count_not_told`).
+    3. An ``ISPT_MAIN`` that is not the blows of the main drive, as the
+       increments show, is replaced by them, and emptied where they cannot
+       be read: in a borehole whose totals count increments or are lengths
+       (see :func:`geotech_extract.borehole.increments.counts_increments`
+       and :func:`geotech_extract.borehole.increments.are_lengths`), and
+       in a test whose total is the first half of its main drive (see
+       :func:`geotech_extract.borehole.increments.is_half_of_the_main_drive`).
+    4. An ``ISPT_MAIN`` of 0 is emptied where the test was refused (see
+       :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`),
+       and the test's ``ISPT_REP`` is then
+       :data:`geotech_extract.borehole.results.REFUSED`.
+    5. A test that has neither ``ISPT_MAIN`` nor ``ISPT_NVAL`` but has
+       increments gains the blows of its main drive as ``ISPT_MAIN`` and, if
+       the main drive went its whole 300 mm, as ``ISPT_NVAL``. An
+       ``ISPT_NVAL`` that the file gives is kept.
+    6. Every row gains the columns of ``TEST_AS_WRITTEN_COLUMNS``: what the
+       test is in the file, before any of this.
+
     Parameters
     ----------
     ispt_df : pd.DataFrame
@@ -2030,41 +2193,7 @@ def _with_counts_from_increments(
     Returns
     -------
     tuple[pd.DataFrame, list[dict[str, Any]]]
-        The rows, where a test that has neither ``ISPT_MAIN`` nor
-        ``ISPT_NVAL`` but has increments (``ISPT_INC1`` to ``ISPT_INC6``)
-        has gained the blows of its main drive as ``ISPT_MAIN`` and, if the
-        main drive went its whole 300 mm, as ``ISPT_NVAL`` (see
-        :func:`geotech_extract.borehole.increments.read_drive`), the blows
-        and the penetrations each in its place where the file writes them
-        in each other's columns (see
-        :func:`geotech_extract.borehole.increments.in_their_places`, and
-        :func:`geotech_extract.borehole.increments.exchanged_by_the_totals`
-        for a test of a borehole whose other tests are mostly written so).
-        An ``ISPT_MAIN`` that is not the blows of the main drive, as the
-        increments show, is replaced by them, and emptied where they cannot
-        be read: in a borehole whose totals count increments or are lengths
-        (see :func:`geotech_extract.borehole.increments.counts_increments`
-        and :func:`geotech_extract.borehole.increments.are_lengths`), and
-        in a test whose total is the first half of its main drive (see
-        :func:`geotech_extract.borehole.increments.is_half_of_the_main_drive`).
-        A main drive read as stopped short whose file gives it as complete
-        in one of two forms (see
-        :func:`geotech_extract.borehole.increments.complete_as_the_file_states`)
-        is read as complete. A main drive read as complete beside words of
-        refusal (see :func:`geotech_extract.borehole.counts.says_refused`)
-        is read as stopped short where the words give a length short of it
-        (see :func:`geotech_extract.borehole.increments.short_by_a_stated_length`),
-        and as stopped at 50 blows where they put a count of exactly 50
-        above 50 (see :func:`geotech_extract.borehole.increments.stopped_at_50`);
-        it is not read where they give 50 or more beside fewer blows (see
-        :func:`geotech_extract.borehole.increments.count_not_told`).
-        An ``ISPT_MAIN`` of 0 is emptied where the test was refused (see
-        :func:`geotech_extract.borehole.increments.is_zero_for_a_refusal`),
-        and the test's ``ISPT_REP`` is then
-        :data:`geotech_extract.borehole.results.REFUSED`.
-        An ``ISPT_NVAL`` that the file gives is kept. Every row has gained
-        the columns of ``TEST_AS_WRITTEN_COLUMNS``: what the test is in the
-        file, before any of this. Then a row of the report for each test
+        The rows, so changed. Then a row of the report for each test
         that was given a total or lost one, without the record and the file.
     """
     ispt_df = ispt_df.copy()
@@ -2185,6 +2314,10 @@ def _with_counts_from_increments(
     return ispt_df, rows
 
 
+# A percentage in the text of an AGS file, for the hammer efficiency: a
+# figure of one to three digits, with or without decimals, before a % sign.
+# It came with the code this package lifted from the nzgd repository (commit
+# 901eba4); it was set by hand, and no study of it is recorded.
 RATIO_RE = re.compile(r"(\d{1,3}(\.\d+)?)\s*%")
 # How far from the label of a hammer efficiency, in characters, its figure may
 # stand in the text of an AGS file. In the source data the figure is within
@@ -2196,13 +2329,18 @@ def process_borehole_no_exceptions(
     borehole_file_tuple: tuple[int, Path, str | None],
     parameters: BoreholeParameters,
 ) -> tuple[BoreholeProcessingResult | None, dict[str, Any]]:
-    """Process a borehole report while suppressing exceptions.
+    """Mine one AGS file as :func:`process_borehole` does, but never stop on an error.
+
+    A file that fails gives nothing, and a warning says why, so that one
+    file does not stop the stage. Its row of the extraction status is all
+    zeros.
 
     Parameters
     ----------
     borehole_file_tuple : tuple[int, Path, str | None]
-        A tuple containing (borehole_id, file_path, investigation_id), the
-        last as :func:`investigation_names` gives it.
+        A tuple containing (borehole_id, file_path, investigation_id): NZGD's
+        id of the record, the path of its AGS file, and its investigation
+        name, the last as :func:`investigation_names` gives it.
     parameters : BoreholeParameters
         The density keywords to look for and the bounds of an accepted
         groundwater level.
@@ -2277,7 +2415,10 @@ def mine_borehole_log(
     increments_path: Path | None = None,
     workers: int | None = None,
 ) -> None:
-    """Extract and consolidate borehole log data from a directory of reports.
+    """Mine the AGS files of the borehole records, and write their results and reports.
+
+    Each file is mined in a worker process (see
+    :func:`process_borehole_no_exceptions`).
 
     Parameters
     ----------
@@ -2289,7 +2430,8 @@ def mine_borehole_log(
         written to a file of its own (see
         :func:`geotech_extract.borehole.results.write`).
     log_path : Path
-        Path of the CSV log of location-ID matching to write, one row per
+        Path of the CSV log of how the record's hole was found among the
+        holes of its file (see :class:`LocaDiagnostics`), one row per
         mined file. Its parent folder is created.
     warnings_dir : Path
         The folder that receives the extraction status CSV. It is created.
