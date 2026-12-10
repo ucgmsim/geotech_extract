@@ -6,6 +6,20 @@ row whose cells are exactly the names of the depth, the cone resistance and
 the sleeve friction (see :mod:`geotech_extract.cpt.names`). Which column is
 which is decided by those names alone; the numbers decide only where the
 table begins and ends and whether a named column holds anything.
+
+Where it sits in a run: ``record._read_sheet`` calls :func:`find_table` for
+each sheet, after ``grids.in_the_units_its_values_bear_out``, and gives the
+table it finds to ``trace.read_trace``. This file reads each cell of a
+header with ``names.read_cell``.
+
+When you would change it: when a sheet holds a table whose header names a
+listed combination, but the table is still not read (a header in another
+place or form). A new name of a column needs no change here: see
+docs/tasks/add-a-column-name-or-layout.md.
+
+Be careful: the reasons why a sheet gives no table are stored words, in
+``results/cpt_sheets.csv``. A change to how the columns are chosen moves the
+columns of other sheets too: compare the results before and after.
 """
 
 import math
@@ -48,8 +62,12 @@ _ROWS_BETWEEN = 6
 _ROWS_OF_A_BREAK = 6
 _STEPS_OVER_A_BREAK = 10
 # After a longer break the depths must go on by a step for each row of the
-# break, to within this many steps.
+# break, to within this many steps (commit 5221da0).
 _A_STEP_OR_SO = 1.01
+# Where these come from: they came with the reading of tables by names
+# (commit 6851766), which was compared with the extraction before it on the
+# 3,270 records of the reference sample. They were set by hand; no study of
+# each value is recorded.
 
 
 @dataclass(frozen=True)
@@ -230,13 +248,16 @@ def written(row: Sequence[Any]) -> tuple[Any, ...]:
 def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
     """Find the table of a sounding in a sheet.
 
-    The header is a row that names two or more of the depth, the cone
-    resistance and the sleeve friction, with the rows that stand directly
-    above and below it. Each such row of the sheet is tried from the top, and
-    the first that has a table under it is taken. Of such rows that stand
-    together, the one with the longest table; but where another gives as long
-    a table and one of its quantities another column, which column holds
-    that quantity is not known, and the sheet gives no table.
+    A row that names two or more of the depth, the cone resistance and the
+    sleeve friction may be a header. The rows directly above and below it
+    belong to the header too. Such rows are tried from the top of the sheet,
+    and the first that has a table under it is taken.
+
+    Several such rows may stand together. Then each is tried, and the one
+    with the longest table under it is the header. But another row may give
+    a table as long, and put one of the quantities in another column. Then
+    it is not known which column holds that quantity, and the sheet gives no
+    table.
 
     Parameters
     ----------
@@ -251,6 +272,9 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
         The table, or why the sheet gives none: the reason of the first
         header tried, if the sheet has one.
     """
+    # What each text says as a header cell. A sheet repeats the same texts
+    # many times, so each text is read once (a cell that is not text is
+    # read as the empty text).
     read: dict[str, HeaderCell] = {}
     parsed: dict[int, list[HeaderCell]] = {}
     candidates: list[int] = []
@@ -277,14 +301,14 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
         while last + 1 in headers:
             last += 1
         tried.update(range(index, last + 1))
-        # Rows of names that stand together are each tried as the names
-        # row. The one with the longest table under it is the header: a
-        # sheet may hold part of its table again beside it, under a header
-        # of its own. Of headers with as long a table, the one that names
-        # the most, and the upper one if they name as many, if they give each
-        # quantity the same column: a header that stands over the cells of a
-        # file and the one built for its values moved together (a logger's
-        # rows of pairs) both name the quantities over one table.
+        # Each of the rows of names that stand together is tried as the
+        # names row. The one with the longest table under it is the header,
+        # because a sheet may hold part of its table again beside it, under a
+        # header of its own. Of rows with tables as long, the one that names
+        # the most quantities wins, and of those the upper one. This is
+        # allowed only if they give each quantity the same column. Two such
+        # rows are found over a logger's rows of pairs: the file's own header,
+        # and the row of names built over the values moved together.
         in_order = sorted(
             range(index, last + 1),
             key=lambda row: (-len(_quantities(parsed[row])), row),
@@ -700,6 +724,8 @@ def _scan_data_rows(grid: Grid, first: int, depth_columns: Sequence[int]) -> _Da
         if since_the_end is not None:
             step = float(np.median(steps)) if steps else 0.0
             gap = depth - last if last is not None else -1.0
+            # At least a quarter of a metre, in the unit of the sheet: set by
+            # hand in commit 6851766; no study is recorded.
             reach = max(_STEPS_OVER_A_BREAK * step, 0.25) if steps else 0.0
             stood_for = (since_the_end + 1) * step
             goes_on = not over and (
@@ -855,6 +881,18 @@ def _chosen_columns(
 def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column] | None:
     """Choose the columns of the first listed combination that the table holds.
 
+    The combinations are tried in the order of the list, and the first that
+    fits is taken. A combination fits if each of its names is the name of a
+    column; of several columns with one name, the leftmost is taken. Two
+    more rules decide whether it fits:
+
+    - A combination without a pore pressure (its fourth name ``""``) fits
+      only a table that has no column of a pore pressure.
+    - The depth taken is the column of a depth nearest the cone
+      resistance. The combination fits only if that column has its name for
+      the depth. So, of a count of centimetres and a depth in metres both
+      named ``Depth``, the one beside the readings is taken.
+
     Parameters
     ----------
     usable : Sequence[Column]
@@ -865,14 +903,8 @@ def _listed_columns(usable: Sequence[Column], rules: Rules) -> dict[str, Column]
     Returns
     -------
     dict[str, Column] or None
-        The column of each quantity, by the first listed combination whose
-        names all have a column: of several columns with one name, the
-        leftmost. A combination without a pore pressure fits only a table
-        that has no column of a pore pressure, and a combination fits only
-        if the depth nearest its cone resistance has its name for the
-        depth: that depth is the one taken, so of a count of centimetres
-        and a depth in metres that are both named ``Depth``, the one beside
-        the readings. None if no combination fits.
+        The column of each quantity, by the first combination that fits;
+        None if no combination fits.
     """
     by_name: dict[str, Column] = {}
     for column in usable:
