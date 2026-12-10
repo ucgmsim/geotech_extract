@@ -59,10 +59,11 @@ REFUSED = "refused"
 MAY_HOLD_THE_DEPTH_OF_THE_TEST = frozenset({"waterlevel"})
 """The labels of levels under which the depth of the test is often written.
 
-Of the levels of 1 m or more under ``Waterlevel:`` (the field of the logger
-text files) 131 of 1,132 equal the end of a trace of their file within
-0.1 m, and 35 of the other 1,012 lie between that and 5% above the end;
-under every other label fewer than 1 in 100 do, which is chance. A level
+Of the 1,153 levels of 1 m or more under ``Waterlevel:`` (the field of the
+logger text files) in a file with a trace, 141 lie within 0.1 m of the end
+of a trace of their file, and 35 of the other 1,012 between that and 5%
+above the end (a run of 25 November 2026); under every other label fewer
+than 1 in 100 do, which is chance. A level
 under these labels that is not less than 95% of the end of a trace of its
 file is refused.
 """
