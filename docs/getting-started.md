@@ -12,7 +12,8 @@
 The package is not released yet: you work from a copy of its repository.
 It needs Python 3.12 or later; uv gets it for you if your computer does
 not have it. Get a copy of the repository, go into its folder, and make
-its environment:
+its environment. If someone gave you a copy of the repository, skip the
+first two lines and go into its folder:
 
 ```bash
 git clone https://github.com/ucgmsim/geotech_extract.git
