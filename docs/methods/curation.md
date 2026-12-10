@@ -14,7 +14,7 @@ sounding. [Trace a value](../tasks/trace-a-value.md#9-a-decision-of-curation) fo
 ## The rules, and why
 
 1. **Three databases, each for one use.** `curated.db` aims at one row for each physical test:
-   it is the one to use. Curation does not see every copy, so some tests stand twice there: a
+   it is the one to use. Curation does not fold every copy, so some tests stand twice there: a
    copy of a sounding within its record, one borehole in two versions of its log, and a velocity
    profile or a dilatometer test that two records hold (see [What it cannot
    do](#what-it-cannot-do)). `as_extracted.db` holds every reading of every file, under the same
@@ -130,7 +130,9 @@ sounding. [Trace a value](../tasks/trace-a-value.md#9-a-decision-of-curation) fo
 - **A merge that gave the standing sounding the choice of the group:** a better-ranked value of
   the copy replaced its own (an assumed level from 1.0 to 1.5 m in 5 soundings).
 - **A least size of 0.5 MPa for a pore pressure** in the comparison of copies: fitted to its
-  pairs (the last passed by 0.00014), it folded copies it should not (records 5537 and 13818).
+  pairs (the last passed by 0.00014), it folded the copies in records 5537 and 13818, whose pore
+  pressures differ by more than rounding. The rule kept leaves such copies apart, since curation
+  cannot tell which one is right, so they stand twice ([What it cannot do](#what-it-cannot-do)).
 - **Soundings joined through a third sheet:** a modified push joined the unmodified one (112050).
 - **Borehole logs compared as lines through their tests:** two holes 33.7 m apart were merged
   (records 107970 and 107971). Tests are now paired by depth.

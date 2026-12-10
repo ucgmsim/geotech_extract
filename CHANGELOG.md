@@ -6,26 +6,27 @@ Changes that alter what the package produces or how it is used.
 
 ### In brief
 
-What a user of the databases must know, one item for each change. Each is a short form of entries
-below, which give the whole rule and its numbers. Changes of the commands, the sync and the code
-alone are left out.
+What a user of the databases must know. Each item is short for entries below, which give the rule
+and its numbers. Changes of the commands, the sync and the code alone are left out.
 
 - The databases have a new shape: `curated.db`, one row for each physical test, is the one to use;
   `as_extracted.db` holds every reading of every file; `site_context.db` the place names and model
   values. The old single database is gone: [Moving from the old
   database](docs/migrating-from-the-old-shape.md) says where each table went.
+- A velocity profile or a dilatometer test that two records hold stands twice in `curated.db`;
+  `reports/curation/not_merged.csv` lists each.
 - Each record and test keeps its id from one build to the next; a dilatometer test has an id from
   50,000,001.
 - A value read beside a test is linked to the cell it came from (`finding`, `value_source`), and
   each decision of curation is a row of a table, such as `merged_test` and `rejected_test`.
 - The shape is version 3 (`build_info.schema_version`): `gex curate`, `gex combine` and
   `geotech_extract.read` refuse a database of version 2, and the one file of the old layout.
-- New tests: measured velocity profiles (`velocity_profile`) and flat dilatometer tests
-  (`dilatometer`), each with its readings.
+- New tests: flat dilatometer tests (`dilatometer`) and measured velocity profiles
+  (`velocity_profile`), each with its readings. A profile keeps its workbook's comment word for
+  word (`test_comment`): for most crosshole tests it says whether the paths cross improved ground.
 - A borehole record has one borehole: it takes each part from its AGS file before its PDF log.
-- An SPT test has `n_value` and `refusal` beside what the file wrote. An `ISPT_MAIN` of 0 is no
-  longer stored for a refused test, and a test that an AGS file writes in two rows at one depth is
-  stored once.
+- An SPT test has `n_value` and `refusal` beside what the file wrote. An `ISPT_MAIN` of 0 of a
+  refused test is not stored, and two rows of an AGS file for a test at one depth are one test.
 - The values beside a CPT trace are read by label and layout, not by a search for words: a cell
   that is not understood is reported, not guessed at.
 - CPT traces are read by the exact names of their columns. A trace read from an AGS file says so
@@ -33,15 +34,14 @@ alone are left out.
 - PDF borehole logs: a row's depth is where it stands on its page, more tests are found, and each
   test and soil layer is stored once, not twice.
 - A borehole's groundwater depth is read from more water readings of its AGS file; the earliest
-  dated one is adopted.
-- The layers of a borehole (`soil_layer`, `density_layer`) are numbered from 1 downward by depth.
+  dated one is adopted. Its layers (`soil_layer`, `density_layer`) are numbered by depth from 1.
 - Records listed with latitude and longitude 0, those made since November 2024, are placed by their
   northing and easting, and so get place names and model values.
 - Place names are written as the boundary files write them ("Hawkes Bay"), and a model value is
   that of the record's own place.
 - Curation fills a sounding's missing values only from copies of the same sounding. It merges
-  boreholes with the same readings only within 1 km, and near-identical records only where their
-  investigations ended within 90 days of each other.
+  boreholes with the same readings only within 1 km, near-identical records only if their
+  investigations ended within 90 days.
 - Vs30 estimates come from an optional step, `gex vs30`, into a file of their own: they are not
   part of the published databases.
 
@@ -1606,9 +1606,9 @@ alone are left out.
   columns of the blows, and the blows in the columns of the penetrations,
   is read with each in its place, also where its lengths are not 75 or
   150 mm in every increment (a first of 60, or 0 and 25, then 75). Its
-  lengths were read as blows. It is so read only where the file's totals
-  say so, and most of the borehole's other tests are written so. The
-  totals say so when all of these hold:
+  lengths were read as blows. It is so read only where both hold: the
+  file's totals say so, and most of the borehole's other tests are written
+  so. The totals say so when all of these hold:
   - `ISPT_SEAT` and `ISPT_MAIN` are the blows of the first two and of the
     last four cells of the columns of the penetrations;
   - none of the totals is those of the columns of the blows;

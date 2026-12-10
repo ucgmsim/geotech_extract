@@ -1920,9 +1920,14 @@ Neither removes another file, nor a folder of such a name.
   `soil_layer`, `soil_layer_type` and `density_layer`), a measured
   velocity profile (`velocity_profile`, `velocity_reading`) and a flat
   dilatometer test (`dilatometer`, `dilatometer_reading`), each under its
-  record (`record`). This is the database to use. Hand over `curated.db`
-  with `site_context.db`, or the one file `combined.db` (below) that holds
-  both, once SQLite's own check has found each file sound (check 5 of
+  record (`record`). Some tests stand twice all the same: a velocity
+  profile or a dilatometer test that two records hold
+  (`reports/curation/not_merged.csv` lists each), and the few copies of a
+  sounding or a borehole that the page on curation names, in [What it
+  cannot do](docs/methods/curation.md#what-it-cannot-do). This is the
+  database to use. Hand over `curated.db` with `site_context.db`, or the
+  one file `combined.db` (below) that holds both, once SQLite's own check
+  has found each file sound (check 5 of
   [How to check the
   result](docs/tasks/run-a-sync-and-a-build.md#how-to-check-the-result)).
 - `as_extracted.db` holds every reading of every file, before anything was
@@ -2502,15 +2507,15 @@ uvx lefthook install         # once for each clone: the checks of a commit and a
 ```
 
 Always make the environment with `uv sync --all-extras --dev`. A plain
-uv sync takes pytest and the libraries of the maps out of `.venv`, and
+uv sync takes pytest and the libraries of the site context out of `.venv`, and
 uv run pytest then runs another pytest of your computer, with other
 libraries, or fails.
 
 What the hooks do:
 
 - **At git commit:** ruff fixes and formats the Python files you staged,
-  and ty checks the types. They print what they could not fix, and never
-  stop a commit.
+  and ty checks the types. They print what they could not fix, and do not
+  stop a commit, unless a staged Python file does not parse.
 - **At git push:** ruff check, ruff format --check, ty check, npdlint,
   deptry and every test, and yamllint for a YAML file. One that fails
   stops the push. Each runs only when the push changes a file of its kind:

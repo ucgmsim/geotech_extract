@@ -1212,10 +1212,10 @@ geotech_extract.config.ConfigError: parameters.vs30.soil_unit_weights_kn_per_m3.
 - Where: `geotech_extract/resources/defaults.toml` (each setting with a
   comment), checked by `geotech_extract/parameters.py`.
 - Tests: `tests/test_parameters.py`, `tests/test_config.py`.
-- Then: extract again with the stage that reads it, first for a few
-  records, with `--record` and `--to`, and `gex compare`; then the whole
-  stage, and compare its results with `gex compare`: `gex build-db`
-  refuses results made with other settings.
+- Then: extract again with the stage that reads it (`gex build-db`
+  refuses results made with other settings): first for a few records,
+  with `--record` and `--to`, and `gex compare`; then the whole stage, and
+  compare its results with `gex compare`.
 
 **A command or an option of gex**
 

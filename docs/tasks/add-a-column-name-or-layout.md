@@ -612,7 +612,7 @@ workspace (a new workspace has no registry of ids):
    `PRAGMA quick_check`, as check 5 of [How to check the
    result](run-a-sync-and-a-build.md#how-to-check-the-result) shows. Put
    the path of `my-workspace/databases` in its script. `gex compare` does
-   not see a damaged file.
+   not check that a file is sound: a damaged file can still give `Equal.`.
 
 ## A new label of a supplemental value
 
