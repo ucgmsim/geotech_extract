@@ -409,21 +409,21 @@ def _run_step(
     target = Workspace(workspace)
     try:
         config = load_config(target.config_path)
-        with (
-            target.lock(),
-            reading.holding_the_mirrors_read(
+        sync_locks: contextlib.AbstractContextManager[None]
+        if reads_source:
+            sync_locks = reading.holding_the_mirrors_read(
                 target,
                 config,
                 holder=source_holder or f"gex extract {workspace}",
                 cannot_hold=_fail,
             )
-            if reads_source
-            else _holding_the_catalogs_read(
+        elif reads_catalog:
+            sync_locks = _holding_the_catalogs_read(
                 target, config, holder=f"gex index {workspace}"
             )
-            if reads_catalog
-            else contextlib.nullcontext(),
-        ):
+        else:
+            sync_locks = contextlib.nullcontext()
+        with target.lock(), sync_locks:
             step(target, config)
     except _STEP_FAILURES as error:
         typer.echo(redact(f"Error: {error}"), err=True)
