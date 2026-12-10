@@ -114,7 +114,8 @@ profiles. The README tells how the stage works; this page tells why.
   27 November 2026 by rule 5, so that a sounding with a letter after its number is told from the
   one without. The cost is under "What it cannot do".
 - **A ground condition parsed from the comment:** wrong where the paths' names do not line up.
-- **Reading each workbook once for the velocity and dilatometer stages** saves under one second.
+- **Reading each workbook once for the velocity and dilatometer stages** would save under one
+  second.
   **Taking the CPT workbooks from the CPT stage's pass** would save about 17 minutes of an
   extraction, but the velocity results would come in part from another stage. Neither is done.
 
@@ -143,7 +144,8 @@ profiles. The README tells how the stage works; this page tells why.
   records 195931 to 195938); a profile takes its file's first comment (242 come from another
   sheet, on purpose); the cone trace rule counts rows to the sheet's end; a cell with a mark
   (`>450`) is dropped, counted nowhere; two readings at each depth are taken for an estimate; a
-  header cell over 60 characters, or below row 100, is missed.
+  header cell over 60 characters, or below row 100, is missed; a column headed `Z` that holds
+  levels, not depths, is stored as depths (no count is recorded).
 
 ## Decisions
 

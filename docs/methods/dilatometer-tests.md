@@ -25,8 +25,8 @@ MPa, the pressures in kPa. No document of the package records their source.
    Kd, Ed, Ud) and the soil properties the files report (K0, OCR, modulus, strength, friction
    angle) go to `dilatometer_as_reported.csv` as written; `gex build-db` does not read it.
    - **Why:** the indices rest on a water level and unit weights the investigator assumed, the
-     soil properties on correlations that differ between versions of the software: "If they were
-     calculated incorrectly, there would then be incorrect values in the database" (the author).
+     soil properties on correlations that differ between versions of the software: a value
+     worked out wrongly would be a wrong value in the database (the author's reason).
      The readings and corrected pressures need only the instrument's calibration.
    - **Evidence:** 393 cells of the number columns of the reported values hold text (`<0.8` 238
      times, `< 0.3` 130 times, `>99.9` 25 times): the software clips its own OCR, K0 and Kd.
@@ -132,9 +132,10 @@ MPa, the pressures in kPa. No document of the package records their source.
   sheets to be a neighbour's. Record 37392's two `unmatched` sheets are parts of one sounding,
   and the comment of its information sheet reaches neither of its two tests.
 - **The same test under two records stands twice:** records 37371 and 43907, 41 m apart, hold
-  one test of 49 readings; `reports/curation/not_merged.csv` lists the pair. Records 66983 and
-  67002 have the same corrected pressures in 77 of 78 readings, and 66984 and 67003 in 73, though
-  they are listed 200 m and more apart.
+  one test of 49 readings; `reports/curation/not_merged.csv` lists the pair.
+- **Near-copies are not told:** records 66983 and 67002 have the same corrected pressures in 77
+  of 78 readings, and 66984 and 67003 in 73, though they are listed 200 m and more apart and
+  their velocities differ; the investigator's own reports print the same tables.
 - **A test with a depth less than the one before is refused whole**
   (`a depth is less than the one before`). **A number under a table,** at a depth not less than
   the last, becomes a reading.
@@ -156,14 +157,14 @@ MPa, the pressures in kPa. No document of the package records their source.
   (rule 1); the file's water level is kept, an assumed level apart from a measured one; the
   velocities only an AGS file gives are read too; a later, optional step may compute derived
   values.
-- 28 November 2026: the 14 exchanged tests stay stored as what their values are ("Yes, please
-  keep it"); record 100703's neighbour's sheet stays, marked `unmatched`.
+- 28 November 2026: the 14 exchanged tests stay stored as what their values are; record
+  100703's neighbour's sheet stays, marked `unmatched`.
 
 **Decided during the work by the coding assistant, and accepted by the author:**
-- 27 November 2026: rules 2, 6, 7 and 8, proposed by the coding assistant and approved by the
-  author before they were built. During the work: the short row of units listed; the name
-  inside the sheet asked; AGS readings headed bar stored only where the arithmetic proves the
-  unit; two readings at one depth kept; the 1 kPa.
+- 27 November 2026: rules 2, 6, 7 and 8, and AGS readings headed bar stored only where the
+  arithmetic proves the unit, proposed by the coding assistant and approved by the author before
+  they were built. During the work: the short row of units listed; the name inside the sheet
+  asked; the AGS file read for the whole record; two readings at one depth kept; the 1 kPa.
 - 5 December 2026: in an AGS file, an exchange is looked for before the unit is judged, and one
   reading of p1 above B refuses a test (commits 9022cd1, 61c0607, 435dbe1).
 
