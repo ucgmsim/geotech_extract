@@ -82,6 +82,13 @@ NEXT_ACTIONS = (
 )
 """What the next ``gex sync run`` does: the values of the key ``next_action``."""
 
+RUNS_NOT_DONE_IN_A_ROW = 3
+"""When ``runs_since_last_done`` is this many or more and no person is needed,
+the line ``Do:`` says so. A stop that the next run gets past by itself (a
+listing short, NZGD's request to slow down) may come back each night: one
+by one, such runs need no person, but so many in a row do. The README's
+rules for a program name the same number."""
+
 KEYS = (
     "format",
     "data_folder",
@@ -1244,7 +1251,7 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     if status["state"] != "working":
         lines += _type_lines(status)
     lines.append(f"Next: {status['next']}.")
-    lines.append(f"Do: {_do(status)}")
+    lines.append(f"Do: {_do(status)}{_runs_not_done(status)}")
     for key, title in (("report", "Report"), ("plan", "Plan"), ("log", "Log")):
         if run[key] is not None:
             lines.append(f"{title}: {run[key]}")
@@ -1296,6 +1303,30 @@ def _do(status: Mapping[str, Any]) -> str:
     if state == "next_run_ends_it":
         return f"give {command} when you choose: it ends this run and begins a new one."
     return f"nothing is needed; give {command} when you want the next sync."
+
+
+def _runs_not_done(status: Mapping[str, Any]) -> str:
+    """Say, after ``Do:``, that many runs in a row have not ended as done.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+
+    Returns
+    -------
+    str
+        A sentence, with a space before it, where no person is needed and
+        ``runs_since_last_done`` is :data:`RUNS_NOT_DONE_IN_A_ROW` or more;
+        else nothing.
+    """
+    count = status["runs_since_last_done"]
+    if status["needs_a_person"] or count is None or count < RUNS_NOT_DONE_IN_A_ROW:
+        return ""
+    return (
+        f" But {count} runs in a row have not ended as done: if that goes on, a"
+        " person should read their reports."
+    )
 
 
 def _holders_words(holders: list[dict[str, Any]]) -> str:

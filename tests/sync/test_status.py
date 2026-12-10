@@ -1020,6 +1020,48 @@ def test_a_run_whose_listing_is_short_is_ended_stopped_and_needs_no_person(
     assert _runs(layout)[3] == ("done", "")
 
 
+def test_a_listing_short_three_nights_running_is_told_in_do_with_no_person_needed(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    # A listing short for good: each night's run ends as stopped by itself.
+    assert status.RUNS_NOT_DONE_IN_A_ROW == 3
+    workspace, config = copy("done")
+    told = "runs in a row have not ended as done"
+    for night in (1, 2, 3):
+        clock = FakeTime(NOW + night * 24 * HOUR)
+        site = states.now_site(clock)
+        site.nzgd.answer(1, 200, body=b"10")
+        site.nzgd.answer(4, 200, body=b"10")
+        with pytest.raises(errors.ListingInDoubt, match="the listing is short"):
+            states.run_once(workspace, config, site, clock)
+
+        found = _read(workspace, config, now=NOW + night * 24 * HOUR + HOUR)
+
+        assert (
+            found["state"],
+            found["needs_a_person"],
+            found["runs_since_last_done"],
+        ) == ("ended_stopped", False, night)
+        (do,) = [line for line in status.status_lines(found) if line.startswith("Do: ")]
+        assert (told in do) is (night == 3)
+
+    assert do == (
+        "Do: nothing is needed; give gex sync run when you want the next sync."
+        " But 3 runs in a row have not ended as done: if that goes on, a person"
+        " should read their reports."
+    )
+    assert _keys(found) == list(KEYS)
+
+
+def test_the_readme_names_the_runs_in_a_row_after_which_do_tells() -> None:
+    words = " ".join(README.read_text(encoding="utf-8").split())
+
+    assert (
+        f"Where no person is needed but {status.RUNS_NOT_DONE_IN_A_ROW} runs or more"
+        " in a row have not ended as done (`runs_since_last_done`), `Do:` adds so"
+    ) in words
+
+
 def _planting(where: str) -> Callable[..., Any]:
     """Wrap ``fetch.fetch_all``: plant a file in staging, then fetch.
 

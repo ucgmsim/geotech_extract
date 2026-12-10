@@ -2073,7 +2073,9 @@ Changes that alter what the package produces or how it is used.
   changes the store. The sync stands in one of nine states: `no_run_yet`,
   `working`, `done`, `planned`, `ended_stopped`, `waits_for_a_person`,
   `next_run_takes_it_up`, `next_run_ends_it` and `half_applied`; a line
-  `Do:` says what a person does in each. With `--json` it prints one JSON
+  `Do:` says what a person does in each, and says so where no person is
+  needed but 3 runs or more in a row have not ended as done. With `--json`
+  it prints one JSON
   object for a program (the README lists its keys, among them `readers`,
   the commands that read the mirror now, and `mirror`, by which a program
   tells that a build is due), and, when the state cannot be read, one

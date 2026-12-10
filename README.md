@@ -1256,7 +1256,10 @@ Read: docs/tasks/recover-a-stopped-sync.md
 stop only: the report gives the rest, with the options that would carry the
 plan out or end the run, and what each does. `Do:` says what a person
 does now, and `Read:`, there only when a person must look, names the page
-that says how, stop by stop. The state is one of:
+that says how, stop by stop. Where no person is needed but 3 runs or more
+in a row have not ended as done (`runs_since_last_done`), `Do:` adds so:
+each stopped by itself, but if that goes on, a person should read their
+reports. The state is one of:
 
 - `no_run_yet`: the store is not there; the first run makes it.
 - `working`: a `gex sync` command holds the source's lock alone now
