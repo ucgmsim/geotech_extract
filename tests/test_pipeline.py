@@ -2196,6 +2196,39 @@ def test_a_build_owed_for_two_reasons_names_the_one_command_that_cures_both(
     assert "0.5" not in str(raised.value)
 
 
+def test_a_build_owed_for_three_reasons_names_the_two_after_the_first_with_and(
+    workspace: Workspace,
+) -> None:
+    """The causes after the first are joined by "; and ", in their order."""
+    import copy
+
+    layout = _with_the_results_in_place(workspace)
+    # The index made again, of another content; the CPT stage's statement
+    # gone; and a setting of the velocity changed.
+    layout.record_index.write_bytes(b"nzgd_id\n1\n")
+    _index_stated(layout)
+    layout.statement("cpt").unlink()
+    changed = copy.deepcopy(load_defaults()["parameters"])
+    changed["velocity"]["min_reading_spacing_m"] = 0.5
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(
+            workspace, RunConfig("local", {}, changed, {}), first_build=True
+        )
+
+    assert str(raised.value) == (
+        "there is no statement of what the results of the stage cpt "
+        f"were made from, in {layout.statement('index').parent}: the stage stopped "
+        "before it ended, or was run by an earlier version of gex; run "
+        "`gex extract`. The same command extracts again the stages "
+        "spt, velocity, dilatometer, extracted from another record index than the "
+        f"one at {layout.record_index}; and the stage velocity, run with other "
+        "settings than those of the configuration now "
+        "(parameters.velocity.min_reading_spacing_m)"
+    )
+    assert not layout.as_extracted_db.exists()
+
+
 @pytest.mark.parametrize(
     ("stage", "key", "value"),
     [
