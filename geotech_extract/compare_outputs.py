@@ -716,7 +716,8 @@ def _describe(kind: str, name: str, path_a: Path, path_b: Path, values: bool) ->
         return _bytes_differ(path_a, path_b)
     if frame_a is None or frame_b is None:
         return _bytes_differ(path_a, path_b)
-    return _describe_frame(frame_a, frame_b, path_a, path_b, values)
+    paths = (path_a, path_b)
+    return _compare_tables(frame_a, frame_b, paths, False, values)["description"]
 
 
 def _bytes_differ(path_a: Path, path_b: Path) -> str:
@@ -989,74 +990,41 @@ def _column_parts(columns_a: list, columns_b: list, values: bool) -> list[str]:
     return parts
 
 
-def _describe_frame(
-    frame_a: pd.DataFrame,
-    frame_b: pd.DataFrame,
-    path_a: Path,
-    path_b: Path,
-    values: bool,
-) -> str:
-    """Say how two tables differ, row by row: Parquet files, or CSV files of no record.
-
-    Parameters
-    ----------
-    frame_a, frame_b : pandas.DataFrame
-        The table of A and of B.
-    path_a, path_b : Path
-        Their files, for their sizes.
-    values : bool
-        False to name each cell that differs without its values.
-
-    Returns
-    -------
-    str
-        The rows of each, the columns on one side only, the columns whose
-        type changed, and the first ``VALUES_SHOWN`` cells that differ
-        (``row 5, qc: 1.234 -> 1.235``), with ``; `` between two.
-    """
-    columns_a = list(frame_a.columns)
-    columns_b = list(frame_b.columns)
-    common = [column for column in columns_a if column in columns_b]
-    words = _column_words(columns_a, common, values)
-    parts = [_rows_on_each_side(len(frame_a), len(frame_b))]
-    parts += _column_parts(columns_a, columns_b, values)
-    for column, word in zip(common, words, strict=True):
-        type_a = str(frame_a[column].dtype)
-        type_b = str(frame_b[column].dtype)
-        if type_a != type_b:
-            parts.append(f"type of {word}: {type_a} -> {type_b}")
-    found = {"shown": [], "more": {}}
-    _add_cells(found, _rows(frame_a, common), _rows(frame_b, common), words, "", values)
-    parts += _found_parts(found)
-    if len(parts) == 1 and len(frame_a) == len(frame_b):
-        parts.append(f"the values are the same; {_bytes_differ(path_a, path_b)}")
-    return "; ".join(parts)
-
-
-def _rows_by_record(table: pd.DataFrame, columns: list) -> dict[int, list[list]] | None:
-    """Give the rows of each record of a CSV file of many records.
+def _ids_are_whole_numbers(table: pd.DataFrame) -> bool:
+    """Say whether every ``nzgd_id`` of a CSV file of records is a whole number.
 
     Parameters
     ----------
     table : pandas.DataFrame
         The table, each value as text, with a column ``nzgd_id``.
+
+    Returns
+    -------
+    bool
+        True if each is one.
+    """
+    return all(_whole_number(text) is not None for text in table["nzgd_id"])
+
+
+def _rows_by_record(table: pd.DataFrame, columns: list) -> dict[int, list[list]]:
+    """Give the rows of each record of a CSV file of many records.
+
+    Parameters
+    ----------
+    table : pandas.DataFrame
+        The table, each value as text, with a column ``nzgd_id`` of whole
+        numbers.
     columns : list
         The columns of each row to give.
 
     Returns
     -------
-    dict of int to list of list, or None
-        The rows of each record, in the order of the file, by NZGD's id;
-        None if an ``nzgd_id`` is not a whole number.
+    dict of int to list of list
+        The rows of each record, in the order of the file, by NZGD's id.
     """
     by_record = {}
     for text, row in zip(table["nzgd_id"].tolist(), _rows(table, columns), strict=True):
-        record = _whole_number(text)
-        if record is None:
-            return None
-        if record not in by_record:
-            by_record[record] = []
-        by_record[record].append(row)
+        by_record.setdefault(int(text), []).append(row)
     return by_record
 
 
@@ -1076,10 +1044,9 @@ def _records_in(path: Path) -> set[int]:
     table = _read_table(path)
     if table is None or "nzgd_id" not in table.columns:
         return set()
-    by_record = _rows_by_record(table, [])
-    if by_record is None:
+    if not _ids_are_whole_numbers(table):
         return set()
-    return set(by_record)
+    return {int(text) for text in table["nzgd_id"]}
 
 
 def _compare_rows(
@@ -1091,8 +1058,8 @@ def _compare_rows(
     """Compare a CSV file of many records, record by record.
 
     Each file is read as text, and the list of rows of each record is
-    compared, in the columns of both. A file on one side only is compared
-    with no rows.
+    compared, in the columns of both (see :func:`_compare_tables`). A file
+    on one side only is compared with no rows.
 
     Parameters
     ----------
@@ -1106,23 +1073,20 @@ def _compare_rows(
     Returns
     -------
     dict or None
-        ``same`` (the same columns, and the same rows for each record),
-        ``records_a`` and ``records_b`` (the records with rows on each
-        side), ``changed`` (the records whose rows differ) and
-        ``description`` (the words of the report). None if a file is not a
-        table, or has no column ``nzgd_id``, or one that is not of whole
-        numbers.
+        What :func:`_compare_tables` gives. None if a file is not a table,
+        or has no column ``nzgd_id``, or one that is not of whole numbers.
     """
-    table_a = None
-    table_b = None
-    if path_a is not None:
-        table_a = _read_table(path_a)
-        if table_a is None or "nzgd_id" not in table_a.columns:
+    tables = []
+    for path in (path_a, path_b):
+        table = None if path is None else _read_table(path)
+        if path is not None and (
+            table is None
+            or "nzgd_id" not in table.columns
+            or not _ids_are_whole_numbers(table)
+        ):
             return None
-    if path_b is not None:
-        table_b = _read_table(path_b)
-        if table_b is None or "nzgd_id" not in table_b.columns:
-            return None
+        tables.append(table)
+    table_a, table_b = tables
     # A side without the file has the columns of the other, and no rows.
     if table_a is None and table_b is not None:
         table_a = table_b.iloc[0:0]
@@ -1134,46 +1098,92 @@ def _compare_rows(
         chosen = [str(record) for record in records]
         table_a = table_a[table_a["nzgd_id"].isin(chosen)]
         table_b = table_b[table_b["nzgd_id"].isin(chosen)]
+    return _compare_tables(table_a, table_b, (path_a, path_b), True, values)
 
+
+def _compare_tables(
+    table_a: pd.DataFrame,
+    table_b: pd.DataFrame,
+    paths: tuple[Path | None, Path | None],
+    by_record: bool,
+    values: bool,
+) -> dict:
+    """Compare two tables, row by row: the rows of each record, or all in one group.
+
+    A Parquet file, or a CSV file of no record, is one group of rows. A CSV
+    file of records has a group for each record (see
+    :func:`_rows_by_record`). Rows are compared by their place in their
+    group, in the columns of both.
+
+    Parameters
+    ----------
+    table_a, table_b : pandas.DataFrame
+        The table of A and of B.
+    paths : tuple of Path or None
+        Their files, for their sizes; None on a side without the file.
+    by_record : bool
+        True to compare the rows of each record (a column ``nzgd_id`` of
+        whole numbers); False for one group.
+    values : bool
+        False to name each cell that differs without its values.
+
+    Returns
+    -------
+    dict
+        ``same`` (the same columns, and the same rows in each group),
+        ``records_a`` and ``records_b`` (the records with rows on each
+        side), ``changed`` (the records whose rows differ), and
+        ``description``: the rows of each side, the columns on one side
+        only, the columns whose type changed, and the first
+        ``VALUES_SHOWN`` differences (``row 5, qc: 1.234 -> 1.235``), with
+        ``; `` between two.
+    """
     columns_a = list(table_a.columns)
     columns_b = list(table_b.columns)
     common = [column for column in columns_a if column in columns_b]
-    rows_a = _rows_by_record(table_a, common)
-    rows_b = _rows_by_record(table_b, common)
-    if rows_a is None or rows_b is None:
-        return None
-    changed = set()
-    for record in set(rows_a) | set(rows_b):
-        if rows_a.get(record) != rows_b.get(record):
-            changed.add(record)
+    words = _column_words(columns_a, common, values)
+    if by_record:
+        groups_a = _rows_by_record(table_a, common)
+        groups_b = _rows_by_record(table_b, common)
+        keys = sorted(set(groups_a) | set(groups_b))
+    else:
+        groups_a = {None: _rows(table_a, common)}
+        groups_b = {None: _rows(table_b, common)}
+        keys = [None]
+    changed = [key for key in keys if groups_a.get(key) != groups_b.get(key)]
 
     parts = [_rows_on_each_side(len(table_a), len(table_b))]
     parts += _column_parts(columns_a, columns_b, values)
-    words = _column_words(columns_a, common, values)
+    for column, word in zip(common, words, strict=True):
+        type_a = str(table_a[column].dtype)
+        type_b = str(table_b[column].dtype)
+        if type_a != type_b:
+            parts.append(f"type of {word}: {type_a} -> {type_b}")
     found = {"shown": [], "more": {}}
-    for record in sorted(changed):
-        of_a = rows_a.get(record, [])
-        of_b = rows_b.get(record, [])
-        if len(of_a) != len(of_b):
+    for key in changed:
+        of_a = groups_a.get(key, [])
+        of_b = groups_b.get(key, [])
+        if key is not None and len(of_a) != len(of_b):
             _add(
                 found,
-                f"record {record}: {_rows_on_each_side(len(of_a), len(of_b))}",
+                f"record {key}: {_rows_on_each_side(len(of_a), len(of_b))}",
                 (
                     "record with another number of rows",
                     "records with other numbers of rows",
                 ),
             )
-        _add_cells(found, of_a, of_b, words, f"record {record}, ", values)
+        where = "" if key is None else f"record {key}, "
+        _add_cells(found, of_a, of_b, words, where, values)
     parts += _found_parts(found)
-    if len(parts) == 1 and path_a is not None and path_b is not None:
-        parts.append(
-            f"the rows of each record are the same; {_bytes_differ(path_a, path_b)}"
-        )
+    path_a, path_b = paths
+    if len(parts) == 1 and len(table_a) == len(table_b) and path_a and path_b:
+        same = "the rows of each record" if by_record else "the values"
+        parts.append(f"{same} are the same; {_bytes_differ(path_a, path_b)}")
     return {
         "same": columns_a == columns_b and not changed,
-        "records_a": set(rows_a),
-        "records_b": set(rows_b),
-        "changed": changed,
+        "records_a": set(groups_a) - {None},
+        "records_b": set(groups_b) - {None},
+        "changed": set(changed) - {None},
         "description": "; ".join(parts),
     }
 
