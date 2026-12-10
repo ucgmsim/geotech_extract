@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from geotech_extract import credentials, logs
+from geotech_extract.workspace import Workspace
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -63,18 +64,9 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
     from geotech_extract.curate import combine
     from geotech_extract.pipeline import Layout
     from tests import synthetic_workspace
-    from tests.velocity import synthetic as velocity_files
 
     workspace = synthetic_workspace.make(tmp_path_factory.mktemp("built"))
-    for record_id in (
-        synthetic_workspace.CPT,
-        synthetic_workspace.CPT_COPY,
-        synthetic_workspace.SEISMIC_ONLY,
-    ):
-        velocity_files.write_workbook(
-            workspace.files_dir / str(record_id) / f"SCPT_{record_id}_Raw02.xlsx",
-            {"Seismic Data": velocity_files.SEISMIC},
-        )
+    synthetic_workspace.write_seismic_files(workspace)
     runner = CliRunner()
     for arguments in (["index", "--new-location-assignments"], ["extract"]):
         result = runner.invoke(app, [arguments[0], str(workspace.root), *arguments[1:]])
@@ -93,3 +85,35 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
         site_context=layout.site_context_db,
         combined=combined,
     )
+
+
+@pytest.fixture(scope="session")
+def practice_built(tmp_path_factory: pytest.TempPathFactory) -> Workspace:
+    """Build the practice workspace of the guides, once for the session.
+
+    ``make_practice`` makes it, as ``python -m tests.synthetic_workspace``
+    does for a reader, and the ``gex`` commands of a first build run on it,
+    from ``gex index`` to ``gex curate``. Nothing may write to its files:
+    copy the workspace first.
+
+    Returns
+    -------
+    Workspace
+        The practice workspace, built.
+    """
+    from typer.testing import CliRunner
+
+    from geotech_extract.cli import app
+    from tests import synthetic_workspace
+
+    workspace = synthetic_workspace.make_practice(tmp_path_factory.mktemp("practice"))
+    for arguments in (
+        ["index", "--new-location-assignments"],
+        ["extract"],
+        ["build-db", "--first-build"],
+        ["curate"],
+    ):
+        command = [arguments[0], str(workspace.root), *arguments[1:]]
+        result = CliRunner().invoke(app, command)
+        assert result.exit_code == 0, result.output
+    return workspace

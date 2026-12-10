@@ -39,7 +39,6 @@ from tests.synthetic_workspace import (
     RECORDS,
     SEISMIC_ONLY,
 )
-from tests.velocity import synthetic as velocity_files
 
 # The pools of the lifted code fork worker processes, which Python warns about
 # in a process with several threads, as the test process is.
@@ -332,31 +331,11 @@ def test_a_second_extraction_leaves_nothing_of_the_first(workspace: Workspace) -
     assert _names(layout.spt_ags_warnings_dir) == ["all_spt_ags_extraction_status.csv"]
 
 
-def _write_the_dilatometer_files(workspace: Workspace) -> None:
-    """Give the two dilatometer records of the workspace their files.
-
-    One record has the workbook of its test, with the shear wave velocities
-    on a sheet beside it; the other has nothing but an AGS file.
-    """
-    velocity_files.write_workbook(
-        workspace.files_dir / str(DILATOMETER) / "SDMT_7_Raw01.xlsx",
-        {
-            **dilatometer_files.newer_workbook("SDMT-01"),
-            "Seismic Data": velocity_files.SEISMIC,
-        },
-    )
-    of_the_ags_file = workspace.files_dir / str(DILATOMETER_AGS) / "SDMT_8_AGS01.ags"
-    of_the_ags_file.parent.mkdir(parents=True)
-    of_the_ags_file.write_text(
-        dilatometer_files.ags4(dilatometer_files.point_groups("SDMT-02"))
-    )
-
-
 def test_dilatometer_tests_go_from_source_files_to_the_as_extracted_database(
     workspace: Workspace,
 ) -> None:
     layout = Layout(workspace)
-    _write_the_dilatometer_files(workspace)
+    synthetic_workspace.write_dilatometer_files(workspace)
 
     _gex("index", workspace.root, "--new-location-assignments")
     _gex("extract", workspace.root, "--workers", 2)
@@ -433,7 +412,7 @@ def test_dilatometer_tests_go_from_the_as_extracted_database_to_the_summary(
 ) -> None:
     """The steps after the build carry the tests, their values and their profiles."""
     layout = Layout(workspace)
-    _write_the_dilatometer_files(workspace)
+    synthetic_workspace.write_dilatometer_files(workspace)
     _gex("index", workspace.root, "--new-location-assignments")
     _gex("extract", workspace.root, "--workers", 2)
     _gex("build-db", workspace.root, "--first-build")
@@ -539,11 +518,7 @@ def test_velocity_profiles_go_from_source_files_to_the_databases(
     layout = Layout(workspace)
     # The two CPT records that hold the same trace also hold the same seismic
     # sheet, and a third CPT record has nothing but a seismic sheet.
-    for record_id in (CPT, CPT_COPY, SEISMIC_ONLY):
-        velocity_files.write_workbook(
-            workspace.files_dir / str(record_id) / f"SCPT_{record_id}_Raw02.xlsx",
-            {"Seismic Data": velocity_files.SEISMIC},
-        )
+    synthetic_workspace.write_seismic_files(workspace)
 
     _gex("index", workspace.root, "--new-location-assignments")
     _gex("extract", workspace.root, "--only", "velocity", "--workers", 2)
