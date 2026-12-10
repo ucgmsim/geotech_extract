@@ -107,9 +107,9 @@ rules that were given up.
      Beside their originals the copies hold a pore pressure of zero in every row (2,091 records), or
      a sleeve friction and a pore pressure divided by 1000 twice (10). After the change, 27,914 AGS
      files that gave a trace are not read, and 2,985 traces still come from AGS files, unchanged
-     (commit 2456ad6). Of the 278 of these from files that NZGD made, 143 are in records with no
-     other file of readings; a quarter of their readings lie on straight lines between their
-     neighbours, as readings taken off a plot do (CHANGELOG).
+     (commit 2456ad6). Of the 278 from files that NZGD made, 143 are in records with no other file
+     of readings; a quarter of their readings lie on straight lines between their neighbours, as
+     readings taken off a plot do (CHANGELOG).
    - **Where:** `geotech_extract/cpt/record.py::read_record`.
 
 ## Tried and not kept
@@ -128,9 +128,9 @@ rules that were given up.
 
 ## What it cannot do
 
-- Not read (November 2026): about 50 GEF files (2 records have no other trace), 62 `.cpt` files
-  of bare columns (16 records have no trace), 4 `.cpt` files of another logger, 6 old `.xls`
-  workbooks, and AGS files of several locations (31 records had a trace from one before).
+- Not read (November 2026): about 50 GEF files (2 records have no other trace), 62 `.cpt` files of
+  bare columns (16 records have no trace), 4 `.cpt` files of another logger, 6 `.xls` workbooks that
+  the reader cannot open, and AGS files of several locations (31 records had such a trace before).
 - A mislabelled column under a listed combination is not caught: record 72689, the twin of 72690,
   is stored as written and marked in doubt.
 - A unit in doubt is stored as the header says, marked in `reader_marks`. A run over the mirror in
@@ -173,9 +173,10 @@ rules that were given up.
 - A unit in doubt is stored, not emptied; record 72689 is kept. Both are questions to the author.
 
 **Carried over from the earlier code** (the author wrote that code before this package; nobody
-weighed the rule again when this package was made; the author has said that its rules are not
-decisions to preserve, so a maintainer may change these with less fear), all from 901eba4:
+weighed the rule again when this package was made; the author asked on 24 November 2026 that the
+earlier code be overhauled wherever it was found wanting, so a maintainer may change these with less
+fear), all from 901eba4:
 - The list of placeholders (commit c540ddc added four forms) and `min_num_data_points_per_column`
   (3): no reason recorded. `qc_kpa_threshold` (100) and its share of three quarters: the comment
   only restates the rule. `max_plausible_fs_mpa` (5): a sleeve friction rarely exceeds 2 MPa, its
-  comment says. The two records of `known_special_cases`: its comments call each file corrupt.
+  comment says. The two records of `known_special_cases`: its entries call each file corrupt.

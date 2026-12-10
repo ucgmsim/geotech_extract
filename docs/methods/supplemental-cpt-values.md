@@ -87,9 +87,10 @@ rules that were given up.
      predrill; the values of several soundings cannot be told apart.
    - **Evidence:** in a run of 25 November 2026, of the 1,153 levels of 1 m or more under
      `Waterlevel:` in a file with a trace, 141 lay within 0.1 m of the end of a trace, 35 of the
-     other 1,012 between that and 5% above it, and 10 below it: 186 in all. Under every other label
-     fewer than 1 in 100 did. Of the 33 predrills at or beyond the end of their trace, 22 are of 0.8
-     to 3.0 m, the others 6 m or more, none between. The CHANGELOG counts 23 predrills refused.
+     other 1,012 between that and 5% above it, and 10 deeper than the trace: 186 in all. Under every
+     other label fewer than 1 in 100 did. Of the 33 predrills at or beyond the end of their trace,
+     22 are of 0.8 to 3.0 m, the others 6 m or more, none between. The CHANGELOG counts 23 predrills
+     refused.
    - **Where:** `geotech_extract/cpt/supplemental_labels.py::MAY_HOLD_THE_DEPTH_OF_THE_TEST`;
      `geotech_extract/cpt/supplemental.py::_NEAR_THE_END` and `_SHALLOW_PREDRILL_M` there.
 8. **One value of each is chosen by a stated rule.** A level is measured before derived before
@@ -107,9 +108,10 @@ rules that were given up.
 
 ## Tried and not kept
 
-- **Mending the word search, or keeping it as a fallback where no label is found** (considered in
-  the design and not chosen): each fault was a word matched without knowing what the cell is, and
-  a value of a fallback cannot be told from a wrong one, such as the number in a rig's name.
+- **Mending the word search, or keeping it as a fallback where no label is found** (weighed before
+  the reader was written, and not chosen): each fault was a word matched without knowing what the
+  cell is, and a value of a fallback cannot be told from a wrong one, such as the number in a rig's
+  name.
 - **Every level of 20 m or more under a program's field taken for a default:** it dropped 25 levels
   that people had typed. Only the exact defaults are dropped now.
 - **Every predrill at or beyond the end of its trace refused:** 22 of those 33 are of 0.8 to 3.0 m,
@@ -124,9 +126,9 @@ rules that were given up.
 ## What it cannot do
 
 - AGS and GEF files are not read for these values. 23 of 24,220 AGS files that NZGD digitised fill
-  their water level (25 November 2026; the trace page's 24,224 is a count of the day before);
-  589 AGS files state a predrill depth in records with no predrill finding (5 December 2026);
-  GEF files state values in 18 records.
+  their water level (25 November 2026; [Reading a CPT trace](cpt-traces.md) gives 24,224, counted
+  the day before); 589 AGS files state a predrill depth in records with no predrill finding (5
+  December 2026); GEF files state values in 18 records.
 - A label or a wording that is not listed is missed until it is listed.
 - 124 soundings of two pushes with different predrills give none; a remark split over two cells
   is not read (3 sheets) (25 November 2026).
@@ -166,8 +168,9 @@ rules that were given up.
   one cell calls estimated and another measured is kept both ways (9 records).
 
 **Carried over from the earlier code** (the author wrote that code before this package; nobody
-weighed the rule again when this package was made; the author has said that its rules are not
-decisions to preserve, so a maintainer may change these with less fear):
+weighed the rule again when this package was made; the author asked on 24 November 2026 that the
+earlier code be overhauled wherever it was found wanting, so a maintainer may change these with less
+fear):
 - The defaults 30, 60 and 100 m of a program's field (commit 901eba4 took them, written negative,
   as no water; it records no reason). This package's comment says a field holds them until
   something is entered.
