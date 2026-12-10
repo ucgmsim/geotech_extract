@@ -8,13 +8,29 @@
   check a value, on the real data, and the data folder belongs to another
   account: the owner, the account that runs the sync. You may read that
   folder, and not write in it.
-- **Before you start:** the package installed in a clone of your own, its
-  environment activated (`source /path/to/the/clone/.venv/bin/activate`),
-  as [Getting started](../getting-started.md) shows; the path of the
-  shared data folder, which `root` names; and the workspace of the last
-  shared build, to copy two files from. You must be able to read the
-  boundary files and the rasters that its `config.toml` names. A build
-  uses about 11 GB of disk.
+- **Before you start:** the package installed in a clone of your own, as
+  [Getting started](../getting-started.md) shows; the path of the shared
+  data folder, which `root` names; and the workspace of the last shared
+  build, to copy two files from. You must be able to read the boundary
+  files and the rasters that its `config.toml` names. A build uses about
+  11 GB of disk.
+
+**Where you work.** Work in a folder of your own, outside the folder of
+the repository: your workspace, `my-workspace`, and the scripts of steps
+4 and 6 are made there, and every command of this page runs there. The
+commands name the shared data folder `$ROOT` and the workspace of the
+last shared build `$LAST`, which you set in step 1. The commands `gex` and
+python on this page are those of the environment where the package is
+installed. If you work from a clone of the repository, activate its
+environment in each new terminal:
+
+```bash
+source /path/to/the/clone/.venv/bin/activate
+```
+
+In most shells your prompt then begins with (geotech-extract). Then `gex`
+and python are found in any folder, and `gex --version` prints the version
+of the package.
 
 ## What you get, and what you must know
 
@@ -32,26 +48,33 @@ What you must know, each with its reason:
   shared registry, which may give them other ids. So the databases of your
   workspace are for checking your change. Never hand them over: an id in
   them may mean another test in the shared databases.
-- **Your `gex index` and `gex extract` hold the sync's lock shared while
-  they run.** A `gex sync run` that starts meanwhile is refused until they
-  end, so the mirror cannot change under them. `gex extract` takes about
-  2 hours on the real data. Do not leave one running for days, and do not
-  start one when the sync is due: ask the owner when it runs.
+- **Your `gex index` and `gex extract` keep the owner's sync out while
+  they run.** They hold the sync's lock shared, so that the mirror cannot
+  change under them: a `gex sync run` that starts meanwhile is refused.
+  `gex extract` takes about 2 hours on the real data. Tell the owner before
+  you start one, and do not leave one running for days. The owner cannot
+  see that it is you: your account cannot write a note beside the lock, so
+  `gex sync status` does not list you, and the refused sync names only
+  `a process that left no note`.
+- **If a coding assistant works for you, it asks you before it runs these
+  steps on the real data.** Rule 8 of [AGENTS.md](../../AGENTS.md) says so:
+  they read files that hold personal data, and they keep the owner's sync
+  out for hours.
 - **You cannot run `gex sync run` on the shared folder, and must not.**
   Only the owner runs the sync. Rule 1 of [AGENTS.md](../../AGENTS.md)
-  says why. `gex sync status` works for you: it only reads.
+  says why. `gex sync status` works for you, as it only reads: give it the
+  workspace of the sync (ask the owner where it is), or a workspace of
+  your own whose `config.toml` sets the same `root` and `types`. Your
+  workspace of this page sets no `types`, and status refuses it.
 - **Your copy of the registry is right as of the day you make it.** To
   build again after a later shared build, make a new workspace, with a new
   copy.
 
 ## Steps
 
-The commands run in the folder that holds your workspace. The workspace
-is a folder of your own, outside the repository.
-
 1. Set two names in your terminal. `ROOT` is the shared data folder, the
    folder that `root` names. `LAST` is the workspace of the last shared
-   build:
+   build. Set them again in each new terminal:
 
 ```bash
 ROOT=/path/to/the/shared/data/folder
@@ -71,7 +94,9 @@ gex init my-workspace
    You see `Kept the existing configuration at <path>/config.toml`.
 
 3. Name a registry of your own. Open `my-workspace/config.toml`, and add
-   this line under `[source]`, below `root`:
+   this line under `[source]`, below `root`. If the section has a line
+   that begins `id_registry` already, change that line instead: a setting
+   may be given only once.
 
 ```toml
 id_registry = "state/id_registry.db"
@@ -117,8 +142,9 @@ python copy_registry.py "$ROOT/nzgd/state/id_registry.db" my-workspace/state/id_
    shared folder.
 
 5. Build, as in [Part 2](run-a-sync-and-a-build.md#part-2-build-the-databases)
-   of the run recipe. Give no option: the copy is your registry of ids,
-   and the location assignments are copied.
+   of the run recipe. Tell the owner first (see above). Give no option:
+   the copy is your registry of ids, and the location assignments are
+   copied.
 
 ```bash
 gex index my-workspace
@@ -131,17 +157,61 @@ gex curate my-workspace
    [Long steps](run-a-sync-and-a-build.md#long-steps-and-a-closed-terminal)
    shows.
 
-6. Check that your build kept the ids of the last shared build: step 4 of
-   [How to check the result](run-a-sync-and-a-build.md#how-to-check-the-result).
-   In its script, put the path of the `as_extracted.db` of the last shared
-   build first, and the path of yours second. Its second number must be 0.
-   If the mirror changed since the last shared build, your build may also
-   retire ids, as any build does.
+6. Check that your build kept every id of the last shared build. Save
+   this script as `kept_ids.py`:
+
+```python
+import sqlite3
+
+last = "/path/to/the/workspace/of/the/last/shared/build/databases/as_extracted.db"
+mine = "my-workspace/databases/as_extracted.db"
+con = sqlite3.connect(f"file:{mine}?mode=ro", uri=True)
+con.execute("ATTACH DATABASE ? AS last", (f"file:{last}?mode=ro",))
+ids, kept = con.execute(
+    "SELECT count(*), count(n.id) FROM last.id_registry AS l"
+    " LEFT JOIN id_registry AS n ON n.kind = l.kind AND n.id = l.id"
+    " AND n.source = l.source AND n.source_record_id = l.source_record_id"
+    " AND n.source_created_at IS l.source_created_at"
+    " AND n.first_build_id = l.first_build_id"
+).fetchone()
+print("ids of the last shared build:", ids)
+print("ids that your build does not keep:", ids - kept)
+con.close()
+```
+
+   In its line that begins with last, put the full path of the
+   `as_extracted.db` of the last shared build, in `$LAST/databases/`. Then
+   run it:
+
+```bash
+python kept_ids.py
+```
+
+   Each `as_extracted.db` holds a copy of the registry of ids, in its
+   table `id_registry`. The script looks for each id of the last shared
+   build in your build's copy: the same kind and number, for the same
+   record of the same source, given by the same build. You see two lines;
+   the first number was about 166,000 in December 2026:
+
+```text
+ids of the last shared build: <n>
+ids that your build does not keep: 0
+```
+
+   The second number must be 0. If it is not, your copy of the registry is
+   not that of the last shared build: it was made before that build, or
+   from another registry, or `last` names an older build. Your databases
+   do not then have the shared ids. Make a new workspace, with a new copy,
+   from step 2. Never move, change or remove anything in the shared data
+   folder or in the workspace of the last shared build: they are the
+   owner's.
 
 Now change the code, and run again the steps that your change touches, in
 the same workspace, as [Changing the code](../changing-the-code.md#show-that-nothing-stored-changed)
 says. Your registry goes on from your copy: the same test keeps the same
-id in each of your builds.
+id in each of your builds. The tests that your change loses do not show
+in the check of step 6: their ids stay in the registry, as retired. The
+count `retired` in the line that `gex build-db` prints grows by them.
 
 ## If it refuses
 
@@ -156,14 +226,16 @@ the build would number with the shared registry, which you may not write.
 
 What to do: steps 3 and 4. If the message begins
 `source.id_registry names`, the setting names a file that you cannot
-write: name a file in your workspace.
+write: name a file in your workspace, as step 3 shows.
 
-### `the lock <path> is not there, and this account cannot make it`
+### `the lock <path> is not there`
 
 Usual cause: the owner has never run `gex sync run` or `gex index` on the
-shared folder since it was made or moved.
+shared folder since it was made or moved, or the folder is on a file
+system mounted to be read only.
 
-What to do: ask the owner to run one of them. Then give your command again.
+What to do: ask the owner to run one of them, where the folder can be
+written. Then give your command again.
 
 ### `the sync's store <path> cannot be read without writing`
 

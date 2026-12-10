@@ -23,7 +23,10 @@ Changes that alter what the package produces or how it is used.
   `sync.sqlite-shm` beside the store of a sync they read: they open it as
   `gex sync status` does, `immutable` where no log with changes is beside
   it. They hold the sync's lock shared while they read it, so no sync
-  writes it meanwhile.
+  writes it meanwhile. Where a command cut off left changes beside the
+  store that they cannot take in, they refuse in one line that says so and
+  that the next `gex sync run` takes them in; before, they said only that
+  the store `cannot be read (attempt to write a readonly database)`.
 - A few cells of a depth in an AGS borehole file are read otherwise, each
   now as the result of the record reads a depth (a figure, with nothing but
   spaces around it), and the status of each file
@@ -2086,8 +2089,10 @@ Changes that alter what the package produces or how it is used.
 - A researcher under an account of their own can now read a sync's data
   folder that another account owns, and may not write in. `gex index` and
   `gex extract` hold the sync's lock shared with the lock file open to read
-  only, and with no note where none can be written; and they read the
-  sync's store as `gex sync status` does, writing nothing beside it.
+  only, and with no note where none can be written (a note that cannot be
+  written for another cause, such as a full disk, is said as a warning);
+  and they read the sync's store as `gex sync status` does, writing
+  nothing beside it.
   Before, both ended with `[Errno 13] Permission denied` on `state/lock`,
   or could not read the store (`attempt to write a readonly database`). A
   `gex sync run` is still refused while such a reader holds the lock: its

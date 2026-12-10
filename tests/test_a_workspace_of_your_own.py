@@ -291,6 +291,29 @@ def test_a_researcher_builds_on_a_data_folder_they_cannot_write_with_the_owner_s
         " for a new copy\n"
     )
 
+    # Step 6 of the recipe: the check that the build kept every id of the
+    # last shared build, with the recipe's own script.
+    kept = _the_script_of_the_recipe("kept_ids.py")
+    placeholder = (
+        '"/path/to/the/workspace/of/the/last/shared/build/databases/as_extracted.db"'
+    )
+    assert placeholder in kept
+    script = tmp_path / "kept_ids.py"
+    script.write_text(
+        kept.replace(placeholder, json.dumps(str(owner / "databases/as_extracted.db"))),
+        encoding="utf-8",
+    )
+    checked = subprocess.run(
+        [sys.executable, "-I", script.name],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    assert checked.stdout == (
+        f"ids of the last shared build: {count}\nids that your build does not keep: 0\n"
+    )
+
     # The researcher's results are the owner's, of the same state of the
     # source, file for file; and every id is the owner's.
     index = json.loads((mine.root / "results/statements/index.json").read_text())

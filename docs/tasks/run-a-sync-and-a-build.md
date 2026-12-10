@@ -769,9 +769,8 @@ For example `[Errno 13] Permission denied: '<root>/nzgd/state'`, or
 `the lock of the registry of ids, <path>, cannot be held: [Errno 13] Permission denied`
 from `gex build-db` or `gex restore-registry`. The same holds for a
 message of `gex build-db` that says `this account cannot write` the
-registry of ids, its folder or its lock; for
-`the lock <path> is not there, and this account cannot make it`; and for
-`the sync's store <path> cannot be read without writing`.
+registry of ids, its folder or its lock; for `the lock <path> is not there`;
+and for `the sync's store <path> cannot be read without writing`.
 
 Usual cause: you work as another account than the one that owns the
 folders under `<root>/nzgd/`, or their modes are wrong.
@@ -781,11 +780,17 @@ there are two cases.
 You are a reader: your account may read the data folder, and the sync and
 the shared builds are another account's.
 
-1. Build in a workspace of your own, with a copy of the registry of ids:
+1. If you do not work in a workspace of your own yet, build in one, with
+   a copy of the registry of ids:
    [A workspace of your own on the shared data](a-workspace-of-your-own.md).
    Your `gex index` and `gex extract` need no write access to the data
    folder; your `gex build-db` numbers with your copy.
-2. Never change the owner or the modes of the folders, and never run
+2. If you do, and the message is `the lock <path> is not there` or
+   `the sync's store <path> cannot be read without writing`, only the owner
+   can mend it: ask the owner, as
+   [If it refuses](a-workspace-of-your-own.md#if-it-refuses) on that page
+   says.
+3. Never change the owner or the modes of the folders, and never run
    `gex sync run` there.
 
 You are the owner: you run the sync and the shared builds, and the

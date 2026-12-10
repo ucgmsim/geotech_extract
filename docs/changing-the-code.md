@@ -877,7 +877,9 @@ Add a column name or a layout show how. In short:
    the shared registry of ids: a test that your changed code finds anew
    gets an id there for good. If a later build does not find that test,
    its id is listed as retired. A workspace whose `id_registry` names a
-   copy of your own leaves the shared registry as it is: see
+   copy of your own leaves the shared registry as it is, and needs that
+   word all the same: it reads the real data for hours, and keeps the sync
+   out meanwhile. See
    [A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md).
 2. Before you change the code, keep a copy of `results/`, `databases/`
    and `reports/` of the workspace (step 3 of the recipe).

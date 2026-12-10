@@ -1210,7 +1210,9 @@ file is opened to read only, and no note is written. A `gex sync run` is
 refused while it holds it, as beside any reader; its refusal then names a
 process that left no note. Where the lock file is not there and this
 account cannot make it, the step is refused in one line: the account that
-owns the folder makes it with any `gex index` or `gex sync run` there.
+owns the folder makes it with any `gex index` or `gex sync run` there
+(where the folder is on a file system mounted to be read only, the line
+says that not even that account can make it there).
 Where a command cut off left changes beside the store that this account
 cannot take in without writing, the step is refused in one line: the next
 `gex sync run` of the account that owns the folder takes them in. Such an
