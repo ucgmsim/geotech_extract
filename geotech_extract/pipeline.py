@@ -46,6 +46,8 @@ from geotech_extract.workspace import Workspace
 if TYPE_CHECKING:
     import pandas as pd
 
+    from geotech_extract.db import schema
+
 
 @dataclass(frozen=True)
 class _Stage:
@@ -2054,6 +2056,61 @@ def _require_the_results(layout: Layout) -> None:
             _require(getattr(layout, name), what, stage.owed)
 
 
+def _build_info(
+    layout: Layout, config: RunConfig, stated: Sequence[str]
+) -> "schema.BuildInfo":
+    """Make the record of a build: its id, its time, its code and what it read.
+
+    The time and the commit are stamped now, so a build calls this only
+    once its results and its registry have passed their checks: a refused
+    build makes nothing.
+
+    Parameters
+    ----------
+    layout : Layout
+        Where the workspace's results are.
+    config : RunConfig
+        Its configuration: the name of the source, and the parameters the
+        stages were run with.
+    stated : Sequence[str]
+        The commit each statement names (:func:`_made_together`).
+
+    Returns
+    -------
+    schema.BuildInfo
+        The row of ``build_info``. Its ``git_commit`` is marked
+        ``(results not made by this commit)`` where a statement names
+        other code.
+    """
+    from geotech_extract.db import schema
+
+    made = provenance.stamp()
+    # Results made by other code are built, as a rebuild after a fix to one
+    # stage is; but the build must not then claim to be the commit's alone.
+    git_commit = (
+        provenance.with_mark(made.git_commit, provenance.OTHER_RESULTS)
+        if any(provenance.of_other_code(each, made.git_commit) for each in stated)
+        else made.git_commit
+    )
+    # What the extraction was run with: each section of the parameters that
+    # a stage is run with. Curation records its own settings with its run.
+    run_with = {}
+    for stage in _STAGES:
+        for section in stage.settings:
+            if section in config.parameters:
+                run_with[section] = config.parameters[section]
+    return schema.BuildInfo(
+        build_id=f"{made.made_at}-{made.git_commit[:7]}",
+        package_version=made.package_version,
+        git_commit=git_commit,
+        built_at=made.made_at,
+        catalog=(
+            f"{layout.record_index.name} sha256:{sha256_file(layout.record_index)}"
+        ),
+        settings=canonical_json({"source": config.source, "parameters": run_with}),
+    )
+
+
 def build_databases(
     workspace: Workspace,
     config: RunConfig,
@@ -2145,7 +2202,7 @@ def build_databases(
     layout = Layout(workspace)
     _require_the_results(layout)
 
-    from geotech_extract.db import assemble, schema, site_context
+    from geotech_extract.db import assemble, site_context
     from geotech_extract.db.registry import RegistryError
     from geotech_extract.files.records import read_index
     from geotech_extract.inputs import InputError
@@ -2168,31 +2225,7 @@ def build_databases(
         for path in leftovers_of(database):
             path.unlink(missing_ok=True)
 
-    made = provenance.stamp()
-    # Results made by other code are built, as a rebuild after a fix to one
-    # stage is; but the build must not then claim to be the commit's alone.
-    git_commit = (
-        provenance.with_mark(made.git_commit, provenance.OTHER_RESULTS)
-        if any(provenance.of_other_code(each, made.git_commit) for each in stated)
-        else made.git_commit
-    )
-    # What the extraction was run with: each section of the parameters that
-    # a stage is run with. Curation records its own settings with its run.
-    run_with = {}
-    for stage in _STAGES:
-        for section in stage.settings:
-            if section in config.parameters:
-                run_with[section] = config.parameters[section]
-    info = schema.BuildInfo(
-        build_id=f"{made.made_at}-{made.git_commit[:7]}",
-        package_version=made.package_version,
-        git_commit=git_commit,
-        built_at=made.made_at,
-        catalog=(
-            f"{layout.record_index.name} sha256:{sha256_file(layout.record_index)}"
-        ),
-        settings=canonical_json({"source": config.source, "parameters": run_with}),
-    )
+    info = _build_info(layout, config, stated)
     try:
         if not being_begun(registry):
             assemble.refuse_to_number(layout.as_extracted_db, registry, first_build)
