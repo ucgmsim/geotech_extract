@@ -906,6 +906,28 @@ def test_of_two_scales_drawn_alike_the_one_from_the_ground_is_the_depth() -> Non
     assert (scale.shallowest, scale.deepest) == (0.5, 9.5)
 
 
+@pytest.mark.parametrize("depth_labels", [10, 6, 4])
+def test_a_depth_column_with_half_the_labels_of_a_datum_column_is_the_depth(
+    depth_labels: int,
+) -> None:
+    # A column of depths beside a column that counts from another datum and
+    # has twice as many labels: half the labels is still enough.
+    depths = [label(depth / 2) for depth in range(1, depth_labels + 1)]
+    from_a_datum = [
+        label(depth / 2, x=192.0, text=f"{110.5 + depth / 2:.1f}")
+        for depth in range(1, 2 * depth_labels + 1)
+    ]
+
+    scale = depth_scale([*from_a_datum, *depths])
+
+    assert scale is not None
+    assert (scale.labels, scale.shallowest, scale.deepest) == (
+        depth_labels,
+        0.5,
+        depth_labels / 2,
+    )
+
+
 def test_tests_that_share_a_block_of_text_are_not_placed_by_the_block() -> None:
     # Record 13745: seven results in one block of text; the top of the block
     # would put all seven on one half metre.
