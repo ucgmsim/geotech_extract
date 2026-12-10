@@ -29,7 +29,8 @@ the run's.
 Every other stop goes up untouched, at every call that meets it, no record
 noted or passed by: it is not a record's, and passing records by would only
 bend it. So the client's stops for a request to slow down (the third 429, or
-one that asks for more than an hour: the site asks a person to look), a
+one that asks for more than an hour: the next call waits out what NZGD asked,
+an hour at most, by itself), a
 request that cannot be sent (it would be the same for every record), the key
 refused (``client.Refused``: the request and the count refused; a person
 mends the key), and an answer not expected (``UnexpectedAnswer``, which the

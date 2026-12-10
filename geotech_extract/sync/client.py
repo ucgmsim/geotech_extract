@@ -30,10 +30,11 @@ What an answer means:
 - 429 waits 300 s, or what ``Retry-After`` says in whole seconds if that is
   longer, and asks again; the third 429 of one client is :class:`SyncStop`,
   and so is a 429 that asks for more than an hour (the run holds the
-  source's lock: a person should look). The wait is the limiter's
-  (``Limiter.hold_off``), kept in the store, so that a client that
-  starts after a stop waits too (at most an hour). A ``Retry-After`` of
-  more than 20 digits is :class:`UnexpectedAnswer` (the 300 s kept first).
+  source's lock, so it does not wait that long). No person need look: the
+  wait is the limiter's (``Limiter.hold_off``), kept in the store, so that
+  a client that starts after a stop waits too (at most an hour), then asks
+  again. A ``Retry-After`` of more than 20 digits is
+  :class:`UnexpectedAnswer` (the 300 s kept first).
 - A 5xx, or no answer at all
   (:class:`~geotech_extract.sync.transport.TransportError`), waits 2, 4, 8, ...
   seconds (at most 300) and asks again; the tenth such failure in a row is
