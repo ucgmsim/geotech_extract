@@ -344,8 +344,9 @@ test of excerpts in tests/test_docs.py: ruff format must leave them as they are.
 Each part below names where the package uses a piece of Python, shows a
 few lines of it, and says what they do. Open the file of the pointer,
 such as `geotech_extract/locks.py::LockHeldError`, and search for def or
-class followed by the name, here class LockHeldError: you will see the
-same lines. A test fails when the code no longer holds them:
+class followed by the name, here class LockHeldError. For a name given a
+value, search for the name followed by ` =`. You will see the same
+lines. A test fails when the code no longer holds them:
 `tests/test_docs.py::test_an_excerpt_of_the_code_is_in_the_definition_it_points_to`.
 Each part ends with a link to a fuller explanation.
 
@@ -906,27 +907,25 @@ over](tasks/add-a-column-name-or-layout.md#before-you-hand-the-databases-over).
   once. The tests answer every request of the sync with the fake API.
 - **Never give a dangerous option to see what it does.** Each is right
   only in one case, which the glossary and the recipes name:
-  - the option that begins a new registry of ids, which gives every
+  - `--first-build` begins a new registry of ids, which gives every
     record and test new ids. It is right only where no registry exists
     for the data yet, as in the practice workspace
     ([first build](glossary.md#first-build)). The real data of NZGD has
-    one, under the sync's root: `--first-build`;
-  - the option that lets a build go on when it would retire more than one
-    in twenty of the ids of a kind: the tests it does not find leave its
-    databases, and their ids are listed as retired. It is right only when
-    those tests have truly left the source
-    ([mass retirement](glossary.md#mass-retirement)):
-    `--allow-mass-retirement`;
-  - the option that carries out a plan that a safeguard stopped, and
-    fetches, archives and renames every file the plan names, which is
-    right only once a person has found every action of the plan right
-    ([safeguard](glossary.md#safeguard)): `--allow-large-plan`;
-  - the option that ends an unfinished run of the sync, or of a verify,
-    by hand. After it, the next run of the sync lists NZGD again from the
+    one, under the sync's root.
+  - `--allow-mass-retirement` lets a build go on when it would retire
+    more than one in twenty of the ids of a kind: the tests it does not
+    find leave its databases, and their ids are listed as retired. It is
+    right only when those tests have truly left the source
+    ([mass retirement](glossary.md#mass-retirement)).
+  - `--allow-large-plan` carries out a plan that a safeguard stopped: it
+    fetches, archives and renames every file the plan names. It is right
+    only once a person has found every action of the plan right
+    ([safeguard](glossary.md#safeguard)).
+  - `--abandon` ends an unfinished run of the sync, or of a verify, by
+    hand. After it, the next run of the sync lists NZGD again from the
     start, and the next verify begins a new pass. It is right only in the
-    cases that
-    [Recover a stopped sync](tasks/recover-a-stopped-sync.md) names
-    ([abandon](glossary.md#abandon)): `--abandon`.
+    cases that [Recover a stopped sync](tasks/recover-a-stopped-sync.md)
+    names ([abandon](glossary.md#abandon)).
 - **Never move, delete or change by hand** a file of the mirror, the
   archive, the sync's store or the registry of ids, unless a recipe says
   so, and then only with the word of the person responsible for them. The

@@ -632,10 +632,9 @@ is most often the `ValueError` of
 What to do: do NOT give the option that the message names. That option
 lets `gex build-db my-workspace` go on: the tests that it does not find
 leave its databases, and their ids are listed as retired. It is right
-only when those tests have truly left
-the source, and after a change on this page that is never so. Instead,
-run the script of step 1, read the reasons, mend the list, and run step 5
-again. Then run step 6.
+only when those tests have truly left the source, and after a change on
+this page that is never so. Instead, run the script of step 1, read the
+reasons, fix the list, and run step 5 again. Then run step 6.
 
 ### The first build is not this one
 
