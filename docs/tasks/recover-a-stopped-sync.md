@@ -457,7 +457,8 @@ The message goes on `it is held by <command> (process <n>, since <time>)`.
 Usual cause: another command of the sync (`gex sync run` or
 `gex sync verify`) is running, or a `gex index` or a `gex extract` that
 reads the mirror. `gex sync status "$SYNC"` shows a command of the sync
-as `working`, and names it.
+as `working`, and names it; it names a `gex index` or a `gex extract` in a
+line `Readers:`, and the state stays as it was.
 
 What to do: wait until it ends. Never delete the lock file.
 
