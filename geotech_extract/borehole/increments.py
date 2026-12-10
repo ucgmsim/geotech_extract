@@ -602,6 +602,25 @@ _STATED_LENGTH = re.compile(r"(?:for|/)\s*(\d+(?:\.\d+)?)\s*mm", re.IGNORECASE)
 20mm", "12,17,21 for 65mm", "100 for 380 mm")."""
 
 
+def _gives_no_lengths_of_its_own(lengths: Sequence[float | None]) -> bool:
+    """Say whether a test gives no lengths of its own increments.
+
+    Parameters
+    ----------
+    lengths : Sequence[float | None]
+        The penetrations of the test's increments, None where a column is
+        empty.
+
+    Returns
+    -------
+    bool
+        Whether no more than one figure stands among them, however many
+        columns hold it: none, or one figure that a template writes in
+        every column.
+    """
+    return len({length for length in lengths if length is not None}) <= 1
+
+
 def short_by_a_stated_length(
     reported: object,
     blows: Sequence[object],
@@ -656,7 +675,7 @@ def short_by_a_stated_length(
     counts, lengths = _numbers(blows), _numbers(penetrations)
     if counts is None or lengths is None or len(counts) != 6 or None in counts:
         return None
-    if len({length for length in lengths if length is not None}) > 1:
+    if not _gives_no_lengths_of_its_own(lengths):
         return None
     stated = [float(length) for length in _STATED_LENGTH.findall(str(reported))]
     usual, last = _USUAL_INCREMENT_MM, counts[-1] or 0
@@ -783,7 +802,7 @@ def stopped_at_50(
     ):
         return None
     lengths = _numbers(penetrations)
-    if lengths is None or len({length for length in lengths if length is not None}) > 1:
+    if lengths is None or not _gives_no_lengths_of_its_own(lengths):
         return None
     if not any(
         int(figure) >= BLOWS_OF_A_REFUSAL for figure in _ABOVE.findall(str(reported))
