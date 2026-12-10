@@ -40,8 +40,13 @@ other `types` is in the box below.
 >
 > 1. Read `report.txt` and `plan.tsv` (section 1, steps 5 and 6).
 > 2. Find out why the plan is large (section 2).
-> 3. If `config.toml` is wrong, fix it, and do not carry this plan out.
->    Section 2 says what to do instead.
+> 3. Check the two settings of `config.toml` that most often make a plan
+>    large. `types` must hold the types of the newest run that ended as
+>    done, unless you changed them on purpose (section 1, step 4).
+>    `root` must name the folder of the real mirror: the line
+>    `Data folder:` of `gex sync status` shows the folder `<root>/nzgd`
+>    (section 1, step 2). If either is wrong, fix it, and do not carry
+>    this plan out. Section 2 says what to do instead.
 > 4. Only after you have checked every action and found each one correct,
 >    and only within 24 hours of the start of the run, give the option.
 >    The run then makes the plan again from the same listing. If that plan
@@ -987,7 +992,10 @@ when each of these is true:
   `archive` line takes a file out of the mirror: you know why for each;
 - the run began less than 24 hours ago. The message of the stop gives the
   time until when this is possible;
-- `types` in `config.toml` is as it was when the run began;
+- `types` in `config.toml` is as it was when the run began, and holds the
+  types you mean to mirror (section 1, step 4);
+- `root` in `config.toml` names the folder of the real mirror: the line
+  `Data folder:` of `gex sync status` (section 1, step 2);
 - the API key is set, and the network works.
 
 Then:
