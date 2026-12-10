@@ -4,13 +4,66 @@
   and gives the other names of the same thing in tables, files and options.
 - **When you need it:** when a word in the README, in the output of a
   command, in a table or in a result file is not clear to you.
-- **Before you start:** nothing. The words are in groups. Search the page
-  for the word you need.
+- **Before you start:** nothing. The words are in groups. The list below
+  links every entry.
 
-Each entry has one or two sentences. "Also written as" gives the names of
+Each entry says what the word means. "Also written as" gives the names of
 the same thing in tables, columns, files and options. At the end
 of the page, [one quantity, many names](#one-quantity-many-names) puts the
 names of each value side by side.
+
+## The entries
+
+- **The source and its records:** [source](#source), [NZGD](#nzgd),
+  [record](#record), [investigation name](#investigation-name),
+  [type](#type), [catalog](#catalog), [source file](#source-file), [AGS
+  file](#ags-file), [PDF log](#pdf-log), [sheet](#sheet).
+- **Ids:** [record id](#record-id), [NZGD's id](#nzgds-id), [test
+  id](#test-id), [registry of ids](#registry-of-ids), [retired
+  id](#retired-id), [first build](#first-build), [mass
+  retirement](#mass-retirement).
+- **Tests and readings:** [test](#test), [physical test](#physical-test),
+  [sounding](#sounding), [push](#push), [trace](#trace), [cone
+  resistance](#cone-resistance), [sleeve friction](#sleeve-friction), [pore
+  pressure](#pore-pressure), [channel](#channel), [reading](#reading),
+  [column name combination](#column-name-combination), [unit
+  conversion](#unit-conversion), [placeholder](#placeholder),
+  [borehole](#borehole), [SPT test](#spt-test), [N value](#n-value),
+  [seating drive, main drive and
+  increment](#seating-drive-main-drive-and-increment), [refusal](#refusal),
+  [soil layer](#soil-layer), [density layer](#density-layer), [hammer
+  efficiency](#hammer-efficiency), [velocity profile](#velocity-profile),
+  [dilatometer test](#dilatometer-test), [sounding match](#sounding-match).
+- **Supplemental values:** [supplemental value](#supplemental-value),
+  [groundwater level](#groundwater-level), [assumed groundwater
+  level](#assumed-groundwater-level), [collapse depth](#collapse-depth),
+  [predrill depth](#predrill-depth), [cone area ratio](#cone-area-ratio),
+  [termination reason](#termination-reason), [finding](#finding),
+  [label](#label), [kind of a value](#kind-of-a-value), [value
+  source](#value-source).
+- **A workspace and its steps:** [workspace](#workspace),
+  [configuration](#configuration), [parameters](#parameters), [step](#step),
+  [record index](#record-index), [location
+  assignments](#location-assignments), [place names](#place-names),
+  [model](#model), [site context](#site-context), [stage](#stage),
+  [results](#results), [statement](#statement), [build](#build),
+  [as-extracted database](#as-extracted-database), [curation](#curation),
+  [curated database](#curated-database), [stands](#stands), [merged
+  record](#merged-record), [folded copy](#folded-copy),
+  [rejected](#rejected), [emptied channel](#emptied-channel), [value
+  conflict](#value-conflict), [combined database](#combined-database),
+  [summary](#summary), [Vs30 estimate](#vs30-estimate), [report](#report),
+  [data dictionary](#data-dictionary), [vocabulary](#vocabulary),
+  [build_info](#build_info), [refused](#refused).
+- **The sync:** [sync](#sync), [root](#root), [mirror](#mirror),
+  [archive](#archive), [staging](#staging), [store](#store), [run](#run),
+  [phase](#phase), [listing](#listing), [plan](#plan),
+  [safeguard](#safeguard), [take up](#take-up), [abandon](#abandon), [half
+  applied](#half-applied), [held back](#held-back), [not
+  fetched](#not-fetched), [verify](#verify), [API](#api), [file store and
+  blob](#file-store-and-blob), [API key](#api-key), [no longer
+  listed](#no-longer-listed), [lock](#lock).
+
 
 ## The source and its records
 
@@ -35,7 +88,7 @@ Also written as: `nzgd` (the name of the source in `config.toml`).
 ### record
 
 One investigation as the source lists it: one row of the catalog, with its
-files in one folder. A record can hold several tests, or none. The
+files in one folder. A record can hold several [tests](#test), or none. The
 databases hold the records that gave data; the summary has a row for every
 record of the catalog.
 
@@ -81,8 +134,8 @@ files); `files_dir` under `[source]` (the folder of the files).
 
 A file in the AGS format, in which investigators exchange their data. The
 package reads the SPT tests, soil layers and water readings of a borehole
-from it. It reads a CPT trace from an AGS file only when no other file of
-the record gives one.
+from it. It reads a CPT [trace](#trace) from an AGS file only when no
+other file of the record gives one.
 
 Also written as: `AGS` (`borehole.source_file_kind`); `AGS file` and `AGS
 file digitised by the source` (`cpt.trace_origin`); `AGS_file_name` (files
@@ -97,7 +150,7 @@ Also written as: `PDF` (`borehole.source_file_kind`).
 
 ### sheet
 
-One sheet of a workbook. In the CPT stage, a text file and an AGS file
+One sheet of a workbook. In the CPT [stage](#stage), a text file and an AGS file
 are each read as one sheet named `0`, and a hyphen in the name of a sheet
 is stored as an underscore.
 
@@ -108,11 +161,12 @@ Also written as: `source_sheet` (database); `sheet_name` (result files).
 ### record id
 
 The package's own number for a record. Records are numbered from
-10,000,001. A record keeps its number from one build to the next. It is
-not NZGD's number.
+10,000,001. A record keeps its number from one [build](#build) to the
+next. It is not NZGD's number.
 
 Also written as: `record_id` (every table of a record);
-`merged_into_record_id` and `into_record_id` (the record that stands).
+`merged_into_record_id` and `into_record_id` (the record that
+[stands](#stands)).
 
 ### NZGD's id
 
@@ -194,8 +248,9 @@ source.
 
 ### test
 
-The package's word for any of the four kinds of test it stores: a
-sounding, a borehole, a velocity profile and a dilatometer test.
+One investigation in the ground of a kind that the package stores: a
+sounding, a borehole, a velocity profile or a dilatometer test. Each test
+has its own id.
 
 Also written as: `test_kind`, with the words `cpt`, `borehole`,
 `velocity_profile` and `dilatometer`.
@@ -215,8 +270,9 @@ Also written as: the table `cpt`; `cpt_id`; `test_kind` `cpt`; the stage
 
 ### push
 
-One push of the cone, or of the dilatometer blade, down one hole. A hole
-can have several pushes, one below the other. The
+One time that the cone, or the dilatometer blade, is pushed down a hole,
+from where it starts to where it stops. A hole can have several pushes,
+one below the other. The
 [supplemental values](#supplemental-value) of a sounding belong to one
 push.
 
@@ -341,8 +397,8 @@ in a PDF log.
 
 An SPT test drives the sampler 450 mm. The seating drive is the first
 150 mm. The main drive is the next 300 mm, and its blows give the N value.
-An increment is one step of 75 mm (sometimes 150 mm) whose blows a file
-gives on their own.
+An increment is one step of 75 mm (sometimes 150 mm) of the drive. Some
+files give the blows of each increment separately.
 
 Also written as: `ISPT_SEAT`, `ISPT_MAIN`, `ISPT_INC1` to `ISPT_INC6`,
 `ISPT_PEN1` to `ISPT_PEN6` (AGS file); `main_drive_blows`,
@@ -393,9 +449,10 @@ Also written as: the tables `velocity_profile` and `velocity_reading`;
 
 ### dilatometer test
 
-A flat dilatometer test: a blade pushed into the ground, with three
-readings of pressure at each depth (A, B and C) and the corrected
-pressures (p0, p1 and p2).
+A test in which a flat steel blade is pushed into the ground. At each
+depth, a thin membrane on one face of the blade is pressed out against the
+soil. The test gives three readings of pressure at each depth (A, B and C), and the
+corrected pressures (p0, p1 and p2).
 
 Also written as: the tables `dilatometer` and `dilatometer_reading`;
 `dilatometer_id`; the type `DMT`; the stage `dilatometer`;
@@ -499,13 +556,14 @@ findings).
 
 ### kind of a value
 
-What a file says about how a value was got. A groundwater level is one
+What a file says about how a value was obtained. A groundwater level is one
 of these kinds:
 
 - `measured`: the file says the level was measured (dipped) in the hole.
 - `derived`: the file says the level was derived, for example from the
   pore pressures.
-- `stated`: the file gives the level and does not say how it was got.
+- `stated`: the file gives the level and does not say how it was
+  obtained.
 - `estimated`: the file says the investigators estimated the level.
 - `assumed`: the file says the investigators assumed the level.
 
@@ -877,8 +935,9 @@ Also written as: `<root>/nzgd/state/sync.sqlite`.
 
 ### run
 
-One `gex sync run`, from the listing to the catalog. A run can take
-several calls: a run that stops is taken up by the next call. A run is
+The work that brings the mirror to what NZGD lists, from the listing to
+the catalog. A run can need several `gex sync run` commands: a run that
+stops is taken up by the next command. A run is
 named by the time it began and a number, such as `20261201T102030Z-3`.
 
 Also written as: the folder `<root>/nzgd/state/runs/<run>/`, with
