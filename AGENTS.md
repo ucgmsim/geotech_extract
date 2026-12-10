@@ -24,8 +24,8 @@ Its maintainers are researchers who write Python now and then.
    API. Use the fake API of the tests, `tests/sync/fake_api.py`, instead.
    Why: NZGD limits the requests of its clients, and a run changes the
    mirror.
-2. **Never run two clients of NZGD at once.** Why: they share one limit,
-   and the sync does not count the requests of another.
+2. **Never run two clients of NZGD at once.** Why: NZGD allows only so
+   many requests in a time, and the sync counts only its own.
 3. **Never print, log, write or commit the API key.** The sync reads it
    from the environment variable `NZGD_API_KEY` only. Never open a `.env`
    file. Why: the key is the group's access to NZGD.
@@ -50,7 +50,7 @@ Its maintainers are researchers who write Python now and then.
 5. **Never move, delete or change by hand** a file of the mirror, the
    archive, the sync's store or the registry of ids. Use the command that
    the recipe names. Why: the package keeps them in step with each other,
-   and the archive is the only copy of the files that NZGD no longer has.
+   and the archive keeps the files that NZGD no longer has.
 6. **Keep personal data out.** Source files, result files, logs and
    answers of the API hold names and addresses of people, also in file
    and sheet names. Read only what the task needs. Never put them in a
