@@ -76,7 +76,8 @@ AS_REPORTED_COLUMNS = (*TEST_KEY, "reading_number", "depth_m", *REPORTED_COLUMNS
 # geotech_extract/files/tables.py). The decimals are the columns whose
 # values are written as decimals in a run over every record of the
 # source: a whole number in them is written 12.0. Every other value
-# reported is written as it came, so 12 beside 12.5, as the tables give it.
+# reported is written as it came, so 12 beside 12.5, as the source file
+# gives it.
 _DECIMALS_OF_TESTS = (
     "membrane_calibration_a_kpa",
     "membrane_calibration_b_kpa",

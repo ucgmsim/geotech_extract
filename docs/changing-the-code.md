@@ -1068,13 +1068,22 @@ what to run and check after.
 - Where: the stage that writes the file, through
   `geotech_extract/files/tables.py::write_rows`. Its text at the top says
   how a new column is written: as a decimal, as a whole number, or as each
-  value came. Never let pandas write such a file: it would guess the type
+  value came. Never let pandas write such a file: it would choose the type
   of the column from the rows of every record, and a record's row would
-  then change with the other records of a run.
+  then change with the other records of a run. Some files are written row
+  by row with Python's module csv instead: `cpt_sheets.csv` and the four files
+  of `supplemental_values/` (`geotech_extract/cpt/run.py` and
+  `geotech_extract/cpt/supplemental_record.py`), and `spt/pdf_pages.csv`
+  (`geotech_extract/borehole/miner.py`). A new column there goes into the
+  list of the file's columns in that code.
 - Tests: `tests/files/test_tables.py`, `tests/test_results_of_each_record.py`
   (each record's results are the same in a run over every record and in
   runs over fewer), and the folder of tests of the stage.
-- Then: `gex extract` of the stage for a few records, with `--record` and
+- Then: a new column changes what is stored. It needs the word of the
+  person responsible for the databases, and an entry in
+  [CHANGELOG.md](../CHANGELOG.md): see [A change that is meant to change
+  what is stored](#a-change-that-is-meant-to-change-what-is-stored). Run
+  `gex extract` of the stage for a few records, with `--record` and
   `--to`, and `gex compare`; then `gex extract` of the stage, and compare
   the results with `gex compare`.
 

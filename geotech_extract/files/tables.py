@@ -1,26 +1,36 @@
 """Write a CSV file of results that holds the rows of many records.
 
 pandas, left to itself, gives each column of a table one type, which it
-guesses from every value in the column. A column that holds the whole
+chooses from every value in the column. A column that holds the whole
 number 12 in the row of one record, and nothing in the row of another, is
 then a column of decimals, and 12 is written ``12.0``; without the other
 record, it is written ``12``. So the text of a record's row would change
 with the other records that a run reads.
 
-:func:`write_rows` guesses nothing. Each value is written as it came: a
-whole number as a whole number, a decimal as a decimal, a text as it is,
-and nothing as an empty cell. The stage that writes a file can state a
-column otherwise, by its name: a column of whole numbers, or a column of
-decimals, in which a whole number is written as a decimal (``12.0``). Each
-stage states its columns so that a run over all the records writes what it
-wrote before this module.
+:func:`write_rows` never lets pandas choose a column's type from its
+values. Each value is written as it came: a whole number as a whole
+number, a decimal as a decimal, a text as it is, and nothing as an empty
+cell. A stage can name a column in ``whole_numbers`` (12.0 is written 12):
+the column is then made a column of whole numbers on purpose. Or it can
+name it in ``decimals`` (12 is written 12.0). Each stage names its columns
+so that a run over all the records writes the same text as before.
 
-When you add a column to such a file, think about how its values come:
-- A column whose values can be whole numbers in one record and decimals or
-  nothing in another, and which you want written as decimals, goes into
-  the decimals the stage states.
-- A column of counts, or of places in a file, goes into its whole numbers.
-- Any other column is written as each value came.
+When you add a column to such a file, choose one of three:
+
+- A measured number (a depth, a pressure, a velocity): put it in the
+  decimals.
+- A count, or a place in a file: put it in the whole numbers.
+- A text, or a cell as the source file writes it: name it nowhere.
+
+A new column changes what is stored: it needs a person's decision and an
+entry in CHANGELOG.md (rule 8 of AGENTS.md).
+
+Some files of many records are written row by row with the ``csv``
+module, not by this module: ``cpt_sheets.csv`` and the four files of
+``supplemental_values/`` (``geotech_extract/cpt/run.py`` and
+``geotech_extract/cpt/supplemental_record.py``), and ``spt/pdf_pages.csv``
+(``geotech_extract/borehole/miner.py``). There too each cell is made from
+its own value alone.
 """
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -62,12 +72,26 @@ def write_rows(
     decimals : Collection[str], optional
         The columns of decimals: a whole number is written as a decimal
         (``12.0``); any other value as it came.
+
+    Notes
+    -----
+    A value written as it came, in a column of decimals or in a column
+    named nowhere, is written as Python writes it with ``str``, whatever the
+    other rows hold: a date as ``2020-03-02 00:00:00`` (with its time of
+    day, also at midnight), and a ``numpy.float32`` as the shortest text
+    that gives it back (``0.1``).
     """
     frame = pd.DataFrame(list(rows), columns=pd.Index(columns), dtype=object)
     for column in whole_numbers:
         frame[column] = frame[column].astype("Int64")
     for column in decimals:
-        frame[column] = [_as_decimal(value) for value in frame[column]]
+        # A Series of dtype object: pandas does not choose the column's type
+        # from all its rows, as it does for a plain list.
+        frame[column] = pd.Series(
+            [_as_decimal(value) for value in frame[column]],
+            index=frame.index,
+            dtype=object,
+        )
     path.parent.mkdir(parents=True, exist_ok=True)
     with atomic_path(path) as temporary:
         frame.to_csv(temporary, index=False)

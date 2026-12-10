@@ -682,15 +682,18 @@ Changes that alter what the package produces or how it is used.
 ### Fixed
 
 - A record's results no longer depend on the other records that
-  `gex extract` reads. A run over all the records writes every result
-  file as before; a run over fewer records now writes each record's rows
-  and files as that run writes them. Before, three things changed with
-  the other records of a run:
+  `gex extract` reads. A run over all the records of NZGD writes every
+  file as before; in the practice workspace one cell changes. A run over
+  fewer records now writes each record's rows and files as the run over
+  all the records writes them. Before, three things changed with the
+  other records of a run:
   - pandas guessed the type of each column of a file of many records
     from all its rows, so a whole number was written `12` in one run and
     `12.0` in another. Now each stage says which columns are written as
     decimals and which as whole numbers, and every other value is
-    written as it came. This is in the five files of
+    written as it came; a date, or a `numpy.float32`, in a column of
+    decimals too, whatever the other rows hold. This was so in the five
+    files of
     `results/dilatometer/`, in `spt/ags_log.csv`,
     `spt/ags_groundwater_readings.csv`, `spt/ags_spt_increments.csv` and
     `spt/ags_warnings/all_spt_ags_extraction_status.csv`, and in the two

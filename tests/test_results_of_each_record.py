@@ -6,10 +6,12 @@ its own files, must be the same in each run: the text of each cell, and the
 bytes of each file. A run over fewer records must write every file of many
 records that the whole run writes, with the same header.
 
-The workspace is the practice workspace and two more boreholes, whose
-investigations are named ``01`` and ``1.50``: names that pandas would read
-as numbers in an index of their rows alone. Records 7 and 8 are dilatometer
-tests: the table of 7 reports whole numbers where 8 reports nothing.
+The workspace is the practice workspace and four more boreholes. Two have
+investigations named ``01`` and ``1.50``: names that pandas would read as
+numbers in an index of their rows alone. One has SPTs by increment, which
+give rows of ``spt/ags_spt_increments.csv``; one has water readings, one of
+them with no depth (``dry``). Records 7 and 8 are dilatometer tests: the
+table of 7 reports whole numbers where 8 reports nothing.
 
 Left out: the record index (the input of a run), the statements (a run of
 fewer records writes none here), and the two files of no record: the cells
@@ -41,14 +43,17 @@ pytestmark = pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
 )
 
-LEADING_ZERO, LOOKS_DECIMAL = 10, 11
+LEADING_ZERO, LOOKS_DECIMAL, BY_INCREMENT, WATER = 10, 11, 12, 13
 RECORDS = {
     **synthetic_workspace.PRACTICE_RECORDS,
     LEADING_ZERO: ("BH", "Rotary Cored borehole", "01", INSIDE),
     LOOKS_DECIMAL: ("BH", "Rotary Cored borehole", "1.50", INSIDE),
+    BY_INCREMENT: ("BH", "Rotary Cored borehole", "Site C [BH01]", INSIDE),
+    WATER: ("BH", "Rotary Cored borehole", "Site D [BH01]", INSIDE),
 }
-"""The records of the workspace: the practice records, and two boreholes
-whose AGS files name their boreholes as the index names the investigation."""
+"""The records of the workspace: the practice records; two boreholes whose
+AGS files name their boreholes as the index names the investigation; one
+with SPTs by increment; and one with water readings."""
 
 
 def _extract(workspace: Workspace, records: list[int], folder: Path) -> None:
@@ -132,6 +137,12 @@ def runs(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
         borehole_files.write_two_borehole_ags(
             workspace.files_dir / str(record) / f"Borehole_{record}.ags", names
         )
+    borehole_files.write_increments_ags(
+        workspace.files_dir / str(BY_INCREMENT) / f"Borehole_{BY_INCREMENT}.ags"
+    )
+    borehole_files.write_water_ags(
+        workspace.files_dir / str(WATER) / f"Borehole_{WATER}.ags"
+    )
     runner = CliRunner()
     for arguments in (["index", "--new-location-assignments"], ["extract"]):
         result = runner.invoke(app, [arguments[0], str(workspace.root), *arguments[1:]])
@@ -175,6 +186,17 @@ def test_the_workspace_reaches_the_cases_it_is_made_for(runs: SimpleNamespace) -
         synthetic_workspace.DILATOMETER: {"12"},
         synthetic_workspace.DILATOMETER_AGS: {""},
     }
+    increments = "spt/ags_spt_increments.csv"
+    assert {record for record, files in whole.of.items() if increments in files} == {
+        BY_INCREMENT
+    }
+    water = "spt/ags_groundwater_readings.csv"
+    columns = whole.headers[water]
+    readings = whole.of[WATER][water]
+    depths = [row[columns.index("depth_m")] for row in readings]
+    raw = [row[columns.index("raw_value")] for row in readings]
+    assert "" in depths
+    assert "dry" in raw
 
 
 @pytest.mark.parametrize(

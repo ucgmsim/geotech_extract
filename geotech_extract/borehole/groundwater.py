@@ -45,8 +45,9 @@ file a reading is from; :func:`choose_level` makes the rest."""
 
 DECIMALS = ("depth_m", "hole_depth_m", "usable_spread_m")
 """The columns of the report that are written as decimals, ``12.0`` for a
-whole number (see :mod:`geotech_extract.files.tables`). Each other value is
-written as it came: the texts as they were read, and the count."""
+whole number (see :mod:`geotech_extract.files.tables`). The count of usable
+readings is written as a whole number. Each other value is written as it
+came: the texts as they were read."""
 
 # Where readings are found: the group, then its columns of the water depth,
 # of the time of the reading and of the remark, and last the kind of row
