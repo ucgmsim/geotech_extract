@@ -1816,18 +1816,21 @@ class _Reader:
         # Where the labels run across, the cell to the right is the next
         # label, which may be worded like a reason ("Target Depth"): a
         # reason in a cell that is no label is taken before it.
-        no_labels = [
-            entry
-            for entry in stated
-            if (entry[0], entry[1]) == own or (entry[0], entry[1]) not in self.labelled
-        ]
-        for row, column, text, reason in (no_labels or stated)[:1]:
+        no_labels = []
+        for row, column, text, reason in stated:
+            if (row, column) == own or (row, column) not in self.labelled:
+                no_labels.append((row, column, text, reason))
+        if no_labels:
+            first = no_labels[0]
+        elif stated:
+            first = stated[0]
+        else:
+            first = None
+        if first is not None:
+            row, column, text, reason = first
+            cause, others = reason
             self._add(
-                TERMINATION_REASON,
-                None,
-                reason[0],
-                _At(place, written, text),
-                reason[1],
+                TERMINATION_REASON, None, cause, _At(place, written, text), others
             )
             self.used.add((row, column))
             return
