@@ -313,8 +313,10 @@ RUN=$RUNS/20261210T055801Z-2
 head -20 "$RUN/report.txt"
 ```
 
-   The first sentence says how the run stands. The words can be split over
-   two lines.
+   The first sentence says how the run stands. The words in the list
+   below are on one line, so a search for them finds them. `<why>` can go
+   on over several lines. In a report that an earlier version of the
+   package wrote, the words can be split over two lines.
    - `ended as done`: the run is finished. There is nothing to recover.
    - `plan only`: a run with `--plan-only`. It changed nothing, and it is
      ended.
