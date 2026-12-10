@@ -923,6 +923,47 @@ def test_the_reports_are_written(extracted: Extracted) -> None:
         ]
 
 
+def test_the_calibration_report_gives_the_pairs_that_matched_then_the_others(
+    extracted: Extracted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rows of what the pass of near-identical readings compared, in order.
+
+    The pass is made to give two pairs that matched and one that did not,
+    the one that did not first, so that the order of the rows is the
+    report's own: the pairs that matched, then the others, each in the
+    order the pass gives them.
+    """
+
+    def likeness(spatial_m: float) -> dict[str, float]:
+        return {
+            "spatial_m": spatial_m,
+            "date_days": 0.0,
+            "name_sim": 1.0,
+            "max_depth_diff_m": 0.0,
+            "trace_score": 0.1,
+            "overlap_containment": 1.0,
+        }
+
+    def compare(
+        state: object,
+        readings: object,
+        kind: str,
+        settings: object,
+        calibration: dict[str, list],
+    ) -> None:
+        calibration["negative"] = [likeness(3.0)]
+        calibration["positive"] = [likeness(1.0), likeness(2.0)]
+
+    monkeypatch.setattr(run.near, "merge", compare)
+
+    _curate(extracted)
+
+    report = extracted.path.parent / "reports" / "near_identical_calibration_cpt.csv"
+    with report.open() as file:
+        rows = [(row["matched"], row["spatial_m"]) for row in csv.DictReader(file)]
+    assert rows == [("1", "1.0"), ("1", "2.0"), ("0", "3.0")]
+
+
 def test_a_curation_that_fails_leaves_no_database(
     extracted: Extracted, monkeypatch: pytest.MonkeyPatch
 ) -> None:
