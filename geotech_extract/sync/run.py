@@ -66,8 +66,9 @@ in.
    fetched, the run stops unless the mirror, the archive and staging are on
    one filesystem and the caller can write in each
    (:func:`~geotech_extract.sync.apply_run.refuse_unfit_folders`). If it
-   stops there, nothing has been fetched or moved. The files to fetch are
-   downloaded into staging (:func:`~geotech_extract.sync.fetch.fetch_all`).
+   stops there, nothing more is fetched, and nothing is moved. The files to
+   fetch are downloaded into staging
+   (:func:`~geotech_extract.sync.fetch.fetch_all`).
    Then the look before the apply is made
    (:func:`~geotech_extract.sync.apply_run.look`). The look checks the
    folders again first, because they may change while a long fetch runs.
@@ -221,8 +222,8 @@ def run(
        (``test_a_call_given_the_flag_at_the_deadline_reads_the_clock_once``).
     8. With a store, the key is read from ``NZGD_API_KEY`` after the
        refusals, and only for a run that goes on from a phase before
-       ``APPLY``: a run at ``APPLY`` or ``CATALOG`` asks nothing. A key that
-       a request header cannot carry is refused.
+       ``APPLY``: a run at ``APPLY`` or ``CATALOG`` asks nothing. In step 5
+       and here, a key that a request header cannot carry is refused.
     9. The run is taken up or begun, and :meth:`_Running.carry_out` goes
        through its phases, while the sync's log records go to its
        ``run.log``. Without ``--plan-only`` it first sweeps staging

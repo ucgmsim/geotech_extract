@@ -1118,10 +1118,12 @@ A run carries its plan out in three phases after the plan:
    it is mended or NZGD answers again.
 2. **Apply.** Every move of the apply is a link and an unlink within one
    filesystem: in its fetch, before the first file of each call is
-   fetched and again before the apply begins, a run stops (nothing
-   moved; it can still be abandoned) unless `mirror/`, `archive/` and
-   `staging/`, and the run's folder in the archive if it is there, are on
-   one filesystem and the caller can write in each. Then,
+   fetched and again before the apply begins, a run stops unless
+   `mirror/`, `archive/` and `staging/`, and the run's folder in the
+   archive if it is there, are on one filesystem and the caller can write
+   in each. Nothing has moved then. The run waits at its fetch until the
+   folders are fixed; ending it with `--abandon` does not help, because a
+   new run stops in the same way. Then,
    nothing moving, each file noted as fetched must be in
    staging with the bytes noted, and the rows the store is to learn are put
    to its checks; a record whose rows it refuses, or whose moves the folder

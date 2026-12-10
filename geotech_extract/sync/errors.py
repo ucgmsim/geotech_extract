@@ -7,9 +7,8 @@ class does to a run:
 - :class:`SyncStop`: the run stops for a person to look. It is left
   unfinished at its phase, and the next call takes it up. A ``SyncStop``
   raised before a run is begun or taken up is a refusal. A refused call asks
-  nothing, reads no key, and begins, takes up or ends no run. It may make
-  the source's missing folders, and bring an older store to this version's
-  schema.
+  nothing, and begins, takes up or ends no run. It may make the source's
+  missing folders, and bring an older store to this version's schema.
 - :class:`UnexpectedAnswer`, a ``SyncStop``: NZGD answered with a status, or
   a body of a shape, that the sync was not built for. Where it stops the
   run, the run is left unfinished, as for any ``SyncStop``. About one
