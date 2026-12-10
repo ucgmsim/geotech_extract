@@ -15,10 +15,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from geotech_extract import parameters, statements
+import geotech_extract
+from geotech_extract import parameters, provenance, statements
 from geotech_extract.config import ConfigError, RunConfig, canonical_json
 from geotech_extract.db import shape
 from geotech_extract.errors import PipelineError
+from geotech_extract.fileio import sha256_file
 from geotech_extract.logs import say
 from geotech_extract.registry_place import (
     being_begun,
@@ -1137,8 +1139,6 @@ def _refuse_a_raster_the_index_did_not_sample(
         If one is another file than the index sampled, or one the index did
         not sample; the words say to index and extract again.
     """
-    from geotech_extract.fileio import sha256_file
-
     for key, path in rasters.items():
         sampled = of_the_index["rasters"].get(key)
         if sampled is None or sampled.get("sha256") != sha256_file(path):
@@ -1169,8 +1169,6 @@ def _the_index_stated(layout: Layout) -> dict[str, Any]:
         If there is no statement of the index there, or it is of another
         index; the words say to index and extract again.
     """
-    from geotech_extract.fileio import sha256_file
-
     index_sha256 = sha256_file(layout.record_index)
     of_the_index = statements.read(
         layout.statement(statements.INDEX), statements.OF_THE_INDEX
@@ -1489,13 +1487,10 @@ def build_databases(
         for name, what in stage.needed:
             _require(getattr(layout, name), what, stage.owed)
 
-    from geotech_extract import provenance
-    from geotech_extract.db import assemble, schema, shape, site_context
+    from geotech_extract.db import assemble, schema, site_context
     from geotech_extract.db.registry import RegistryError
-    from geotech_extract.fileio import sha256_file
     from geotech_extract.files.records import read_index
     from geotech_extract.inputs import InputError
-    from geotech_extract.provenance import stamp
 
     named = _the_rasters_named(workspace, config)
     rasters = {
@@ -1508,7 +1503,7 @@ def build_databases(
     # build makes nothing.
     registry = checked_registry(workspace, config)
 
-    made = stamp()
+    made = provenance.stamp()
     # Results made by other code are built, as a rebuild after a fix to one
     # stage is; but the build must not then claim to be the commit's alone.
     git_commit = (
@@ -1640,9 +1635,7 @@ def curate(workspace: Workspace, config: RunConfig) -> None:
         "gex build-db",
     )
 
-    import geotech_extract
     from geotech_extract.curate import run
-    from geotech_extract.provenance import code_commit
 
     try:
         # Curation records when it ran itself: only the code is handed on.
@@ -1652,7 +1645,7 @@ def curate(workspace: Workspace, config: RunConfig) -> None:
             layout.curation_reports_dir,
             settings,
             geotech_extract.__version__,
-            code_commit(),
+            provenance.code_commit(),
         )
     except run.CurationError as error:
         raise PipelineError(str(error)) from error
@@ -1691,8 +1684,6 @@ def vs30(workspace: Workspace, config: RunConfig) -> None:
     settings = parameters.vs30_parameters(config.parameters)
     _require(layout.curated_db, "the curated database", "gex curate")
 
-    from geotech_extract.config import canonical_json
-    from geotech_extract.provenance import stamp
     from geotech_extract.vs30 import run, store
 
     site_context = layout.site_context_db if layout.site_context_db.exists() else None
@@ -1701,7 +1692,7 @@ def vs30(workspace: Workspace, config: RunConfig) -> None:
             f"no site context at {layout.site_context_db}: no record has a modelled "
             "depth of the water"
         )
-    made = stamp()
+    made = provenance.stamp()
     run_info = store.RunInfo(
         made_at=made.made_at,
         package_version=made.package_version,
