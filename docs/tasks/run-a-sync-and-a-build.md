@@ -1248,8 +1248,10 @@ Usual cause: you gave a workspace with no build, such as a new one.
 What to do: do not run `gex build-db` there. Give the workspace of the
 last build: read [The registry of ids is missing](#the-registry-of-ids-is-missing).
 
-From `gex curate`, the same message means that `gex build-db` did not end
-in this workspace: run step 11.
+`gex curate` says another thing when there is no as-extracted database:
+`the as-extracted database not found at <path>; run gex build-db first`.
+From `gex curate`, that means that `gex build-db` did not end in this
+workspace: run step 11.
 
 #### `a registry of ids is already at <path>; a registry is never written over`
 
