@@ -1101,7 +1101,8 @@ def test_a_first_result_of_an_earlier_version_is_refused_before_a_database_is_be
     """The first borehole result of each kind, and the first file of traces.
 
     Before, the loader refused it only when it came to it: a borehole
-    result after every trace was read, an hour or more on the real data.
+    result only after every file of traces has been read, minutes into a
+    build of the real data.
     """
     workspace.build("b1")
     before = (workspace.database.read_bytes(), Registry(workspace.registry).rows())

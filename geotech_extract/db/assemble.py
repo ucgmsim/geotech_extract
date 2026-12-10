@@ -304,12 +304,12 @@ def refuse_first_results_of_an_earlier_version(inputs: Inputs) -> None:
     :func:`build` calls this before a database is begun, after
     :func:`refuse_results_of_an_earlier_version`. The loaders refuse such a
     file too, but only when they come to it: a borehole result only after
-    every trace has been read, an hour or more on the real data. Here the
-    first result of each kind of borehole file is read, and the names of
-    the columns of the first file of traces, so a stage that was not run
-    again since it changed is refused at once. A later file that lacks
-    what the first has is still refused by its loader. A folder that holds
-    no result, or is not there, is not refused.
+    every file of traces has been read, minutes into a build of the real
+    data. Here the first result of each kind of borehole file is read, and
+    the names of the columns of the first file of traces, so a stage that
+    was not run again since it changed is refused at once. A later file
+    that lacks what the first has is still refused by its loader. A folder
+    that holds no result, or is not there, is not refused.
 
     Parameters
     ----------

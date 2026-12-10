@@ -745,8 +745,9 @@ Changes that alter what the package produces or how it is used.
   looked at before a database is begun, as the files of the velocity and
   the dilatometer stage were already; a later borehole result or file of
   traces is refused when the build comes to it. Before, a borehole result
-  was refused only after every trace had been read, an hour or more on the
-  real data. The stages write each of these fields and columns in every
+  was refused only after every file of traces had been read, minutes into
+  a build of the real data (a whole build took 15 to 18 minutes there in
+  December 2026). The stages write each of these fields and columns in every
   file and every row, an empty value as null, so a result that a stage
   wrote whole is not refused, and nothing that a build stores changes.
 - A record's results no longer depend on the other records that
