@@ -648,7 +648,10 @@ Changes that alter what the package produces or how it is used.
     has no hole of the record (the record has no investigation name, or no
     hole was found in it) now say that the file names more than one hole,
     that a group of the file gives the record nothing and that others may,
-    and point to `results/spt/ags_log.csv`.
+    and point to the record's row of `results/spt/ags_log.csv`. That row is
+    written only where anything of the file is kept, and the warnings say
+    so: where nothing is kept, the later warning that the file could not be
+    mined says it.
   - The third (a group without the record's hole) now says that the group
     names another hole, or other holes, but not the record's own, and that
     the record gets no rows from it. It no longer prints the record's hole,

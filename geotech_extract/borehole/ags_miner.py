@@ -810,7 +810,9 @@ def _filter_by_investigation(
                     "nothing, and other groups that name a hole may give it "
                     "nothing too (this is said once for a file): the record may "
                     "lack SPT tests, soil layers or diameters. Read its row in "
-                    "results/spt/ags_log.csv."
+                    "results/spt/ags_log.csv, written where anything of the file "
+                    "is kept; where nothing is kept, a later warning says that "
+                    "the file could not be mined."
                 )
         else:
             if not diagnostics.warned_no_match:
@@ -824,8 +826,11 @@ def _filter_by_investigation(
                     "and other groups that name a hole may give it nothing too "
                     "(this is said once for a file): the record may lack SPT "
                     "tests, soil layers or diameters. Read its row in "
-                    "results/spt/ags_log.csv. If has_multiple_LOCA_ID is True "
-                    "there, the comment above _try_context_based_match in "
+                    "results/spt/ags_log.csv, written where anything of the file "
+                    "is kept; where nothing is kept, a later warning says that "
+                    "the file could not be mined. If the row is there and "
+                    "has_multiple_LOCA_ID is True in it, the comment above "
+                    "_try_context_based_match in "
                     "geotech_extract/borehole/ags_miner.py says how to teach the "
                     "miner a name."
                 )

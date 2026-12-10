@@ -424,14 +424,22 @@ def test_a_file_of_several_holes_for_a_record_without_a_name_says_so(
         )
 
     said = _said(caught, "no investigation name")
-    assert said.startswith(
+    assert said == (
         f"Record {RECORD}: its AGS file names more than one hole, and the record "
-        "has no investigation name to find its own hole by."
+        "has no investigation name to find its own hole by. So a group of the "
+        "file gives the record nothing, and other groups that name a hole may "
+        "give it nothing too (this is said once for a file): the record may "
+        "lack SPT tests, soil layers or diameters. Read its row in "
+        "results/spt/ags_log.csv, written where anything of the file is kept; "
+        "where nothing is kept, a later warning says that the file could not "
+        "be mined."
     )
     assert ags_file.name not in said
-    # Neither group gives the record anything: nothing is left of the file.
+    # Neither group gives the record anything: nothing is left of the file,
+    # so it has no row in the log, and the later warning says so.
     assert result is None
     assert status["extracted_spt_measurements"] == 0
+    assert _said(caught, "its AGS file could not be mined")
 
 
 def test_a_group_of_several_holes_where_the_miner_looked_for_none_says_so(
@@ -468,9 +476,19 @@ def test_a_group_of_several_holes_where_the_miner_looked_for_none_says_so(
         )
 
     said = _said(caught, "has not found which is the record's own")
-    assert said.startswith(
+    assert said == (
         f"Record {RECORD}: its AGS file names more than one hole, and the miner "
-        "has not found which is the record's own."
+        "has not found which is the record's own. (It looks for it in the "
+        "record's investigation name only where the ISPT and GEOL groups "
+        "together name more than one hole.) So a group of the file gives the "
+        "record nothing, and other groups that name a hole may give it nothing "
+        "too (this is said once for a file): the record may lack SPT tests, "
+        "soil layers or diameters. Read its row in results/spt/ags_log.csv, "
+        "written where anything of the file is kept; where nothing is kept, a "
+        "later warning says that the file could not be mined. If the row is "
+        "there and has_multiple_LOCA_ID is True in it, the comment above "
+        "_try_context_based_match in geotech_extract/borehole/ags_miner.py says "
+        "how to teach the miner a name."
     )
     assert ags_file.name not in said
     assert result.log_row["has_multiple_LOCA_ID"] is False
