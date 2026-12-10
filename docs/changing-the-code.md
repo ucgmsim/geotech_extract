@@ -341,10 +341,17 @@ before you change the history.
 
 **Data or a private path in a commit.**
 `tests/test_repo_hygiene.py::test_tracked_files_are_clean` fails when a
-file that git keeps holds a path of a home folder, an e-mail address, an
-API key or a link to a session. It also fails for a data file (`.csv`,
-`.db`, `.parquet`, `.xlsx`, `.pdf`, `.ags` and others). Take the file out
-of the commit. Tests make their files themselves, from made-up records.
+file that git keeps holds a path of a home folder, an e-mail address, a
+street address, an API key or a link to a session. It also fails for a
+data file (`.csv`, `.db`, `.parquet`, `.xlsx`, `.pdf`, `.ags` and others).
+Take the file out of the commit. Tests make their files themselves, from
+made-up records.
+
+A street address is a number, one to three words that begin with a
+capital letter, and a word such as Street, Road or Lane: `12 Kowhai Lane`.
+A test never copies a name or an address from a record. It makes one up,
+of the same shape. A test that needs a made-up address names it in
+`tests/test_repo_hygiene.py::ALLOWED_ADDRESSES`.
 
 <!-- The py blocks from here on are excerpts of the code, held to it by the
 test of excerpts in tests/test_docs.py: ruff format must leave them as they are. -->

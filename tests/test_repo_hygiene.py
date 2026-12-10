@@ -49,6 +49,22 @@ EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-
 API_KEY_VALUE = re.compile(
     r"(?i)(?:NZGD_API_KEY|Subscription-Key)[\"']?\s*[=:]\s*[\"']?[A-Za-z0-9]{16,}"
 )
+# A street address: a number, one to three words that begin with a capital
+# letter, and the type of the street, on one line, as in "12 Kowhai Lane".
+# Words in lower case make no address, so that prose such as "4 of the main
+# drive" is not taken for one.
+STREET_TYPE = (
+    "Street|St|Road|Rd|Avenue|Ave|Lane|Drive|Dr|Terrace|Tce|Crescent|Cres|Place"
+    "|Pl|Way|Highway|Hwy|Parade|Close|Court|Grove|Boulevard|Quay|Rise|Square"
+    "|Esplanade|Mews|Glade|Heights|Promenade|Strand|Walk|Row|View|Track"
+)
+STREET_ADDRESS = re.compile(
+    r"(?<![\w.])\d{1,5}[A-Za-z]?(?:/\d{1,5}[A-Za-z]?)?[ \t]+"
+    r"(?:[A-Z][A-Za-z'-]*[ \t]+){1,3}"
+    rf"(?:{STREET_TYPE}|{STREET_TYPE.upper()})\b"
+)
+# The made-up addresses that the tests need.
+ALLOWED_ADDRESSES = frozenset({"12 Kowhai Lane", "8 Van Fernleaf Street"})
 
 # The tables of the databases of the shape before this one, as a database
 # names them, and the library they were made with. The package cannot make
@@ -99,6 +115,11 @@ def content_violations(text: str, secrets: Collection[str] = ()) -> list[str]:
         problems.append("Claude Code session link")
     if any(address not in ALLOWED_EMAILS for address in EMAIL.findall(text)):
         problems.append("e-mail address")
+    if any(
+        " ".join(address.split()) not in ALLOWED_ADDRESSES
+        for address in STREET_ADDRESS.findall(text)
+    ):
+        problems.append("street address")
     if API_KEY_VALUE.search(text):
         problems.append("API key value")
     if any(secret in text for secret in secrets):
@@ -172,6 +193,10 @@ def test_path_violations_accepts(path: str) -> None:
         "NZGD_API_KEY=0123456789abcdef0123456789abcdef",
         "export NZGD_API_KEY='0123456789abcdef0123456789abcdef'",
         "Ocp-Apim-Subscription-Key: 0123456789abcdef0123456789abcdef",
+        "Site: 23 Example Road, after the bridge",
+        '("CPT-01", "98-1234 5 Sample Made Up Street (CPT01)")',
+        "LOCATION: 4/17 SAMPLE TERRACE",
+        "12A Example Ave",
     ],
 )
 def test_content_violations_flags(text: str) -> None:
@@ -189,6 +214,14 @@ def test_content_violations_flags(text: str) -> None:
         "NZGD_API_KEY=<your key>",
         "reads its API key from the NZGD_API_KEY environment variable",
         'redact(f"Subscription-Key: {SECRET}")',
+        # A made-up address that the tests need.
+        '"12 Kowhai Lane",',
+        # Prose and labels that only look like an address.
+        "the blows 4 of the main drive",
+        "10 failures in a row",
+        '("Site 37 SCPT1 seismic", "Site 37 SCPT1", "agrees")',
+        "Table 2 Lane widths",
+        "Streets 2 Example Streets",
     ],
 )
 def test_content_violations_accepts(text: str) -> None:
