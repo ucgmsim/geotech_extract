@@ -2342,9 +2342,10 @@ def _increments_in_their_places(
         zip(tests, placed, strict=True)
     ):
         others = written_so[:at] + written_so[at + 1 :]
+        most_others_exchanged = 2 * sum(others) > len(others)
         if (
             not exchanged
-            and 2 * sum(others) > len(others)
+            and most_others_exchanged
             and increments.exchanged_by_the_totals(
                 test.get("ISPT_SEAT", ""),
                 test.get("ISPT_MAIN", ""),
