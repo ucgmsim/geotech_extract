@@ -422,14 +422,20 @@ def test_numbering_many_readings_does_not_search_the_registry_for_each(
         _trace(
             f"{number}.csv", fingerprint=f"f{number}", record=("nzgd", str(number), "")
         )
-        for number in range(5000)
+        for number in range(20_000)
     ]
     registry = Registry(tmp_path / "ids.db")
-    started = time.perf_counter()
+    # The time this process itself worked, not the time on the clock: on a
+    # busy machine the clock also counts the waiting for other programs, and
+    # the test then failed with nothing wrong. Measured in December 2026:
+    # the two calls take about 0.1 s of work, and about 14 s where the
+    # registry is searched for each reading. With 5,000 readings, as the
+    # test first had, such a search took 0.7 s and passed.
+    started = time.process_time()
     first = registry.number(readings, "b1")
     again = registry.number(readings, "b2")
-    assert time.perf_counter() - started < 1.0
-    assert again == first == list(range(20_000_001, 20_005_001))
+    assert time.process_time() - started < 1.0
+    assert again == first == list(range(20_000_001, 20_020_001))
 
 
 def test_the_entries_are_read_from_the_registry_and_from_a_copy_in_a_database(
