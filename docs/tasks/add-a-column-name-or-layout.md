@@ -396,8 +396,10 @@ for (table,) in tables:
     count_after = con.execute(f"SELECT COUNT(*) FROM main.{table}").fetchone()[0]
 
     if gone or new or count_before != count_after:
-        print(f"{table}: {len(gone)} rows only before, {len(new)} rows only after,"
-              f" {count_before} rows before and {count_after} after")
+        print(
+            f"{table}: {len(gone)} rows only before, {len(new)} rows only after,"
+            f" {count_before} rows before and {count_after} after"
+        )
         for row in gone[:3]:
             print("   before:", row)
         for row in new[:3]:
@@ -678,10 +680,10 @@ This page mends a header whose names are not listed. It cannot mend:
   still does not read.
 
 Some of these reasons are right: a record that holds only reports as PDF
-files has no table to read. The others need a change of the code. [Changing the code](../changing-the-code.md)
-says how to make one safely. The rules that the code follows are in the
-README, section [Usage](../../README.md#usage), in the paragraphs on the
-CPT traces.
+files has no table to read. The others need a change of the code.
+[Changing the code](../changing-the-code.md) says how to make one safely.
+The rules that the code follows are in the README, section
+[Usage](../../README.md#usage), in the paragraphs on the CPT traces.
 
 ## How to check the result
 
