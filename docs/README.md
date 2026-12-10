@@ -49,6 +49,8 @@
 - The methods, one page each: why each rule is the way it is, with the
   evidence, what was tried and given up, what the method cannot do, and
   who decided:
+  - [Reading a CPT trace](methods/cpt-traces.md)
+  - [Reading the values beside a CPT trace](methods/supplemental-cpt-values.md)
   - [Boreholes from AGS files](methods/boreholes-from-ags-files.md)
   - [Boreholes from PDF logs](methods/boreholes-from-pdf-logs.md)
   - [Velocity profiles](methods/velocity-profiles.md)
