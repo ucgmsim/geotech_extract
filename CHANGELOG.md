@@ -107,6 +107,9 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     `<path>: made again from as_extracted.db`, now goes on `, the database
     of build <build id>, with its <n> ids`, and says that the ids of any
     later build made with the registry are not in it.
+  - `gex build-db` prints, after its two lines, a third:
+    `<path>: the registry of ids that this build numbered with, which holds
+    <n> ids after this build`.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of

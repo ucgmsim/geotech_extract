@@ -252,6 +252,7 @@ gex build-db "$NEW" --first-build
 ```text
 as_extracted.db: Summary(records=7, soundings=2, boreholes=2, profiles=5, dilatometers=2, findings=14, retired=0, tests_without_a_depth=0, layers_without_a_top=0)
 site_context.db: {'record_place_name': 6, 'model': 5, 'record_model_value': 35}
+.../state/id_registry.db: the registry of ids that this build numbered with, which holds 18 ids after this build
 ```
 
    Step 11 explains these lines.

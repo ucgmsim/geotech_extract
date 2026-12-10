@@ -2414,6 +2414,32 @@ def build_databases(
         info,
     )
     say(f"{layout.site_context_db.name}: {rows}")
+    say(
+        f"{registry.resolve()}: the registry of ids that this build numbered "
+        f"with, which holds {_ids_in(layout.as_extracted_db)} ids after this build"
+    )
+
+
+def _ids_in(database: Path) -> int:
+    """Count the ids of the copy of the registry of ids that a database holds.
+
+    Parameters
+    ----------
+    database : Path
+        A database that a build made. It is opened read-only.
+
+    Returns
+    -------
+    int
+        The rows of its table ``id_registry``: every id that the registry
+        held when the build ended.
+    """
+    connection = connect_read_only(database)
+    try:
+        (count,) = connection.execute("SELECT count(*) FROM id_registry").fetchone()
+    finally:
+        connection.close()
+    return count
 
 
 def curate(workspace: Workspace, config: RunConfig) -> None:

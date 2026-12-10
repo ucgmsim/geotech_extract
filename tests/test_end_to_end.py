@@ -750,7 +750,20 @@ def test_the_whole_chain_from_source_files_to_the_summary(
     assert refused.exit_code == 1
     assert "gex build-db" in refused.output
 
-    assert "as_extracted.db" in _gex("build-db", workspace.root, "--first-build")
+    built = _gex("build-db", workspace.root, "--first-build")
+    assert "as_extracted.db" in built
+    # The last line names the registry of ids that the build used, and how
+    # many ids it holds after this build.
+    registry = workspace.root / "state" / "id_registry.db"
+    with contextlib.closing(
+        sqlite3.connect(f"file:{registry}?mode=ro", uri=True)
+    ) as db:
+        (ids,) = db.execute("select count(*) from id_registry").fetchone()
+    assert ids > 0
+    assert built.splitlines()[-1] == (
+        f"{registry.resolve()}: the registry of ids that this build numbered "
+        f"with, which holds {ids} ids after this build"
+    )
     assert "curated.db" in _gex("curate", workspace.root)
     _gex("combine", workspace.root)
     assert f"record_summary.csv: {len(RECORDS)} records" in _gex(
