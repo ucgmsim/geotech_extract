@@ -797,6 +797,15 @@ names: a name is written in another way in your combination.
 
 What to do: write your combination with the names that this reason gives.
 
+Two more rules give this reason, even when your combination holds the
+names of the header. Both are in
+`geotech_extract/cpt/tables.py::_listed_columns`:
+
+- A combination whose fourth name is `""` fits only a table with no column
+  of a pore pressure. If the table has one, give its name as the fourth.
+- The depth taken is the column of a depth nearest the cone resistance.
+  Your name for the depth must be the name of that column.
+
 A combination with the right names in the wrong order is usually NOT
 refused: the sheet gives a trace with the wrong columns. Only the check
 "The columns" of step 8 shows it. When it is refused, the reason does not
@@ -818,6 +827,33 @@ This page mends a header whose names are not listed. It cannot mend:
 
 Some of these reasons are right: a record that holds only reports as PDF
 files has no table to read. The others need a change of the code.
+
+Many reasons hold a number or a name, so a search of the code for the
+whole reason finds nothing. Search for these words instead. Each line
+gives words of a reason, as the code writes them, and the function that
+gives the reason:
+
+| Words of the reason | The function that gives it |
+| --- | --- |
+| `no row names two of the depth` | `geotech_extract/cpt/tables.py::_no_names` |
+| `the header names no` | `geotech_extract/cpt/tables.py::_table_under` |
+| `no rows of numbers under the header` | `geotech_extract/cpt/tables.py::_table_under` |
+| `two rows of names over the table give the` | `geotech_extract/cpt/tables.py::other_columns` |
+| `the column of the` | `geotech_extract/cpt/tables.py::_chosen_columns` |
+| `the depths do not change from row to row` | `geotech_extract/cpt/tables.py::_chosen_columns` |
+| `have not been seen together in a header` | `geotech_extract/cpt/tables.py::_chosen_columns` |
+| `no row holds a cone resistance or a sleeve friction` | `geotech_extract/cpt/trace.py::read_trace` |
+| `the depths start again and again` | `geotech_extract/cpt/trace.py::_one_sounding_in_order` |
+| `the table holds only` | `geotech_extract/cpt/trace.py::_too_little` |
+| `the depths repeat` | `geotech_extract/cpt/trace.py::_too_little` |
+| `holds too few numbers once the placeholders are taken out` | `geotech_extract/cpt/trace.py::_too_little` |
+| `have one name once hyphens are underscores` | `geotech_extract/cpt/grids.py::_one_name` |
+| `own header gives the sleeve friction` | `geotech_extract/cpt/grids.py::_why_neither_unit` |
+
+A file that cannot be read gives the words of its error, with a category
+such as `unreadable_file`: see `geotech_extract/cpt/grids.py::read_sheets`.
+An error that the code did not expect gives its name and its words, with
+the category `error`: see `geotech_extract/cpt/record.py::process_one_record`.
 [Changing the code](../changing-the-code.md) says how to make one safely.
 The rules that the code follows are in the README, section
 [Usage](../../README.md#usage), in the paragraphs on the CPT traces.
@@ -834,14 +870,25 @@ The rules that the code follows are in the README, section
 
 ## Where the code is
 
+- `geotech_extract/cpt/record.py::_read_sheet`: takes one sheet through
+  the files grids.py, then tables.py, then trace.py, all in
+  `geotech_extract/cpt/`, and makes its row of the report of the sheets.
 - `geotech_extract/cpt/tables.py::find_table`: finds the table of a
   sounding in a sheet, and gives the reason when there is none.
+- `geotech_extract/cpt/tables.py::_listed_columns`: chooses the columns of
+  the first listed combination that the table holds, by the rules of
+  [The names are known, but not together](#the-names-are-known-but-not-together).
+- `geotech_extract/cpt/trace.py::_in_megapascals`: brings the pressures
+  that are in kilopascals to megapascals, and notes a unit in doubt.
+- `geotech_extract/cpt/record.py::process_one_record`: reads every file of
+  a record, and writes its traces and what gave no trace.
 - `geotech_extract/cpt/names.py::read_cell`: reads what one cell of a
   header names, the name and the unit.
 - `geotech_extract/cpt/names.py::lexicon`: makes the list of names from
   the combinations, and refuses a name of two quantities.
 - `geotech_extract/parameters.py::cpt_parameters`: checks the
-  combinations of the settings.
+  combinations of the settings, and refuses a name of two quantities
+  before any record is read.
 - `geotech_extract/config.py::LISTS_ADDED_TO`: names the lists of the
   package that a workspace adds to.
 - `geotech_extract/config.py::deep_merge`: adds the lists of a workspace

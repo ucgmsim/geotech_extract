@@ -1123,6 +1123,42 @@ def test_an_excerpt_of_the_code_is_in_the_definition_it_points_to() -> None:
     assert not problems, "\n".join(problems)
 
 
+COLUMN_RECIPE = ROOT / "docs" / "tasks" / "add-a-column-name-or-layout.md"
+# A line of the table of reasons of the column recipe: the words of a reason,
+# then the function that gives it.
+_REASON_ROW = re.compile(r"^\| `([^`]+)` \| `([^`]+\.py)::(\w+)` \|$", re.MULTILINE)
+
+
+def test_the_words_of_each_reason_of_the_column_recipe_are_in_its_function() -> None:
+    """Each line of the table of reasons, in Where this page ends, holds.
+
+    The words that the page gives for a reason stand in the function that
+    the page names: in the text of its code (as the fixed part of an
+    f-string), or in a constant of text that the function uses
+    (``NO_NAMES``).
+    """
+    rows = _REASON_ROW.findall(COLUMN_RECIPE.read_text())
+    assert len(rows) >= 10, "the table of reasons of the column recipe is not found"
+    problems = []
+    for words, path, name in rows:
+        file = ROOT / path
+        found = _defining(file, name)
+        if not isinstance(found, ast.FunctionDef):
+            problems.append(f"{path}::{name}: no such function")
+            continue
+        source = ast.get_source_segment(file.read_text(), found) or ""
+        module = importlib.import_module(path.removesuffix(".py").replace("/", "."))
+        constants = [
+            getattr(module, node.id)
+            for node in ast.walk(found)
+            if isinstance(node, ast.Name)
+            and isinstance(getattr(module, node.id, None), str)
+        ]
+        if words not in source and not any(words in text for text in constants):
+            problems.append(f"{path}::{name}: {words!r} is not in its code")
+    assert not problems, "\n".join(problems)
+
+
 def test_changing_the_code_shows_excerpts_of_the_code() -> None:
     """The page on changing the code shows the Python it explains, from the code."""
     blocks = _fenced_blocks(CHANGING_THE_CODE) if CHANGING_THE_CODE.exists() else []
