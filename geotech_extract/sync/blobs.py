@@ -3,14 +3,15 @@
 NZGD keeps each file as a blob in a file store, Azure's blob storage. This
 file asks the file store for one blob at a time: what it is
 (:meth:`Blobs.head`) or its bytes (:meth:`Blobs.download`). The fetch of a
-run downloads (``sync/fetch.py``), and ``gex sync verify`` asks with a HEAD
-(``sync/check.py``); each makes its :class:`Blobs` in ``sync/run.py`` or
+run downloads (``sync/fetch.py``). A HEAD checks a held file
+(``sync/check.py``), in the fetch of a run or in ``gex sync verify``. A run
+makes its :class:`Blobs` in ``sync/run.py``, and a verify in
 ``sync/verify.py``. Change this file when the file store answers in another
 way: other headers, or other statuses. A blob that cannot be had now is a
-:class:`BlobError`: its file is not fetched (or, in a verify, not
-checked), and the run goes on. Its words in the report begin
-``GET <host>:`` or ``HEAD <host>:`` (the host only, no path), and come from
-here.
+:class:`BlobError`: a file to download is not fetched, a held file stays
+unchecked, and the run or the verify goes on. Its words in the report
+begin ``GET <host>:`` or ``HEAD <host>:`` (the host only, no path), and
+come from here.
 
 The details follow. The API gives a signed link to each blob
 (``NzgdApi.files``), good for a few minutes. :class:`Blobs` asks for one
@@ -27,10 +28,10 @@ a plain host (a host name or an address, with a port from 1 to 65535 if it
 names one; no user, no ``%``, nothing else). A link that fails, or a request
 the transport cannot send (its ``Unsendable``), is :class:`BlobError` (``the
 link cannot be asked for``), and does not count as a failure in a row (see
-below): it is that file's failure, not the server's. So is a link that
-names the API's own host (``api.nzgd.org.nz``, whatever its case and port):
-a request there would not be counted by the API's limiter, so it is not
-made.
+below): it is that file's failure, not the server's. A link that names
+the API's own host (``api.nzgd.org.nz``, whatever its case and port) is a
+:class:`BlobError` too, and does not count either: a request there would
+not be counted by the API's limiter, so it is not made.
 
 What an answer means, to either:
 
@@ -50,10 +51,11 @@ What an answer means, to either:
   (:class:`BlobError`, ``no good answer in five tries``): one blob that
   always fails is passed by. The tenth failure in a row of a :class:`Blobs`,
   over all its calls, is :class:`~geotech_extract.sync.errors.FailuresInARow`:
-  the file store is down. It is the only stop that this file raises, and,
-  as a call gives its file up at the fifth, it comes within two files. The
-  failures in a row end at an answer had whole: a HEAD's 200, a download's
-  200 or 206 read to its end, a 404.
+  the file store is down. It is the only stop that this file raises. One
+  call gives its file up at the fifth failure, so, when every request
+  fails, this stop comes at the latest in the second file. The failures in
+  a row end at an answer had whole: a HEAD's 200, a download's 200 or 206
+  read to its end, a 404.
 - Any other status is :class:`BlobError`.
 
 A download writes the body into ``part``, a megabyte at a time, and takes
@@ -106,28 +108,25 @@ from geotech_extract.sync.transport import (
 _log = logging.getLogger(__name__)
 
 _MOST_REFUSALS = 3
-"""How many 403s one call may get before it gives its file up: the third
-gives it up. Why: set by hand in the design of the sync (December 2026); no
-study is recorded."""
+"""The third 403 in one call gives its file up. Why: set by hand in the
+design of the sync (December 2026); no study is recorded."""
 _MOST_MD5_DIFFERENCES = 2
-"""How many times the MD5 may differ in one download before it gives its
-file up: the second gives it up. Why: set by hand in the design of the sync
-(December 2026); no study is recorded."""
+"""In one download, the second MD5 that differs gives its file up. Why: set
+by hand in the design of the sync (December 2026); no study is recorded."""
 _MOST_TRIES = 5
-"""How many failures in a row one call may have before it gives its file up:
-the fifth gives it up. Why: set by hand in the design of the sync (December
-2026); no study is recorded."""
+"""The fifth failure in a row in one call gives its file up. Why: set by
+hand in the design of the sync (December 2026); no study is recorded."""
 _MOST_CHANGES = 2
-"""How many times the blob may change in one download before it gives its
-file up: the second change gives it up. Why: set by hand in the design of
-the sync (December 2026); no study is recorded."""
+"""In one download, the second change of the blob gives its file up. Why:
+set by hand in the design of the sync (December 2026); no study is
+recorded."""
 _API_HOST = urlsplit(BASE_URL).hostname or ""
 """The host of NZGD's API. A link to a blob must not name it: only the API's
 client asks that host, and its limiter counts every request there."""
 _RESERVE = 2**30
-"""How many bytes the disk of staging must keep free after a blob: 1 GiB.
-Why: set by hand in the design of the sync (December 2026); no study is
-recorded."""
+"""How many bytes the disk of staging must keep free, at least, after a
+blob: 1 GiB. Why: set by hand in the design of the sync (December 2026); no
+study is recorded."""
 
 
 class BlobError(RuntimeError):
@@ -320,7 +319,10 @@ class _Call:
         self._failures.wait(self.say(kind))
 
     def ended(self) -> None:
-        """End the failures in a row, the call's and the :class:`Blobs`': an answer was had whole."""
+        """End the failures in a row, the call's and the :class:`Blobs`'.
+
+        An answer was had whole.
+        """
         self._failures.end()
         self._tries = 0
 
