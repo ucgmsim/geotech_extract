@@ -310,6 +310,8 @@ def _holding_the_catalogs_read(
     SyncStop
         If a run of a sync read is half applied, or its store cannot be read.
     """
+    # The loop is a copy of the one in sync.reading.holding_the_mirrors_read,
+    # over other syncs: a change to how a step holds a sync goes into both.
     with contextlib.ExitStack() as stack:
         for layout in statements.syncs_of_the_catalog(workspace, config):
             try:
