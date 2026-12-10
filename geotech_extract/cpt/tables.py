@@ -450,16 +450,16 @@ def _table_under(
     data_rows, breaks, left_below = _scan_data_rows(
         grid, below.first_data_row, depth_columns
     )
-    usable, empty, unchanging = _usable_columns(
+    usable, too_few, depth_does_not_change = _usable_columns(
         grid, named, data_rows, below, rules.min_numbers
     )
-    chosen = _chosen_columns(usable, unchanging, rules)
+    chosen = _chosen_columns(usable, depth_does_not_change, rules)
     if isinstance(chosen, str):
         return NoTable(chosen, names_row, refusal_header)
     columns, listed = chosen
     notes = [
         f"the column {cell.text!r} holds too few numbers"
-        for cell in empty
+        for cell in too_few
         if cell.quantity not in columns
     ]
     if not listed:
@@ -781,8 +781,8 @@ def _usable_columns(
         too few of them different.
     """
     usable: list[Column] = []
-    empty: list[HeaderCell] = []
-    unchanging = False
+    too_few: list[HeaderCell] = []
+    depth_does_not_change = False
     for index, cell in sorted(named.items()):
         held = [number(cell_at(grid[row], index)) for row in data_rows]
         numbers_held = [value for value in held if value is not None]
@@ -790,9 +790,11 @@ def _usable_columns(
         if enough > min_numbers:
             usable.append(_column(index, cell, below))
         else:
-            empty.append(cell)
-            unchanging = unchanging or len(numbers_held) > min_numbers
-    return usable, empty, unchanging
+            too_few.append(cell)
+            depth_does_not_change = (
+                depth_does_not_change or len(numbers_held) > min_numbers
+            )
+    return usable, too_few, depth_does_not_change
 
 
 def _column(index: int, cell: HeaderCell, below: _UnitsBelow) -> Column:
@@ -836,7 +838,7 @@ def _column(index: int, cell: HeaderCell, below: _UnitsBelow) -> Column:
 
 
 def _chosen_columns(
-    usable: Sequence[Column], unchanging: bool, rules: Rules
+    usable: Sequence[Column], depth_does_not_change: bool, rules: Rules
 ) -> tuple[dict[str, Column], bool] | str:
     """Choose the column of each quantity of a table.
 
@@ -850,7 +852,7 @@ def _chosen_columns(
     ----------
     usable : Sequence[Column]
         The named columns that hold enough numbers, from the left.
-    unchanging : bool
+    depth_does_not_change : bool
         Whether a named column that does not hold enough numbers holds more
         than the least, too few of them different.
     rules : Rules
@@ -869,7 +871,7 @@ def _chosen_columns(
     missing = [q for q in _REQUIRED if q not in chosen]
     if missing:
         reason = f"the column of the {_WORDS[missing[0]]} holds too few numbers"
-        if missing[0] == "depth" and unchanging:
+        if missing[0] == "depth" and depth_does_not_change:
             reason = SAME_DEPTH
         return reason
     if not rules.take_unlisted:
