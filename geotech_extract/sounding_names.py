@@ -17,8 +17,10 @@ When you would change it: when the source files hold a form of a name that
 these rules read wrongly.
 
 Be careful: the words of a match (``matched``, ``only``, ``unmatched``) are
-stored in the databases. ``tests/test_sounding_names.py`` pins them and each
-rule.
+stored in the databases. ``curate.identical`` and ``curate.near`` compare
+the answer of :func:`sounding_relation` with the word ``"conflicts"`` as
+written: keep the words ``agrees``, ``conflicts`` and ``neutral``.
+``tests/test_sounding_names.py`` pins both sets of words and each rule.
 """
 
 import itertools

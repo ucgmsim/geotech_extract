@@ -1,4 +1,4 @@
-"""Name the region, district, city and suburb of each record from the boundary files.
+"""Name the region (the land district), district, city and suburb of each record.
 
 :func:`classify_locations` places the point of each record (its latitude and
 longitude) in two boundary files of LINZ: the land districts, and the

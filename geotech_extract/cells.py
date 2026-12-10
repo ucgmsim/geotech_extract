@@ -5,7 +5,9 @@ The package reads two kinds of cell, each by rules of its own. The stages of
 :func:`text_of`). ``gex build-db`` reads a cell of a file that the package
 wrote, or of the record index (start at :func:`given`); there, a value that
 is no number where one should be is a fault, and the rules that read a
-number raise on it. A rule that only one reader needs (in what is empty, in
+number raise on it. A cell is matched with the names of columns and the
+labels of values by :func:`compared`: a change there changes what the CPT
+stage finds. A rule that only one reader needs (in what is empty, in
 which text is a number, in how a whole number is written) stays beside that
 reader. Be careful: a change here changes what every stage or the build
 reads; ``tests/test_cells.py`` pins each rule.

@@ -18,7 +18,8 @@ run records more of itself (:class:`RunInfo`).
 
 Be careful: the curated database is only read, never written over, and a
 file of estimates that is there is replaced only by a whole new one; a run
-that fails leaves no file. ``tests/vs30/test_store.py`` pins each of these.
+that fails leaves no part of a new file, and the file that was there stays.
+``tests/vs30/test_store.py`` pins each of these.
 """
 
 import math

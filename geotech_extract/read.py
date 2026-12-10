@@ -16,10 +16,12 @@ profiles and dilatometer tests. Each kind has a function for its tests, and
 one or more for what a test holds (its readings, or the SPT tests and the
 layers of a borehole), as :func:`soundings` and :func:`cpt_readings` above.
 
-Where it sits in a run: ``gex vs30`` reads the tests of a build through it
-(``vs30.run``), and ``gex summary`` reads the curated database
-(:mod:`geotech_extract.summary`). Researchers' own scripts and the scripts
-of the guides (such as ``docs/tasks/trace-a-value.md``) use it too.
+Where it sits in a run: ``gex summary`` reads the curated database and the
+site context through it (:mod:`geotech_extract.summary`). ``gex vs30``
+(``vs30.run``) only opens and checks the databases with
+:func:`open_database`, and reads the tests with SQL of its own. Researchers'
+own scripts and the scripts of the guides (such as
+``docs/tasks/trace-a-value.md``) use it too.
 
 When you would change it: when the databases gain a table or a column that
 researchers should read without SQL.
@@ -27,8 +29,9 @@ researchers should read without SQL.
 Be careful: every public name here, every parameter of a public function,
 and every column and word that a function returns is public: do not rename
 or change them. ``tests/test_docs.py`` checks that each name of this module
-that a guide uses exists. The functions only read; the connection that
-:func:`open_database` makes cannot write.
+that a guide writes in backticks, such as ``read.findings``, exists. The
+functions only read; the connection that :func:`open_database` makes cannot
+write.
 
 The details follow. A record is asked for by NZGD's id of it (its number in
 its source, the column ``source_record_id``), not by the package's

@@ -14,8 +14,10 @@ done they are left to come to their own end before the pool is given up.
 
 Each stage of ``gex extract`` reads its records with
 :func:`imap_with_progress`, and ``gex vs30`` takes a :func:`worker_pool`.
-Be careful: every pool of the package is made here;
-``tests/test_pools.py`` fails on a ``multiprocessing.Pool`` made elsewhere.
+Be careful: every pool of the package is made here.
+``tests/test_pools.py`` fails where another module writes
+``multiprocessing.Pool(`` or ``mp.Pool(``; it does not see a pool made in
+another way.
 """
 
 import contextlib

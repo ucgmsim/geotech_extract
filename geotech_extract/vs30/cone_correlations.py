@@ -1,4 +1,4 @@
-"""The seven CPT correlations of Vs, each as its paper prints it.
+"""The seven CPT correlations of Vs, each in the form that its authors published.
 
 Each takes the quantities of a sounding (``cone.ConeState``) and gives the
 shear-wave velocity, in m/s, at every reading: not-a-number where an input it
@@ -7,20 +7,23 @@ above 0 has no value in any of them, whatever qt its pore pressure would
 make: a cone resistance of 0 or less is no measurement. The correlations
 printed with qt take qc where a reading has no u2, and so no qt, as their
 papers did; Robertson (2009) alone does not (``NEEDS_PORE_PRESSURE``).
-Resistances and stresses are in kPa and depths in metres, as the papers take
-them. The published form of each, with its page and equation, was checked
-against its paper when the step was written (docs/methods/vs30.md, rule 1).
+Resistances and stresses are in kPa and depths in metres, as their authors
+take them. The published form of each, with its page and equation, was
+checked when the step was written (docs/methods/vs30.md, rule 1): against
+its paper, or, for McGann et al. (2015), against its authors' report
+(``methods.METHODS``).
 
 Where it sits in a run: in ``gex vs30``,
 ``estimate.estimates_of_a_sounding`` gives the ``cone.ConeState`` of a
-sounding to each function of ``CONE_CORRELATIONS``, in that order. Where no
-reading of the sounding has a pore pressure, a correlation of
-``NEEDS_PORE_PRESSURE`` is not called: its estimates are ``not eligible``.
-``shape.py`` and ``store.py`` take the names from ``CONE_CORRELATIONS``.
+sounding to each function of ``CONE_CORRELATIONS``, in that order. Where
+readings of the sounding are kept and no reading kept has a u2, a
+correlation of ``NEEDS_PORE_PRESSURE`` is not called: its estimates are
+``not eligible``. ``shape.py`` and ``store.py`` take the names from
+``CONE_CORRELATIONS``.
 
 When you would change it: when a CPT correlation is added, or a form is
-found to differ from its paper. A new correlation needs its row in
-``methods.METHODS`` too.
+found to differ from what its authors published. A new correlation needs
+its row in ``methods.METHODS`` too.
 
 Be careful: the names of ``CONE_CORRELATIONS`` are stored, as the
 ``vs_method`` of every estimate of a sounding.

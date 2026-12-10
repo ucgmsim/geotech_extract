@@ -11,10 +11,17 @@ statement of each step of ``gex index`` and ``gex extract``), and
 :mod:`geotech_extract.curate.run` for the time. It asks ``git`` when it
 runs in a checkout, and reads ``.git_archival.txt`` in a copy.
 
-Be careful: what it gives is stored. The commit, with its marks
-(``UNCOMMITTED``, ``OTHER_RESULTS``), goes into ``build_info.git_commit``,
-``curation_run.git_commit``, ``vs30_run.git_commit`` and the
-``git_commit`` of each statement. So do not change the words of the marks.
+When you would change it: when a stored commit needs another mark, as each
+of the two marks was added in its time, because the commit alone was taken
+for the code that made a database (CHANGELOG.md). The data dictionary says
+what each mark means.
+
+Be careful: what it gives is stored. The commit, with the mark
+``UNCOMMITTED`` where the checkout had changes, goes into
+``build_info.git_commit``, ``curation_run.git_commit``,
+``vs30_run.git_commit`` and the ``git_commit`` of each statement. The build
+adds ``OTHER_RESULTS`` to its own where its results were made by other
+code. So do not change the words of the marks.
 ``tests/test_provenance.py`` pins each case, and that the data dictionary
 says what the mark of a checkout with changes means.
 """
