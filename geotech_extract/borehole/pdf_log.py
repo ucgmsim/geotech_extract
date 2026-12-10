@@ -266,10 +266,10 @@ def depth_scales(lines: Sequence[TextLine]) -> list[DepthScale]:
             [(place(line), line.middle, value) for line, value in numbers]
         ):
             found = _labels_on_one_line(column)
-            if found is not None and found[1] not in of_columns:
-                of_columns.append(found[1])
-                if len(found[1]) < len(column):
-                    with_strays.append(found[1])
+            if found is not None and found.labels not in of_columns:
+                of_columns.append(found.labels)
+                if len(found.labels) < len(column):
+                    with_strays.append(found.labels)
     scales: list[DepthScale] = []
     for column in of_columns:
         scale = _scale_of(_drawn_with(column, of_columns), with_strays)
@@ -450,9 +450,21 @@ def _columns(
     ]
 
 
+class _LabelsOnALine(NamedTuple):
+    """The numbers of a column that lie on one line (see :func:`_labels_on_one_line`)."""
+
+    quality: tuple[int, float]
+    """How good the line is: the number of different values on it, then the
+    greatest distance of one of them from the line, in points, made negative.
+    The better line compares greater."""
+
+    labels: list[tuple[float, float]]
+    """The numbers on the line, each as its height and its value."""
+
+
 def _labels_on_one_line(
     column: list[tuple[float, float]],
-) -> tuple[tuple[int, float], list[tuple[float, float]]] | None:
+) -> _LabelsOnALine | None:
     """Find the numbers of a column that lie on one line of depth against height.
 
     Parameters
@@ -463,10 +475,10 @@ def _labels_on_one_line(
 
     Returns
     -------
-    tuple[tuple[int, float], list[tuple[float, float]]] or None
+    _LabelsOnALine or None
         The numbers on the line that holds the most different values, among
         the lines through two numbers of the column on which the value grows
-        down the page; before them, how good the line is: the number of
+        down the page; with them, how good the line is: the number of
         different values on it, then the greatest distance of one of them
         from the line, in points, made negative. None if no line holds
         three different values; but a column of two numbers in all, the
@@ -477,9 +489,9 @@ def _labels_on_one_line(
     if len(column) == _FEWEST_LABELS_WITH_SUPPORT:
         (height, value), (other_height, other_value) = column
         if height - other_height >= _LABELS_APART_PT and other_value > value:
-            return (_FEWEST_LABELS_WITH_SUPPORT, 0.0), list(column)
+            return _LabelsOnALine((_FEWEST_LABELS_WITH_SUPPORT, 0.0), list(column))
         return None
-    best: tuple[tuple[int, float], list[tuple[float, float]]] | None = None
+    best: _LabelsOnALine | None = None
     for first, (height, value) in enumerate(column):
         for other_height, other_value in column[
             first + 1 : first + 1 + _LABELS_TRIED_BELOW
@@ -500,8 +512,8 @@ def _labels_on_one_line(
                 different,
                 -max(miss for miss, _ in misses if miss <= _ON_THE_LINE_PT),
             )
-            if best is None or quality > best[0]:
-                best = (quality, on_the_line)
+            if best is None or quality > best.quality:
+                best = _LabelsOnALine(quality, on_the_line)
     return best
 
 
