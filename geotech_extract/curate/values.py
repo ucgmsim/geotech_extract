@@ -528,20 +528,21 @@ def standing_rows(state: State, conflicts: Sequence[Conflict]) -> list[dict]:
     Returns
     -------
     list[dict]
-        A row for each decision (:func:`_row`). A decision whose sounding
-        was folded since (a copy within its record that a merge then folded
-        into the sounding of another record) is told of the sounding that
-        stands for it, under its record, with the value that sounding holds
-        as the one kept: the decision's own reason where that is the value
-        it chose, else that the sounding that stands keeps what it states.
-        A decision whose sounding stands is told so too where its record or
-        its value kept is no longer the decision's. A decision of a sheet
-        of values chosen again (``Conflict.of_sheet``) is told of the
-        sounding the sheet gave the value to, one of its record's if there
-        is one; it names none where no sounding holds the value from that
-        sheet. A decision whose sounding the quality filter rejected has no
-        row: nothing of that sounding is stored, and the report tells of the
-        soundings that stand.
+        A row for each decision (:func:`_row`), but none for a decision
+        whose sounding the quality filter rejected: nothing of that
+        sounding is stored, and the report tells of the soundings that
+        stand. Where the sounding of a decision was folded since (a copy
+        within its record that a merge then folded into the sounding of
+        another record), its row names the sounding that stands for it,
+        under the record that holds that sounding, and gives the value that
+        sounding holds as the one kept, with the decision's own reason
+        where that is the value it chose, else the reason that the sounding
+        that stands keeps what it states. Where the sounding stands but its
+        record or its value kept is no longer the decision's, its row is
+        made in the same way. The row of a sheet of values chosen again
+        (``Conflict.of_sheet``) names the sounding the sheet gave the value
+        to, one of its record's if there is one, and no sounding where none
+        holds the value from that sheet.
     """
     given_by: dict[tuple[SheetKey, str], int] | None = None
     made = []
