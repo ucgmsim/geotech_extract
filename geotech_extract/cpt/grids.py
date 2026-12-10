@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 from python_ags4 import AGS4
 
+from geotech_extract.cells import cell_at
 from geotech_extract.cpt import names
 from geotech_extract.cpt.tables import number, other_columns
 from geotech_extract.files import sheets, suffixes
@@ -363,7 +364,7 @@ def in_the_units_its_values_bear_out(
     def borne_out(qc_factor: float, fs_factor: float) -> tuple[bool, int]:
         ratios = []
         for cells in grid[pairs.header_row + 1 :]:
-            read = [number(cells[p]) if p < len(cells) else None for p in (qc, fs)]
+            read = [number(cell_at(cells, p)) for p in (qc, fs)]
             if None in read or any(value in placeholders for value in read):
                 continue
             cone, friction = read[0] * qc_factor, read[1] * fs_factor
@@ -468,9 +469,9 @@ def _own_header(
         cells = grid[row]
         own = {}
         for place in logger:
-            column = pairs.value_columns[place]
-            if column < len(cells) and isinstance(cells[column], str):
-                read = names.read_cell(cells[column], lexicon)
+            cell = cell_at(cells, pairs.value_columns[place])
+            if isinstance(cell, str):
+                read = names.read_cell(cell, lexicon)
                 if read.quantity:
                     own[place] = read
         if len(own) >= 2:
