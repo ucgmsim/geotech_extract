@@ -214,6 +214,21 @@ def test_a_group_with_a_heading_written_twice_is_not_read(tmp_path: Path) -> Non
     ]
 
 
+def test_of_two_headings_written_twice_the_first_is_named(tmp_path: Path) -> None:
+    # GEOL_REM and GEOL_TOP are each written twice; GEOL_REM is written again first.
+    path = tmp_path / "file.ags"
+    path.write_text(
+        '"**GEOL"\r\n"*HOLE_ID","*GEOL_REM","*GEOL_TOP","*GEOL_REM","*GEOL_TOP"\r\n'
+        '"<UNITS>","","m","","m"\r\n"BH1","a","1.00","b","2.00"\r\n' + AGS_3
+    )
+    tables = load_ags_tables(path)
+
+    with pytest.raises(
+        ags.AgsError, match="^the heading GEOL_REM is written twice in the group GEOL$"
+    ):
+        ags.rows_and_units(tables["GEOL"], "GEOL")
+
+
 @pytest.mark.parametrize(
     "rows",
     ['"BH1","CP","12.50","x"', '"BH1","CP","12.50"\r\n"<CONT>","","","","x"'],
@@ -278,6 +293,29 @@ def test_a_group_written_twice_otherwise_is_not_read(
     with pytest.raises(
         ags.AgsError,
         match="^the group HOLE is written twice with other headings or units$",
+    ):
+        ags.rows_and_units(tables["HOLE"], "HOLE")
+
+
+def test_a_continuation_line_of_the_later_copy_of_a_group_is_kept(
+    tmp_path: Path,
+) -> None:
+    # The later copy gives a continuation line before any row of data: it is
+    # kept, as in a group written once, and the group is then not read.
+    second = AGS_3.replace('"BH1","CP","12.50"', '"<CONT>","","x"\r\n"BH2","CP","9.00"')
+    path = tmp_path / "file.ags"
+    path.write_text(AGS_3 + second)
+    tables = load_ags_tables(path)
+
+    assert tables["HOLE"].to_numpy().tolist() == [
+        ["UNIT", "", "", "m"],
+        ["TYPE", "", "", ""],
+        ["DATA", "BH1", "CP", "12.50"],
+        ["CONT", "", "", "x"],
+        ["DATA", "BH2", "CP", "9.00"],
+    ]
+    with pytest.raises(
+        ags.AgsError, match="^the group HOLE has rows that are not read: CONT$"
     ):
         ags.rows_and_units(tables["HOLE"], "HOLE")
 
