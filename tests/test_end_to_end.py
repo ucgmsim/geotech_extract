@@ -1271,6 +1271,36 @@ def test_a_damaged_record_index_is_refused_in_one_line(
     )
 
 
+@pytest.mark.parametrize("how", ["empty", "not gzip", "cut short"])
+@pytest.mark.parametrize("which", ["catalog", "location assignments"])
+def test_a_damaged_input_of_gex_index_is_refused_in_one_line(
+    workspace: Workspace, which: str, how: str
+) -> None:
+    """Neither is made again lightly: the line says whom to tell. Before, a
+    traceback, or for a file cut short the bare "Aborted." of Click."""
+    _gex("index", workspace.root, "--new-location-assignments")
+    if which == "catalog":
+        path = workspace.root.parent / "inputs" / "catalog.csv.gz"
+        what_to_do = (
+            "Tell the person who looks after the data: where `gex sync` wrote "
+            "it, its next run that ends writes it anew."
+        )
+    else:
+        path = Layout(workspace).location_assignments
+        what_to_do = (
+            "Keep it as it is, stop, and tell the person who looks after the "
+            "data: a whole copy may be in the workspace of the last build "
+            "(docs/tasks/run-a-sync-and-a-build.md)."
+        )
+    _damage(path, how)
+
+    refused = runner.invoke(app, ["index", str(workspace.root)])
+
+    assert _refusal(refused) == (
+        f"Error: {path.parent.name}/{path.name} {_DAMAGED[how]} {what_to_do}"
+    )
+
+
 def test_a_workspace_extracted_before_the_dilatometer_stage_is_told_what_to_run(
     workspace: Workspace,
 ) -> None:

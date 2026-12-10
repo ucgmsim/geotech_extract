@@ -43,6 +43,7 @@ from geotech_extract.context.rasters import (
 )
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files.records import read_index
+from geotech_extract.inputs import refusing_a_damaged_file
 from geotech_extract.logs import say
 
 
@@ -67,6 +68,17 @@ def write_csv_gz(frame: pd.DataFrame, path: Path) -> None:
         gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as zipped,
     ):
         frame.to_csv(zipped, index=False, mode="wb")
+
+
+ASSIGNMENTS_DAMAGED = (
+    "Keep it as it is, stop, and tell the person who looks after the data: a "
+    "whole copy may be in the workspace of the last build "
+    "(docs/tasks/run-a-sync-and-a-build.md)."
+)
+"""What to do with damaged location assignments. They are not made again
+lightly: made anew, an old record may get other place names than in the
+last build. A new workspace is given a copy of those of the last build,
+and that workspace is kept as it is."""
 
 
 def build_record_index(
@@ -104,6 +116,9 @@ def build_record_index(
     ------
     FileNotFoundError
         If the assignments file is missing.
+    InputError
+        If the catalog, the assignments file or the index it replaces is
+        empty or damaged (:func:`~geotech_extract.inputs.refusing_a_damaged_file`).
     PipelineError
         If the catalog lists a record more than once, a record of the
         existing index is missing from the catalog, an existing location
@@ -127,7 +142,8 @@ def build_record_index(
     if nowhere:
         shown = nowhere if len(nowhere) <= 20 else [*nowhere[:20], "..."]
         say(f"Records with no place at all ({len(nowhere)}): {shown}")
-    sidecar = pd.read_csv(assignments_path)
+    with refusing_a_damaged_file(assignments_path, ASSIGNMENTS_DAMAGED):
+        sidecar = pd.read_csv(assignments_path)
     district_gdf = read_boundaries(district_boundaries)
     suburbs_gdf = read_boundaries(suburb_boundaries)
 

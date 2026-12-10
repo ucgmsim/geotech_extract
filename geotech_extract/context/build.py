@@ -50,6 +50,7 @@ from geotech_extract.context.location import (
 from geotech_extract.context.rasters import MODEL_COLUMNS
 from geotech_extract.errors import PipelineError
 from geotech_extract.files.records import NAMES_AS_TEXT
+from geotech_extract.inputs import refusing_a_damaged_file
 
 NZTM_COLUMNS = ["nztm_y", "nztm_x"]
 # Where the latitude and longitude of a record came from: the catalog's own, or
@@ -58,6 +59,13 @@ NZTM_COLUMNS = ["nztm_y", "nztm_x"]
 POSITION_COLUMNS = ["position_origin"]
 LISTED_LATITUDE_AND_LONGITUDE = "listed latitude and longitude"
 LISTED_NORTHING_AND_EASTING = "listed northing and easting"
+CATALOG_DAMAGED = (
+    "Tell the person who looks after the data: where `gex sync` wrote it, its "
+    "next run that ends writes it anew."
+)
+"""What to do with a damaged catalog. A run of the sync that ends writes
+the catalog whole from its store; a catalog that
+``source.investigation_catalog`` names is made outside the package."""
 INDEX_COLUMNS = (
     RAW_CATALOG_COLUMNS
     + LOCATION_COLUMNS
@@ -78,12 +86,16 @@ def load_catalog(path: Path) -> pd.DataFrame:
 
     The columns of names (``NAMES_AS_TEXT``) are read as text, as the stages
     read them from the record index: a name such as ``01`` stays ``01``.
-    pandas guesses the type of each other column from its cells.
+    pandas guesses the type of each other column from its cells. A catalog
+    that is empty or damaged is refused with ``InputError``
+    (:func:`~geotech_extract.inputs.refusing_a_damaged_file`), and one that
+    lists a record twice with ``PipelineError``.
     """
     as_text: dict[Hashable, Any] = dict.fromkeys(NAMES_AS_TEXT, str)
-    df = pd.read_csv(path, low_memory=False, dtype=as_text).rename(
-        columns={"Id": "nzgd_id"}
-    )
+    with refusing_a_damaged_file(path, CATALOG_DAMAGED):
+        df = pd.read_csv(path, low_memory=False, dtype=as_text).rename(
+            columns={"Id": "nzgd_id"}
+        )
     duplicates = sorted(df.loc[df["nzgd_id"].duplicated(), "nzgd_id"].unique().tolist())
     if duplicates:
         raise PipelineError(
