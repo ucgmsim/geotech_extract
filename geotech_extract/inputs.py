@@ -87,6 +87,13 @@ def refusing_a_damaged_file(path: Path, what_to_do: str) -> Generator[None]:
     file in the block, so that an error of the code keeps its traceback. An
     error of the disk (``OSError``) passes through.
 
+    Be careful: an error in the reading's own arguments can be of these
+    classes too (pyarrow gives ``ArrowInvalid`` for a column that the file
+    lacks; a wrong compression gives ``BadGzipFile``), and is then worded as
+    damage. Give the reader no column, filter or compression that a file
+    may not match. ``tests/test_inputs.py`` fails if ``OSError``,
+    ``ValueError`` or ``KeyError`` is caught too.
+
     Parameters
     ----------
     path : Path
