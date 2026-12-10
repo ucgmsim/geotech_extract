@@ -56,8 +56,8 @@ package, two colons and a name in that file, such as
 `geotech_extract/pipeline.py::build_index`: open the file and search for
 the name.
 
-The tests in `tests/test_docs.py` read the guides and the README. They
-check:
+The tests in `tests/test_docs.py` read the guides, the README and
+[AGENTS.md](../AGENTS.md). They check:
 
 - each pointer to code, wherever it stands in a piece of code;
 - each path that begins `geotech_extract/`, `tests/` or `docs/`;
@@ -68,9 +68,11 @@ check:
   `merged_test` or `not given`: it must be a table, a column, a word of the
   vocabulary, a setting, a file, a column of a result file, words the
   code writes, a name the code defines (a function, a class, a constant),
-  or a script that the page tells you to save just before the script. A
-  name that ends with `_`, such as `model_`, must begin such names. The
-  note on the old database is left out here, as it names that database;
+  or a script that the page tells you to save just before the script. It
+  may also be a name of Python itself, such as `yield` or
+  `functools.partial`, if the test lists it by hand. A name that ends
+  with `_`, such as `model_`, must begin such names. The note on the old
+  database is left out here, as it names that database;
 - each section of `config.toml` written in backticks, such as `[source]`,
   each path of a workspace or of the sync's folder, such as
   `results/cpt_sheets.csv`, and each name of the module
@@ -79,6 +81,9 @@ check:
   down to each name it takes from the package or its tests. A line such as
   `import sqlite3` in a sentence is checked the same way. The scripts are
   not run;
+- each excerpt of the code, a block marked py: it has at most six lines,
+  and they must stand, together and as they are, in the definition that
+  the pointer nearest above it names;
 - the queries of the SQL blocks, which run on a practice build;
 - the steps of [Getting started](getting-started.md), which run.
 
