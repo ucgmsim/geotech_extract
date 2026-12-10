@@ -42,7 +42,7 @@ tests of ``tests/borehole/test_pdf_log.py`` build pages of made-up lines
 Be careful:
 
 - A tidier pattern changes which lines match. The look-behind at the start
-  of ``_COUNT`` keeps "Northing=42" from being read as a count.
+  of ``_COUNT`` keeps "min = 5" from being read as a count.
 - The tolerances, the constants in points and in metres, move the depths of
   many tests at once. They were set when this reader was written (commit
   00b216d), and the reader as a whole was measured against the 6,542
@@ -786,8 +786,8 @@ def _end_of_the_borehole(lines: Sequence[TextLine], scale: DepthScale) -> float 
 
 # A blow count: "N = 42", "N>50", "N>=50", "N*=8", "n = 6", and the same
 # with "Nc", "S" or "Sc" (a test with a solid cone). No letter may stand
-# before the letter of the count, so that "Northing=42" and "min = 5" are
-# not counts; a figure may ("1/0//3/6/6/6/7N=22").
+# before the letter of the count, so that "min = 5" is not a count; a
+# figure may ("1/0//3/6/6/6/7N=22").
 _COUNT = re.compile(
     r"(?<![A-Za-z])(?:[Nn]c?|Sc?)\*?\s*(?P<sign>>=|=>|=|>)\s*(?P<blows>\d+)"
 )
