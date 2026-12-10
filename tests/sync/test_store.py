@@ -133,24 +133,63 @@ def test_the_store_is_written_safely(tmp_path: Path) -> None:
 
 def test_the_store_reads_no_clock() -> None:
     # Every time is given by the caller. So the store and its tables import
-    # nothing that tells the time, and no SQL of theirs asks SQLite for it.
+    # only the modules listed here, none of which tells the time; they call
+    # nothing named as a clock is; and no SQL of theirs asks SQLite for the
+    # time. Add a new import to the list only after you have looked at it.
+    may_import = {
+        store_module: {
+            "collections.abc",
+            "contextlib",
+            "geotech_extract.credentials",
+            "geotech_extract.sql",
+            "geotech_extract.sync.model",
+            "geotech_extract.sync.schema",
+            "json",
+            "logging",
+            "pathlib",
+            "sqlite3",
+            "types",
+            "typing",
+        },
+        schema: {"collections.abc", "geotech_extract.sync.model", "types"},
+    }
+    named_as_a_clock = {
+        "clock",
+        "monotonic",
+        "now",
+        "perf_counter",
+        "time",
+        "time_ns",
+        "today",
+        "utcnow",
+    }
     asks_the_time = re.compile(
         r"(?i)\bcurrent_(timestamp|date|time)\b"
-        r"|\b(datetime|julianday|strftime|unixepoch|date|time)\s*\("
+        r"|\b(datetime|julianday|strftime|unixepoch|date|time)\("
+        r"|'now'"
     )
-    for module in (store_module, schema):
+    for module, allowed in may_import.items():
         tree = ast.parse(Path(str(module.__file__)).read_text(encoding="utf-8"))
         imported: set[str] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported |= {alias.name for alias in node.names}
             elif isinstance(node, ast.ImportFrom):
-                imported |= {f"{node.module}.{alias.name}" for alias in node.names}
-        assert not {
-            name
-            for name in imported
-            if name.split(".")[0] in ("time", "datetime") or "times" in name
+                # A module of the sync is named with what is taken from it.
+                of_the_sync = node.module == "geotech_extract.sync"
+                imported |= {
+                    f"{node.module}.{alias.name}" if of_the_sync else str(node.module)
+                    for alias in node.names
+                }
+        assert imported <= allowed
+        called = {
+            node.func.attr
+            if isinstance(node.func, ast.Attribute)
+            else getattr(node.func, "id", "")
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
         }
+        assert not called & named_as_a_clock
         # Docstrings are words for people, not SQL.
         words = {
             id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)
