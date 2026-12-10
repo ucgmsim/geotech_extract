@@ -1,5 +1,6 @@
 """The summary: one row for each record of the index, from the databases."""
 
+import csv
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
@@ -652,6 +653,121 @@ def test_a_value_of_a_sounding_that_was_left_out_is_not_the_records(made: Made) 
     assert pd.isna(row["measured_gwl_m"])
     assert pd.isna(row["measured_gwl_kind"])
     assert row["source_files"] == "a.csv"
+
+
+def test_the_summary_and_curation_choose_by_two_rules(made: Made) -> None:
+    """Two cases in which the summary gives another value than curation keeps.
+
+    The summary and curation follow two rules. Curation chooses a value
+    among the sheets of one sounding (a sheet of values counts there only
+    if it is weighed with the sounding), judges a predrill depth by the
+    trace, and fills a value from the record's other sheets only where they
+    agree. The summary chooses again among all the sheets of the record,
+    also those of a copy that curation folded, with no trace. Section 11 of
+    ``docs/tasks/trace-a-value.md`` describes it.
+
+    This test holds the behaviour as it is today. Whether the summary
+    should take curation's value is for the person who owns the data to
+    decide; the test does not say that either rule is right.
+
+    Record 1 has one sounding that states a level of 2.0 (stated); a sheet
+    of values in another file states 3.0 (measured). Record 2 has two
+    copies of one sounding with predrill depths of 0 and 1.5; its trace
+    reads firm ground above 1.5 m.
+    """
+    one = made.record(1)
+    sounding = made.extracted.sounding(
+        one,
+        "CPT_1.csv",
+        None,
+        trace(DEPTHS),
+        measured_gwl_m=2.0,
+        measured_gwl_kind="stated",
+    )
+    made.extracted.link(
+        "cpt",
+        sounding,
+        made.extracted.finding(
+            one, "CPT_1.csv", None, "groundwater level", 2.0, "stated"
+        ),
+    )
+    made.extracted.finding(
+        one, "Notes_1.xlsx", "Notes", "groundwater level", 3.0, "measured"
+    )
+    two = made.record(2, latitude=-43.0)
+    copies = []
+    for file, depth in (("CPT_2a.csv", 0.0), ("CPT_2b.csv", 1.5)):
+        copy = made.extracted.sounding(
+            two, file, None, trace(DEPTHS, 3.0), predrill_depth_m=depth
+        )
+        made.extracted.link(
+            "cpt",
+            copy,
+            made.extracted.finding(two, file, None, "predrill depth", depth, "stated"),
+        )
+        copies.append(copy)
+
+    table = made.summary()
+
+    connection = sqlite3.connect(made.folder / "curated.db")
+    try:
+        # What curation keeps: the sounding's own level, and the 0 of the
+        # first copy, into which the second was folded.
+        assert connection.execute(
+            "select cpt_id, record_id, measured_gwl_m, measured_gwl_kind,"
+            " predrill_depth_m from cpt order by cpt_id"
+        ).fetchall() == [
+            (sounding, one, 2.0, "stated", None),
+            (copies[0], two, None, None, 0.0),
+        ]
+        assert connection.execute(
+            "select merged_test_id, into_test_id, rule from merged_test"
+        ).fetchall() == [(copies[1], copies[0], "same sounding in one record")]
+        # Neither 3.0 nor 1.5 gave a value of a sounding.
+        assert connection.execute(
+            "select f.value from value_source v join finding f using (finding_id)"
+            " order by f.value"
+        ).fetchall() == [(0.0,), (2.0,)]
+    finally:
+        connection.close()
+    with (made.folder / "reports" / "value_conflicts.csv").open() as file:
+        conflicts = {
+            row["source_record_id"]: (
+                row["column"],
+                row["values"],
+                row["cpt_id"],
+                row["kept"],
+                row["why"],
+            )
+            for row in csv.DictReader(file)
+        }
+    assert conflicts == {
+        "1": (
+            "measured_gwl_m",
+            "2.0; 3.0",
+            "",
+            "",
+            "the sheets of the sounding differ: none of them is given the value",
+        ),
+        "2": (
+            "predrill_depth_m",
+            "0.0; 1.5",
+            str(copies[0]),
+            "0.0",
+            (
+                "a 0, or a predrill depth that the trace does not contradict, before"
+                " a depth that it contradicts: the trace reads firm ground above this"
+                " depth"
+            ),
+        ),
+    }
+    # What the summary gives: the measured 3.0 of the sheet of values, and the
+    # 1.5 of the folded copy, whose sheet comes in with no trace.
+    assert table.loc[1, ["measured_gwl_m", "measured_gwl_kind"]].tolist() == [
+        3.0,
+        "measured",
+    ]
+    assert table.loc[2, "predrill_depth_m"] == 1.5
 
 
 def test_a_summary_is_not_made_of_another_database(
