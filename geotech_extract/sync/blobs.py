@@ -311,7 +311,9 @@ class _Call:
         if self._changes >= _MOST_CHANGES:
             raise BlobError(self.say("the blob changes while it is read"))
 
-    def whole(self, status: int, headers: Mapping[str, str]) -> tuple[int, str]:
+    def length_and_etag(
+        self, status: int, headers: Mapping[str, str]
+    ) -> tuple[int, str]:
         """Read the length and the ETag of a 200 or 206.
 
         Parameters
@@ -348,7 +350,7 @@ class _Call:
             raise BlobError(self.say(f"{status} without etag"))
         return length, etag
 
-    def answered(self, status: int) -> None:
+    def take_another_status(self, status: int) -> None:
         """Take an answer that is not the blob: renew the link, wait, or give up.
 
         Parameters
@@ -481,9 +483,9 @@ class Blobs:
             _log.debug("%s", call.say(str(status)))
             if status == 200:
                 call.ended()
-                length, etag = call.whole(status, headers)
+                length, etag = call.length_and_etag(status, headers)
                 return BlobHead(length, etag, headers.get("content-md5") or None)
-            call.answered(status)
+            call.take_another_status(status)
 
     def download(
         self, link: SignedLink, part: Path, about: str, renew: Renew
@@ -559,7 +561,7 @@ class Blobs:
             disk of staging has no room for (less a reserve of 1 GiB), a 206
             of another range than asked for, or a second change of the blob.
         """
-        length, etag = call.whole(status, headers)
+        length, etag = call.length_and_etag(status, headers)
         if status == 200:
             # What is written so far is cut when the 200 begins the body again.
             room = shutil.disk_usage(body.folder).free + body.have - _RESERVE
@@ -634,7 +636,7 @@ class Blobs:
                 _log.info("%s; beginning again from nothing", call.say("412"))
                 body.etag = None
             elif status not in (200, 206):
-                call.answered(status)
+                call.take_another_status(status)
             elif not reading:
                 pass  # a 206 of another ETag: nothing read; all of it asked for next
             elif not whole:
