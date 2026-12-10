@@ -1,98 +1,157 @@
-"""``gex sync run``: list the source, plan, and carry the plan out.
+"""``gex sync run``: list NZGD, make a plan, and carry the plan out.
 
-:func:`run` brings together the pieces of a run of the sync: which run a call
-goes on with (:mod:`~geotech_extract.sync.take_up`), the listing, the
-comparison, the plan, the fetch (:mod:`~geotech_extract.sync.fetch`), the
-apply (:mod:`~geotech_extract.sync.apply_run`), the catalog and the reports
-(:mod:`~geotech_extract.sync.report`). What it shares with ``gex sync
-verify`` is in :mod:`geotech_extract.sync.common`.
+This module does one *call* of ``gex sync run``: one command, from its start
+to its end. A *run* of the sync is the whole work, from the listing to the
+catalog, and it can take several calls: a run that stops is left unfinished,
+and the next call takes it up. ``geotech_extract/cli.py::sync_run_command``
+calls :func:`run`. :func:`run` checks the configuration, holds the source's
+lock and chooses the run to go on with (:mod:`~geotech_extract.sync.take_up`);
+then :meth:`_Running.carry_out` goes through the phases.
 
-Before anything is asked, the configuration is checked (the source must be
-``nzgd``, with ``source.root`` and ``source.types``); the source's folders
-are made if absent; the source's lock is held exclusively for the whole
-call; and the store is opened. A run is refused while a baseline has not
-ended: both write the plan and the mirror. The run is then taken up or begun,
-and ``--plan-only`` or ``--allow-large-plan`` refused where they do not fit,
-by the rule of :mod:`~geotech_extract.sync.take_up` (a refusal asks nothing
-and reads no key).
+**The phases**, in order. A run taken up goes on from the phase it stopped in.
 
-The API key is read from ``NZGD_API_KEY`` (refused if a request header
-cannot carry it) before a run is begun or taken up, and only if the phase to
-go on from is before ``APPLY``: a run at ``APPLY`` or ``CATALOG`` asks
-nothing. Without ``--plan-only``, once the run is known, staging is swept
-(:func:`~geotech_extract.sync.fetch.sweep`): all but its staged copies go.
+1. ``LIST``: ask NZGD for every record and its files. It asks NZGD.
+2. ``COMPARE``: ask for the known records that the listing lacks, then
+   compare the listing with the store and the mirror. It asks NZGD.
+3. ``PLAN``: store the plan, write ``plan.tsv`` and ``report.txt``, and
+   check the plan against the safeguards. It asks nothing.
+4. ``FETCH``: download the files to fetch into staging. It asks NZGD.
+5. ``APPLY``: move the files into the mirror and the archive. It asks
+   nothing.
+6. ``CATALOG``: write the catalog and the report of the run done, and end
+   the run as ``done``. It asks nothing.
 
-**The phases**, each of which a run taken up goes on from:
+A stop before ``APPLY`` has changed nothing in the mirror. A stop in
+``APPLY`` or ``CATALOG`` leaves the run half applied, and only a later call
+of ``gex sync run`` can finish it.
+
+**When you would change this file:** to add a step to a run, or to change
+what a call checks before it begins. **Be careful:** the order of the checks
+in :func:`run` and of the steps in :meth:`_Running.carry_out` keeps the sync
+safe, and comments say why at each step. The words of every
+:class:`~geotech_extract.sync.errors.SyncStop` raised here are stored, in
+``report.txt`` and in the store's events, and ``sync/status.py`` reads some
+of them back: do not change them. Run ``tests/sync`` whole after a change.
+The recipe ``docs/tasks/recover-a-stopped-sync.md`` says what a person does
+with each stop.
+
+**Before the phases**, in this order:
+
+- :func:`run` brings together the parts of a run: which run a call goes on
+  with (:mod:`~geotech_extract.sync.take_up`), the listing, the comparison,
+  the plan, the fetch (:mod:`~geotech_extract.sync.fetch`), the apply
+  (:mod:`~geotech_extract.sync.apply_run`), the catalog and the reports
+  (:mod:`~geotech_extract.sync.report`). What it shares with ``gex sync
+  verify`` is in :mod:`geotech_extract.sync.common`.
+- Before anything is asked, the configuration is checked: the source must be
+  ``nzgd``, with ``source.root`` and ``source.types``. The source's folders
+  are made if they are not there. The source's lock is held alone
+  (exclusively) for the whole call. Then the store is opened.
+- A run is refused while a baseline has not ended, because both write the
+  plan and the mirror. A *baseline* is a run of kind ``baseline``: the
+  adoption, once, of a folder of files held before the sync, made by
+  ``gex sync baseline`` of an earlier version (``model.KIND_BASELINE``).
+- The run is then taken up or begun. ``--plan-only`` and
+  ``--allow-large-plan`` are refused where they do not fit, by the rule of
+  :mod:`~geotech_extract.sync.take_up`. A refusal asks nothing and reads no
+  key.
+- The API key is read from ``NZGD_API_KEY`` before a run is begun or taken
+  up. It is refused if a request header cannot carry it. It is read only if
+  the run goes on from a phase before ``APPLY``: a run at ``APPLY`` or
+  ``CATALOG`` asks nothing.
+- Without ``--plan-only``, once the run is known, staging is swept
+  (:func:`~geotech_extract.sync.fetch.sweep`): all goes but the run's own
+  staged copies.
+
+**Each phase in detail:**
 
 1. ``LIST``: every record of the source with its files
-   (:func:`~geotech_extract.sync.listing.list_all`); a listing that stopped
+   (:func:`~geotech_extract.sync.listing.list_all`). A listing that stopped
    goes on after the last record it stored.
 2. ``COMPARE``: each known record that the listing lacks is asked for
-   directly and the answer noted, unless the run noted it before. If more
-   are missing than ``source.sync.max_records_gone``, none is asked: the
-   listing is in doubt, and the run is ended (see below). One that still
-   answers is kept as known, with the event ``common.EVENT_ANSWERS_UNLISTED``,
-   and the plan's safeguards name it. One the API refuses (401, 403) while it
-   answers the count (``NzgdApi.record_exists``: the record refused, not the
-   key) is kept as known too, with the event
-   ``common.EVENT_REFUSED_UNLISTED``, and trips no safeguard: the reports name
-   it apart. Each event is noted with the record's miss, in one transaction.
-   Then the listing is compared with the store and the mirror
+   directly, and the answer is noted, unless the run noted it before. If
+   more are missing than ``source.sync.max_records_gone``, none is asked:
+   the listing is in doubt, and the run is ended (see below).
+   A missing record that still answers is kept as known, with the event
+   ``common.EVENT_ANSWERS_UNLISTED``, and the plan's safeguards name it.
+   A missing record that the API refuses (401, 403) while it answers the
+   count is kept as known too: the record is refused, not the key
+   (``NzgdApi.record_exists``). It gets the event
+   ``common.EVENT_REFUSED_UNLISTED`` and trips no safeguard; the reports
+   name it apart. Each event is noted with the record's miss, in one
+   transaction. Then the listing is compared with the store and the mirror
    (:func:`~geotech_extract.sync.compare.compare`).
-3. ``PLAN``: the plan is stored, and written to ``plan.tsv`` beside
-   ``report.txt``, the report of the plan
-   (:func:`~geotech_extract.sync.report.plan_report`), in the run's folder.
-   With ``--plan-only`` the run ends as
-   :data:`~geotech_extract.sync.model.PLANNED`. Else a plan that trips a
-   safeguard (``plan.findings``, and the known records missing from the
-   listing that answer) stops the run, its words naming them, the plan and
-   its report, until when ``--allow-large-plan`` is taken, ``--abandon`` and
-   ``--plan-only``. ``--allow-large-plan`` (honoured only taking up a run at
-   ``PLAN``) lets through the plan made again only if it is the plan an
-   earlier call wrote (``plan.tsv`` and the store's, action for action), each
-   safeguard with the event ``common.EVENT_LET_THROUGH``; another plan is
-   written in its place and stops the run again. Then a plan the engine would
-   refuse (``apply.check_plan``) stops the run before anything is
-   downloaded. A run taken up here makes its plan again.
-4. ``FETCH``: at every call, before a file is fetched, the run stops,
-   nothing fetched or moved, unless the mirror, the archive and staging are
-   on one filesystem and the caller can write in each
-   (:func:`~geotech_extract.sync.apply_run.refuse_unfit_folders`); the files
-   to fetch are put into staging
-   (:func:`~geotech_extract.sync.fetch.fetch_all`), and the look before the
-   apply is made (:func:`~geotech_extract.sync.apply_run.look`), which looks
-   at the folders again first (they may change while a long fetch runs).
+3. ``PLAN``: the plan is stored, and written to ``plan.tsv`` in the run's
+   folder, beside ``report.txt``, the report of the plan
+   (:func:`~geotech_extract.sync.report.plan_report`).
+   With ``--plan-only`` the run ends here, as
+   :data:`~geotech_extract.sync.model.PLANNED`.
+   Otherwise a plan that trips a safeguard stops the run. The safeguards it
+   trips (the code calls them *findings*) are those of ``plan.findings``,
+   and the known records missing from the listing that answer. The words of
+   the stop name them, the plan and its report, the time until which
+   ``--allow-large-plan`` is taken, and the options ``--abandon`` and
+   ``--plan-only``.
+   ``--allow-large-plan`` is honoured only when the call takes up a run at
+   ``PLAN``. It lets the plan made again through only if it is the plan
+   that an earlier call wrote: ``plan.tsv`` and the store's plan, action for
+   action. Each safeguard let through gets the event
+   ``common.EVENT_LET_THROUGH``. If the plan made again is another plan, it
+   is written in place of the old one, and the run stops again.
+   Then a plan that the engine would refuse (``apply.check_plan``) stops the
+   run before anything is downloaded. The *engine* is the code that moves
+   files into the mirror and the archive (``sync/apply.py``).
+   A run taken up at this phase makes its plan again.
+4. ``FETCH``: at every call, before a file is fetched, the run stops unless
+   the mirror, the archive and staging are on one filesystem and the caller
+   can write in each
+   (:func:`~geotech_extract.sync.apply_run.refuse_unfit_folders`). Then
+   nothing is fetched or moved. The files to fetch are put into staging
+   (:func:`~geotech_extract.sync.fetch.fetch_all`). Then the look before the
+   apply is made (:func:`~geotech_extract.sync.apply_run.look`). The look
+   checks the folders again first, because they may change while a long
+   fetch runs.
 5. ``APPLY``: the plan is carried out
    (:func:`~geotech_extract.sync.apply_run.apply_run`).
-6. ``CATALOG``: the catalog of the records the store knows is written
-   (:func:`~geotech_extract.sync.catalog.write_catalog`), and the report of
-   the run done (:func:`~geotech_extract.sync.report.run_report`); then the
+6. ``CATALOG``: the catalog of the records that the store knows is written
+   (:func:`~geotech_extract.sync.catalog.write_catalog`), then the report of
+   the run done (:func:`~geotech_extract.sync.report.run_report`). Then the
    run ends as :data:`~geotech_extract.sync.model.DONE`, and the listings of
    the runs ended before it are cleared (``Store.clear_listings``; a failure
-   is logged). Files not fetched and records held back do not fail the
-   command: the next run plans them again, and the report and the one line
-   say how many.
+   is only logged). Files not fetched and records held back do not make the
+   command fail: the next run plans them again, and the report and the one
+   line say how many.
 
-At the start of every call but a plan-only one, and of ``FETCH``, ``APPLY``
-and ``CATALOG``, the report is written as that of a run under way, which a
-run cut off (a crash, a kill) leaves, while it lists and plans too; the
-report of its plan says it is under way at ``PLAN``, not plan only. While
-the run works, the records of level INFO and above of the loggers of
-``geotech_extract.sync`` go to ``run.log`` in the run's folder, redacted,
-whatever level the caller set. A run that stops is left unfinished at its
-phase, for the next run to take up; an event of kind ``stopped`` records
-why, where the store can still be written; the report of the run, stopped,
-takes the place of the report (a failure to write it is logged); and the
-exception goes on to the caller. A run whose listing is in doubt
-(:class:`~geotech_extract.sync.errors.ListingInDoubt`) is ended as stopped
-instead, its note saying why; the next run lists the source again, with an
-event of kind ``new listing`` that names the run ended and why.
+**The report and the log:**
 
-**Abandoning** (``--abandon``, alone): the unfinished run of kind ``run``
-that has not reached ``APPLY`` is ended as stopped, its note and its event
-:data:`~geotech_extract.sync.common.ABANDONED_BY_HAND`, under the source's lock, with no key read and no
-request. The next run begins anew, and its sweep empties staging. A run at
-``APPLY`` or ``CATALOG`` is half carried out: finished, not abandoned.
+- The report is written as that of a run under way at the start of every
+  call but a plan-only one, and at the start of ``FETCH``, ``APPLY`` and
+  ``CATALOG``. So a run cut off (a crash, a kill) leaves a report that says
+  it was under way, also while it lists and plans. The report of its plan
+  says that it is under way at ``PLAN``, not ``plan only``.
+- While the run works, the records of level INFO and above of the loggers
+  of ``geotech_extract.sync`` go to ``run.log`` in the run's folder,
+  redacted (the API key never shows), whatever level the caller set.
+
+**A stop:**
+
+- A run that stops is left unfinished at its phase, for the next call to
+  take up. An event of kind ``stopped`` records why, where the store can
+  still be written. The report of the run, stopped, takes the place of the
+  report (a failure to write it is logged). The exception goes on to the
+  caller.
+- A run whose listing is in doubt
+  (:class:`~geotech_extract.sync.errors.ListingInDoubt`) is ended as stopped
+  instead, and its note says why. The next call begins a new run that lists
+  the source again, with an event of kind ``new listing`` that names the run
+  ended and why.
+
+**Abandoning** (``--abandon``, given alone): the unfinished run of kind
+``run`` that has not reached ``APPLY`` is ended as stopped. Its note and its
+event are :data:`~geotech_extract.sync.common.ABANDONED_BY_HAND`. This is done
+under the source's lock, with no key read and no request. The next call
+begins a new run, and its sweep empties staging. A run at ``APPLY`` or
+``CATALOG`` is half carried out: it is finished, not abandoned.
 """
 
 import dataclasses
@@ -155,12 +214,40 @@ def run(
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """List the source, compare, plan, and carry the plan out; or abandon a run.
+    """Do one call of ``gex sync run``: take up or begin a run, or abandon one.
 
-    The steps are those of the module's docstring. One line on standard
-    output names the run and, for a plan-only run, the number of actions,
-    the plan and the report; for a run done, the files fetched, archived and
-    renamed, what was not done, and the report.
+    ``cli.py::sync_run_command`` calls it. The phases are those of the
+    module's docstring. One line on standard output names the run and, for
+    a plan-only run, the number of actions, the plan and the report; for a
+    run done, the files fetched, archived and renamed, what was not done,
+    and the report.
+
+    The order of the steps keeps the sync safe; do not change it without
+    reading this:
+
+    1. The configuration and the owner and permissions of the source's
+       folders are checked first, before any folder is made.
+    2. ``--abandon`` is done apart (:func:`_abandon`): it reads no key and
+       asks nothing.
+    3. ``--allow-large-plan`` with no store is refused before the source's
+       folders are made, so that the refused call makes nothing
+       (``test_the_flag_on_an_empty_root_is_refused_and_makes_nothing``).
+    4. The source's lock is held alone for the rest of the call.
+    5. With no store, the key is read before the store is made: a first
+       call with no key begins no run.
+    6. A call is refused while a baseline waits, then by
+       ``take_up.refuse``, both before ``take_up.current_run``: so a refused
+       call writes nothing in the store.
+    7. The clock is read once, for both ``take_up.refuse`` and
+       ``take_up.current_run``. If it were read twice, a call given
+       ``--allow-large-plan`` a second before the deadline could pass the
+       refusal, then be found too late by the take-up, and list NZGD again
+       (``test_a_call_given_the_flag_at_the_deadline_reads_the_clock_once``).
+    8. With a store, the key is read after the refusals, and only for a run
+       that goes on from a phase before ``APPLY``.
+    9. The run is taken up or begun, and :meth:`_Running.carry_out` goes
+       through its phases, while the sync's log records go to its
+       ``run.log``.
 
     Parameters
     ----------
@@ -181,12 +268,16 @@ def run(
         End the unfinished run, alone (see the module's docstring).
     transport : Transport or None
         What sends the requests, to the API and to the file store; the
-        standard library's HTTPS client if None.
+        standard library's HTTPS client if None. It is passed in so that the
+        tests can give a fake NZGD.
     clock : Callable[[], float]
-        The time, in seconds since the epoch: for the run's times and the
-        rate limit.
+        A function that gives the time, in seconds since the epoch: for the
+        run's times and the rate limit. It is passed in so that the tests can
+        set the time ("Functions passed as arguments" in
+        ``docs/changing-the-code.md``).
     sleep : Callable[[float], None]
-        Sleeps a number of seconds: for the rate limit and the clients' waits.
+        A function that sleeps a number of seconds: for the rate limit and
+        the clients' waits. It is passed in so that the tests need not wait.
 
     Raises
     ------
@@ -194,19 +285,23 @@ def run(
         If the source is not ``nzgd``, or ``source.root`` or
         ``source.types`` is not set as it must be. Nothing is made.
     SyncStop
-        If the key holds a character a request header cannot carry, before
-        anything is asked and no run is begun (the words hold nothing of the
-        key); if a baseline has not ended, ``--plan-only`` is given for a run
-        whose plan is final, or ``--allow-large-plan`` for no run waiting at
-        its plan, before anything is asked; with ``abandon``, if another flag
-        is given, no run is unfinished or it is at ``APPLY`` or ``CATALOG``
-        (nothing is changed); or if the run must stop (the API refuses the
-        key or answers what is not expected, the listing is short, more
-        known records are missing from it than ``max_records_gone``, the
-        comparison meets what it was not built for, the plan trips a
-        safeguard, is not the plan written before though the flag is given,
-        or the engine refuses it, staging or the folder is not as it can be,
-        the client stops).
+        In each of these cases:
+
+        - before anything is asked, and no run is begun: the key holds a
+          character that a request header cannot carry (the words hold
+          nothing of the key);
+        - before anything is asked: a baseline has not ended;
+          ``--plan-only`` is given for a run whose plan is final; or
+          ``--allow-large-plan`` is given and no run waits at its plan;
+        - with ``abandon``, and nothing is changed: another flag is given,
+          no run is unfinished, or the run is at ``APPLY`` or ``CATALOG``;
+        - the run must stop: the API refuses the key or answers what is not
+          expected; the listing is short; more known records are missing
+          from it than ``max_records_gone``; the comparison meets what it
+          was not built for; the plan trips a safeguard, or is not the plan
+          written before though the flag is given, or the engine (the code
+          that moves files, ``sync/apply.py``) refuses it; staging or the
+          folder is not as it can be; the client stops.
     LockHeldError
         If another holds the source's lock. Nothing is asked.
     MissingSecretError
@@ -217,22 +312,28 @@ def run(
     OSError
         If a file cannot be written, moved or read.
     """
+    # Step 1 of the docstring: checks that make nothing.
     common.check_source(workspace, config)
     layout = source_layout(workspace, config)
     refuse_others(layout)
     types = configured_types(config)
     wanted = tuple(sorted(set(types)))
     limits = plan.limits_of(config)
+    # Step 2: --abandon takes its own way, with no key and no request.
     if abandon:
         _abandon(workspace, layout, clock, others=plan_only or allow_large_plan)
         return
     command = f"{model.RUN_COMMAND} {workspace.root}"
+    # Step 3: with no store, no run can wait at its plan. The flag is refused
+    # here, before layout.create(), so that the refused call makes no folder.
     flag = allow_large_plan and not plan_only
     if flag and not layout.store.is_file():
         raise SyncStop(
             take_up.refusal(f"no run of {model.RUN_COMMAND} waits at its plan", command)
         )
     layout.create()
+    # Step 4: the lock is held alone to the end of the call. Another command
+    # that takes the source's lock is refused meanwhile.
     with hold(layout.lock, shared=False, holder=command):
         # Without a store a run is begun, at LIST: the key is read first, so
         # that nothing is made without it.
@@ -258,6 +359,8 @@ def run(
             current, warning = take_up.current_run(store, now, wanted, unfinished)
             carrier = transport if transport is not None else common.default_transport()
             running = _Running(
+                # No key is read for a run at APPLY or CATALOG (step 8): it asks
+                # nothing, so it gets no client of the API.
                 api=None
                 if key is None
                 else common.make_client(store, key, carrier, clock, sleep),
@@ -293,7 +396,13 @@ def _abandon(
     *,
     others: bool,
 ) -> None:
-    """End the unfinished run whose plan is not yet being carried out.
+    """End by hand the unfinished run that has not reached ``APPLY`` (``--abandon``).
+
+    The run is ended as stopped, with the note ``abandoned by hand``. Nothing
+    is asked, no key is read and no file is moved. The next call begins a new
+    run, which lists NZGD again. This is not the note ``abandoned``, which
+    the next call writes on a run left 24 hours or more before its plan was
+    final (``take_up.current_run``).
 
     Parameters
     ----------
@@ -373,7 +482,10 @@ def _abandon(
 
 @dataclass
 class _Running:
-    """A run of the sync on its way through its phases.
+    """A run of the sync on its way through its phases, in one call.
+
+    :func:`run` makes it once it knows the run, and calls
+    :meth:`carry_out`.
 
     Attributes
     ----------
@@ -397,7 +509,9 @@ class _Running:
     allow_large_plan : bool
         Whether ``--allow-large-plan`` was given.
     now : Callable[[], str]
-        The time, in UTC.
+        A function that gives the time, in UTC, as text: call it,
+        ``self.now()``, to get the time. It is made from the clock that
+        :func:`run` is given, so that the tests can set the time.
     """
 
     api: NzgdApi | None
@@ -430,7 +544,14 @@ class _Running:
         return self.api
 
     def carry_out(self) -> str:
-        """Go through the phases from the run's own, to its end.
+        """Go through the phases, from the phase the run is at, to its end.
+
+        Each ``if phase == ...`` block below is one phase. A block ends by
+        moving the run to the next phase, in the store and in the local
+        ``phase``, so the next block runs too: in one call, the phases follow
+        one another until the run ends or stops. ``self.run.phase`` keeps the
+        phase that the call began at; the local ``phase`` says where the run
+        is now, and a stop is noted at it.
 
         Returns
         -------
@@ -446,21 +567,41 @@ class _Running:
             its report says so.
         """
         run_id = self.run.run_id
+        # Where the run is now; it moves on with the run. self.run.phase stays
+        # the phase that the call began at.
         phase = self.run.phase
         try:
+            # Empty staging of all but this run's own staged copies, and write
+            # the report as under way, so that a call cut off leaves a report
+            # that says so. A plan-only call changes nothing in staging.
             if not self.plan_only:
                 fetch.sweep(self.store, self.run, self.layout)
                 self._under_way(phase)
+            # LIST asks NZGD for every record and its files. A stop here leaves
+            # the run at LIST, and the next call goes on after the last record
+            # stored.
             if phase == model.LIST:
                 list_all(self.client(), self.store, run_id, self.types, self.now)
                 self.store.set_phase(run_id, model.COMPARE)
                 phase = model.COMPARE
+            # COMPARE asks NZGD for each known record that the listing lacks.
+            # Too many missing ends the run (ListingInDoubt). A stop here
+            # leaves the run at COMPARE, and the next call asks only the
+            # records not yet asked.
             if phase == model.COMPARE:
                 self._ask_for_the_missing()
+            # The end of COMPARE, then PLAN; they ask nothing. The listing is
+            # compared with the store and the mirror, and the plan is stored
+            # and written. A run taken up at PLAN makes its plan again here,
+            # from the same listing. A stop here leaves the run at PLAN, with
+            # nothing fetched or moved.
             if phase in (model.COMPARE, model.PLAN):
                 actions = compare.compare(
                     self.store, run_id, self.types, self.layout.mirror
                 )
+                # Read the plan that an earlier call wrote BEFORE self._plan()
+                # writes the new one over plan.tsv and the store's plan:
+                # --allow-large-plan compares the two.
                 written = self._plan_written() if phase == model.PLAN else None
                 if phase == model.COMPARE:
                     self.store.set_phase(run_id, model.PLAN)
@@ -469,11 +610,24 @@ class _Running:
                 if self.plan_only:
                     self.store.end_run(run_id, model.PLANNED, self.now())
                     return report.planned_line(self.layout, self.run, len(actions))
+                # read: whether the plan made again is the plan that an
+                # earlier call wrote, which a person could read. Only then
+                # may --allow-large-plan let it through. A stop at a
+                # safeguard is raised here, so its traceback in run.log
+                # names this line.
                 self._through_the_safeguards(found, read=written == list(actions))
+                # The engine (sync/apply.py, which moves the files) looks at
+                # the plan as it would before its first move. A plan it
+                # would refuse stops the run here, at PLAN, before any
+                # download.
                 apply.check_plan(self.store, self.run, self.layout)
                 self.store.set_phase(run_id, model.FETCH)
                 phase = model.FETCH
                 self._under_way(phase)
+            # FETCH asks NZGD and its file store. It checks the folders,
+            # downloads the files to fetch into staging, and looks at the plan
+            # once more. A stop here leaves the run at FETCH: what is in
+            # staging is kept, and the next call fetches only the rest.
             if phase == model.FETCH:
                 apply_run.refuse_unfit_folders(self.layout, self.run)
                 fetch.fetch_all(
@@ -488,17 +642,25 @@ class _Running:
                 self.store.set_phase(run_id, model.APPLY)
                 phase = model.APPLY
                 self._under_way(phase)
+            # APPLY moves the files into the mirror and the archive; it asks
+            # nothing. From here the run can no longer be abandoned. A stop
+            # here leaves the run half applied, and the next call finishes it.
             if phase == model.APPLY:
                 apply_run.apply_run(self.store, self.run, self.layout, self.now)
                 self.store.set_phase(run_id, model.CATALOG)
                 phase = model.CATALOG
                 self._under_way(phase)
+            # CATALOG writes the catalog and the report of the run done, then
+            # ends the run as done; it asks nothing.
             catalog.write_catalog(self.store, self.layout.catalog)
             # The report of the run done is written before the run ends, so
             # that a run done never keeps another: a stop between the two
             # leaves it at CATALOG, to be written again.
             line = report.write_done(self.store, self.run, self.layout)
             self.store.end_run(run_id, model.DONE, self.now())
+        # BaseException, not Exception: Ctrl-C (KeyboardInterrupt) and the
+        # signals that gex turns into SystemExit stop a run too, and they must
+        # get their event and their report. The error is always raised again.
         except BaseException as error:
             if phase == model.CATALOG and common.run_ended(self.store, self.run):
                 raise  # Ended as done, its report written: no stop to note.
@@ -627,7 +789,8 @@ class _Running:
         Returns
         -------
         list[str]
-            The safeguards it trips: the known records missing from the
+            The safeguards it trips, one line each (the code calls them
+            findings, ``found``): the known records missing from the
             listing that answer (not those refused while the key is
             accepted: ``common.unlisted``), if any, then ``plan.findings``.
         """
@@ -657,22 +820,29 @@ class _Running:
         return found
 
     def _through_the_safeguards(self, found: Sequence[str], *, read: bool) -> None:
-        """Stop at a plan that trips a safeguard, or that the flag is given for unread.
+        """Stop at a plan that trips a safeguard, unless the flag lets it through.
+
+        ``--allow-large-plan`` lets a plan through only if the plan made
+        again equals the plan that an earlier call wrote: that is the plan a
+        person could read. Each safeguard it lets through gets an event and
+        a line of the run's log.
 
         Parameters
         ----------
         found : Sequence[str]
-            The safeguards the plan trips.
+            The safeguards the plan trips, one line each.
         read : bool
-            Whether the plan is the one an earlier call of the run wrote.
+            Whether the plan made again equals the plan that an earlier call
+            of the run wrote (in ``plan.tsv`` and in the store).
 
         Raises
         ------
         SyncStop
             Without ``--allow-large-plan``, if the plan trips a safeguard;
             with it, if the plan is not the one written before (it is written
-            now in its place). The run stays at ``PLAN``; the words name the
-            plan, its report, until when the flag is taken, and the ways on.
+            now in its place). The run stays at ``PLAN``. The words name the
+            plan, its report, the time until which the flag is taken, and
+            the other ways on.
         """
         run_dir = self.layout.run_dir(self.run.name)
         where = (
@@ -718,7 +888,7 @@ class _Running:
 
 
 def _answering(record_ids: Sequence[int]) -> str:
-    """Name the known records missing from the listing that answer, as a finding.
+    """Name the known records missing from the listing that answer: a safeguard tripped.
 
     Parameters
     ----------
@@ -728,8 +898,8 @@ def _answering(record_ids: Sequence[int]) -> str:
     Returns
     -------
     str
-        The finding: how many, the first ids, and that the listing may be
-        wrong.
+        The line of the safeguard: how many, the first ids, and that the
+        listing may be wrong.
     """
     shown = ", ".join(str(record_id) for record_id in record_ids[:_SHOWN_IDS])
     if len(record_ids) > _SHOWN_IDS:
