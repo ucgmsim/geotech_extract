@@ -1639,7 +1639,9 @@ def _spt_table(
                 "file: no row of its ISPT group for the record's hole "
                 "gives ISPT_MAIN, ISPT_NVAL, ISPT_REP or the blows of an "
                 "increment. Its soil layers, diameters and water readings are "
-                "still read. If the file writes its counts under other headings, "
+                "still read; where it gives no soil type, density term or hammer "
+                "efficiency either, nothing of it is kept, and another warning "
+                "says so. If the file writes its counts under other headings, "
                 "read the map of headings at the top of "
                 "geotech_extract/borehole/ags_miner.py."
             )

@@ -657,7 +657,10 @@ Changes that alter what the package produces or how it is used.
     `matched_LOCA_ID`.
   - `No SPT ISPT_MAIN or ISPT_NVAL values found in <file>, creating empty
     SPT measurements` is now `Record <id>: no SPT test is kept from its AGS
-    file`, with the headings that would have given one.
+    file`, with the headings that would have given one. It says that the
+    soil layers, diameters and water readings are still read, and that
+    nothing of the file is kept where it gives no soil type, density term or
+    hammer efficiency either.
 
 ### Fixed
 

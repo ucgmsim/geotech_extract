@@ -1632,11 +1632,21 @@ def test_tests_without_a_total_or_a_result_are_not_stored_whatever_columns_the_f
     ags_file = tmp_path / "Borehole_7.ags"
     ags_file.write_bytes("\r\n".join(lines).encode("ascii"))
 
-    with pytest.warns(UserWarning, match="no SPT test is kept from its AGS file"):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
         result = ags_miner.process_borehole(
             RECORD, ags_file, _naming("BH01"), default_parameters
         )
 
+    assert _said(caught, "no SPT test is kept") == (
+        f"Record {RECORD}: no SPT test is kept from its AGS file: no row of its "
+        "ISPT group for the record's hole gives ISPT_MAIN, ISPT_NVAL, ISPT_REP "
+        "or the blows of an increment. Its soil layers, diameters and water "
+        "readings are still read; where it gives no soil type, density term or "
+        "hammer efficiency either, nothing of it is kept, and another warning "
+        "says so. If the file writes its counts under other headings, read the "
+        "map of headings at the top of geotech_extract/borehole/ags_miner.py."
+    )
     assert result.report.tests == ()
     assert result.status["extracted_spt_measurements"] == 0
     assert _soil_types(result.report) == [("SAND",)]
