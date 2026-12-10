@@ -1058,7 +1058,7 @@ def process_borehole(
         diagnostics,
         report,
     )
-    geology_table, density_layers = _geology(
+    soil_layers, density_layers = _geology(
         tables,
         geology_columns,
         investigation_id,
@@ -1128,7 +1128,7 @@ def process_borehole(
         diameter=diameter,
         casing_diameter=casing_diameter,
         tests=tests,
-        layers=geology_table,
+        soil_layers=soil_layers,
         density_layers=density_layers,
     )
 
@@ -1183,7 +1183,7 @@ def _result_of(
     diameter: float | None,
     casing_diameter: float | None,
     tests: Sequence[results.SptTest],
-    layers: pd.DataFrame,
+    soil_layers: Sequence[results.SoilLayer],
     density_layers: Sequence[results.DensityLayer],
 ) -> results.Report:
     """Give what was mined from a file as the result of its record holds it.
@@ -1200,8 +1200,9 @@ def _result_of(
     tests : Sequence[results.SptTest]
         The tests of the record's borehole as its result holds them, each
         once (see :func:`_each_test_once`).
-    layers : pd.DataFrame
-        Its layers, with the soil types read in each (see :func:`_geology`).
+    soil_layers : Sequence[results.SoilLayer]
+        Its layers in which a soil type was read, as its result holds them
+        (see :func:`_stored_soil_layers`).
     density_layers : Sequence[results.DensityLayer]
         Its density terms as its result holds them (see
         :func:`_density_layers`).
@@ -1209,12 +1210,10 @@ def _result_of(
     Returns
     -------
     results.Report
-        The report, each value and cell read as a number or as text (see
-        :func:`geotech_extract.borehole.results.number` and
-        :func:`geotech_extract.borehole.results.text`), with the name of the
-        file: the tests and the density terms as they are given, and of the
-        layers those in which a soil type was read (see
-        :func:`_stored_soil_layers`).
+        The report, with the name of the file: the hammer efficiency, the
+        depth of the groundwater and the diameters each read as a number
+        (see :func:`geotech_extract.borehole.results.number`), and the
+        tests, the layers and the density terms as they are given.
     """
     return results.Report(
         record=int(borehole_id),
@@ -1225,7 +1224,7 @@ def _result_of(
         borehole_diameter_mm=results.number(diameter),
         casing_diameter_mm=results.number(casing_diameter),
         tests=tuple(tests),
-        soil_layers=tuple(_stored_soil_layers(layers)),
+        soil_layers=tuple(soil_layers),
         density_layers=tuple(density_layers),
     )
 
@@ -1585,7 +1584,7 @@ def _geology(
     investigation_id: str | None,
     diagnostics: LocaDiagnostics,
     density_related_keywords: Sequence[str],
-) -> tuple[pd.DataFrame, list[results.DensityLayer]]:
+) -> tuple[list[results.SoilLayer], list[results.DensityLayer]]:
     """Read the soil types and the density terms of the record's borehole.
 
     Parameters
@@ -1603,11 +1602,11 @@ def _geology(
 
     Returns
     -------
-    tuple[pd.DataFrame, list[results.DensityLayer]]
-        The layers, with ``top_depth``, ``bottom_depth`` and the soil types
-        that ``GEOL_DESC`` and ``GEOL_NAME`` name as ``soil_types``; and the
-        density terms of each layer (see :func:`_density_layers`). Both
-        without rows where the file has no ``GEOL`` group.
+    tuple[list[results.SoilLayer], list[results.DensityLayer]]
+        The layers in which ``GEOL_DESC`` or ``GEOL_NAME`` names a soil type
+        (see :func:`_stored_soil_layers`), and the density terms of each
+        layer (see :func:`_density_layers`), both as the result holds them;
+        none where the file has no ``GEOL`` group.
     """
     # Initialize geology table
     geology_table = pd.DataFrame(columns=geology_columns)
@@ -1662,7 +1661,7 @@ def _geology(
             )
 
         density_layers = _density_layers(geol_df, density_related_keywords)
-    return geology_table, density_layers
+    return _stored_soil_layers(geology_table), density_layers
 
 
 def _one_row_a_layer(geol_df: pd.DataFrame) -> pd.DataFrame:

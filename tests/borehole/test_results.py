@@ -57,7 +57,7 @@ def _ags_report(record: int = 7) -> results.Report:
         diameter=100.0,
         casing_diameter=None,
         tests=ags_miner._stored_tests(tests),
-        layers=soil,
+        soil_layers=ags_miner._stored_soil_layers(soil),
         density_layers=density,
     )
 
@@ -285,7 +285,7 @@ def _ags_report_of_every_kind_of_cell() -> results.Report:
         diameter=np.float64(100.0),
         casing_diameter=float("nan"),
         tests=ags_miner._stored_tests(tests),
-        layers=soil,
+        soil_layers=ags_miner._stored_soil_layers(soil),
         density_layers=density,
     )
 
