@@ -1,16 +1,42 @@
 """``gex sync verify``: each held file never checked, checked against its blob.
 
-A file adopted into the mirror from a folder held before the sync (by
-``gex sync baseline``, which an earlier version had) was never checked against the
-blob NZGD's file store serves for it (its ``checked_at`` is NULL); a file
-the sync fetched was checked as it came. :func:`verify` makes one pass over
-the records that hold such a file, asking the API for each record's links
-and the file store for each such file's blob (a ``HEAD``), and notes what
+Some files of the mirror were there before the sync, and were never checked
+against the copy that NZGD's file store serves. ``gex sync verify`` goes
+through the records that hold such files, asks the file store what each
+file is (its length, and for most files its MD5), and notes what it found.
+A file that differs is only marked: the next ``gex sync run`` takes our copy
+to the archive and fetches the file again. A verify moves no file.
+
+Where it sits in a run: ``cli.py::sync_verify_command`` calls
+:func:`verify`, or :func:`abandon` for ``--abandon``. A verify is a run of
+its own kind, ``verify``, with its own folder under ``state/runs/``. It
+holds the sync's lock alone (``locks.hold``), and uses what it shares with
+``gex sync run`` (``sync/common.py``): the checks of the configuration, the
+key, the client of the API and the record of a stop. For each record it
+asks for the links (``record_links.Links``), checks each file
+(``check.check_held``), and applies the rule of ``sync/stops.py``; its
+report is written by ``sync/verify_report.py``.
+
+When you would change it: when the pass over the records must go in another
+way. How one file is judged is in ``sync/check.py``, not here.
+
+Be careful: a verify asks NZGD, as a run does: never give it without the
+word of the person you work for (rule 1 of ``AGENTS.md``). It waits for an
+unfinished run, but a run does not wait for it. The words of its refusals
+are headings of the recipe ``docs/tasks/recover-a-stopped-sync.md``. The
+tests are in ``tests/sync/test_verify.py``.
+
+The details follow. A file adopted into the mirror from a folder held before
+the sync (by ``gex sync baseline``, which an earlier version had) was never
+checked against the blob NZGD's file store serves for it (its ``checked_at`` is
+NULL); a file the sync fetched was checked as it came. :func:`verify` makes one
+pass over the records that hold such a file, asking the API for each record's
+links and the file store for each such file's blob (a ``HEAD``), and notes what
 it found by :func:`~geotech_extract.sync.check.check_held`: the same (the
-file's ``checked_at`` and ETag), an upload as it was (passed by, noted), or
-a file that differs, which is only *marked* to fetch: the next ``gex sync
-run`` takes its copy to the archive and fetches the file anew. A verify
-changes no file of the mirror, the archive or staging.
+file's ``checked_at`` and ETag), an upload as it was (passed by, noted), or a
+file that differs, which is only *marked* to fetch: the next ``gex sync run``
+takes its copy to the archive and fetches the file anew. A verify changes no
+file of the mirror, the archive or staging.
 
 **A call.** The configuration is checked as for a run (the source must be
 ``nzgd``, with ``source.root`` and ``source.types``); with no store, nothing

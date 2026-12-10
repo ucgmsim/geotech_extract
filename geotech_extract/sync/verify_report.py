@@ -23,6 +23,18 @@ stop. In this order:
 
 :func:`write_end` writes it at the end of a call and gives the call's one
 line; :func:`write_stopped`, at a stop.
+
+Where it sits in a run: ``sync/verify.py`` calls :func:`write_end` and
+:func:`write_stopped`, and :func:`counts` to say how far a verify is; it
+hands :func:`write_stopped` to ``common.abandon_run`` for ``--abandon``.
+This file reads the verify's events from the store, and uses the pieces of
+a report in ``sync/common.py``. When you would change it: to add a part or
+a line to the report of a verify.
+
+Be careful: ``sync/verify.py`` finds where a pass stands by the last record
+of the event :data:`EVENT_RECORD_CHECKED`, so never rename its kind
+(section 8 of ``docs/how-the-sync-works.md``). The report is stored, for a
+person to read. The tests are in ``tests/sync/test_verify.py``.
 """
 
 import logging

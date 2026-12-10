@@ -36,10 +36,10 @@ What it guarantees:
 The tests that pin it are in ``tests/test_locks.py``. How the sync uses it
 is pinned by ``tests/sync/test_reading.py``, ``tests/sync/test_status.py``
 and ``test_a_second_run_while_the_lock_is_held_is_refused`` in
-``tests/sync/test_run.py``. Be careful: the words of a refusal (``the lock
-<path> cannot be held exclusively now``, ``a process that left no note``)
-are quoted by the guides, some as headings of the recipes
-``docs/tasks/recover-a-stopped-sync.md`` and
+``tests/sync/test_run.py``. Be careful: the words of a refusal, such as
+``the lock <path> cannot be held exclusively now`` and
+``a process that left no note``, are quoted by the guides, some as
+headings of the recipes ``docs/tasks/recover-a-stopped-sync.md`` and
 ``docs/tasks/run-a-sync-and-a-build.md``: change the guides with them.
 Before you change this file, read "The lock and the sweep" in
 ``docs/how-the-sync-works.md``, and run the tests named here.

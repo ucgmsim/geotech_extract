@@ -1,14 +1,37 @@
 """Where a data source's mirror, archive and state live under one root, and whose they are.
 
-A sync writes and deletes files in the source's folder, ``<root>/<name>``.
-An account that could write in it, or in one of its folders, could put a
-symbolic link where the sync is about to write or delete, and have it write
-or delete the files of the account that runs the sync elsewhere. So every
-``gex sync`` command first refuses a source's folder that is not the
-caller's own, or that its group or others can write
-(:func:`refuse_others`), and makes what it makes writable and readable by
-the caller alone, and readable by its group (:func:`made_private`: a umask
-of 027, folders 750 and files 640).
+The sync keeps everything in one folder, ``<root>/nzgd/``: the mirror, the
+archive, staging, and ``state/`` with the store, the catalog, the lock and
+the folder of each run. The registry of ids of ``gex build-db`` is in
+``state/`` too. :class:`SourceLayout` names each of these places.
+This file also checks that those folders belong to the account that runs
+the sync, and that no other account can write in them. Start at
+:class:`SourceLayout`.
+
+Where it sits in a run: nearly every module of the sync, and the steps of
+a build that read the mirror or the catalog, find their places through
+:class:`SourceLayout` (:func:`source_layout` makes it from the
+configuration). ``gex sync run`` and ``gex sync verify`` call
+:func:`refuse_others` before they take the lock, and ``cli.py`` runs the
+``gex sync`` commands inside :func:`made_private`. This file reads the
+configuration, and calls nothing else of the sync but ``sync/errors.py``.
+
+When you would change it: when the sync needs a new folder or file in its
+folder.
+
+Be careful: real data lives at these places, and the recipes name them.
+Why the folders must be the caller's alone: rule 9 of
+``docs/methods/the-syncs-safeguards.md``. The tests are in
+``tests/sync/test_layout.py`` and ``tests/sync/test_ownership.py``.
+
+The details follow. A sync writes and deletes files in the source's folder,
+``<root>/<name>``. An account that could write in it, or in one of its folders,
+could put a symbolic link where the sync is about to write or delete, and have
+it write or delete the files of the account that runs the sync elsewhere. So
+every ``gex sync`` command first refuses a source's folder that is not the
+caller's own, or that its group or others can write (:func:`refuse_others`),
+and makes what it makes writable and readable by the caller alone, and readable
+by its group (:func:`made_private`: a umask of 027, folders 750 and files 640).
 """
 
 import os

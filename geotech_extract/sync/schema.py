@@ -21,8 +21,8 @@ needs a new schema version (section 8 of ``docs/how-the-sync-works.md``).
 The tests of the versions are in ``tests/sync/test_store.py``. Read "The
 store" in ``docs/how-the-sync-works.md`` before you change this file.
 
-The details follow. :class:`~geotech_extract.sync.store.Store` makes them
-in a new store (:data:`SCHEMA`), brings a store of an earlier version to this one
+The details follow. :class:`~geotech_extract.sync.store.Store` makes them in a
+new store (:data:`SCHEMA`), brings a store of an earlier version to this one
 (:data:`MIGRATIONS`), and refuses a store of any other version
 (:data:`SCHEMA_VERSION`). Version 2 is version 1 and the table ``staged``.
 

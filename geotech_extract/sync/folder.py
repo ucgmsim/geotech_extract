@@ -1,11 +1,31 @@
 """The source's folder: what the mirror holds, and the paths a plan names.
 
-A plan names a file by its path relative to the source's folder, with ``/``
-between the parts: ``mirror/<record>/<name>`` (:func:`place`, and its inverse
-:func:`stored_name_of`),
-``archive/<run>/...``, ``staging/<record>/<name>`` (:func:`staged_place`, where
-a file fetched for a place of the mirror waits). :func:`resolve` turns
-such a path into one under the source's folder, and refuses any other.
+A plan names each file by a short path inside the sync's folder, such as
+``mirror/<record>/<name>``. This file makes those paths, turns them into
+real paths (and refuses any path that would lead out of the folder), and
+reads the names in the mirror once for the comparison. Each record's files
+are in a folder named by the record's id.
+
+Where it sits in a run: the comparison (``sync/compare.py``) calls
+:func:`scan` and :func:`place`; the fetch, the apply (``sync/apply.py``,
+``sync/apply_run.py``, ``sync/backing.py``), the check of a held file, the
+plan and ``sync/rows.py`` use :func:`resolve`, :func:`staged_place` and the
+other names here. It calls nothing of the sync but ``sync/errors.py``.
+
+When you would change it: when the mirror must hold something that the
+sync was not built for, or a plan must name a new kind of place.
+
+Be careful: the words of the refusals of :func:`scan` are headings of the
+recipe ``docs/tasks/recover-a-stopped-sync.md``, such as
+``the mirror holds <name>, whose name is not UTF-8``. The tests are in
+``tests/sync/test_folder.py``.
+
+The details follow. A plan names a file by its path relative to the source's
+folder, with ``/`` between the parts: ``mirror/<record>/<name>``
+(:func:`place`, and its inverse :func:`stored_name_of`), ``archive/<run>/...``,
+``staging/<record>/<name>`` (:func:`staged_place`, where a file fetched for a
+place of the mirror waits). :func:`resolve` turns such a path into one under
+the source's folder, and refuses any other.
 
 :func:`scan` reads the names in the mirror once, and stops at what the sync
 was not built for: a mirror that is not a folder, a folder inside a folder

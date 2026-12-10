@@ -7,12 +7,12 @@ times of recent requests. Every write to it goes through :class:`Store`:
 no other code of the sync writes to it. Start at :class:`Store`.
 
 Where it sits in a run: ``sync/run.py::run`` and ``sync/verify.py::verify``
-open the store under the sync's lock (and so does ``--abandon``), and hand
-the open :class:`Store` to every part of the call: the limiter, the
-take-up, the listing, the comparison, the fetch, the apply, the catalog,
-the reports and the events. ``gex sync status`` does not use it: it reads the file by plain
-SQL (``sync/status.py``). This file calls ``sync/schema.py`` for the
-tables, ``sync/model.py`` for the rows, and ``credentials.redact``.
+open the store under the sync's lock (and so does ``--abandon``), and hand the
+open :class:`Store` to every part of the call: the limiter, the take-up, the
+listing, the comparison, the fetch, the apply, the catalog, the reports and the
+events. ``gex sync status`` does not use it: it reads the file by plain SQL
+(``sync/status.py``). This file calls ``sync/schema.py`` for the tables,
+``sync/model.py`` for the rows, and ``credentials.redact``.
 
 When you would change it: to keep something new for a run, or to read the
 store in a new way. A new table or column also needs a new schema version
@@ -45,14 +45,14 @@ renamed only with a new schema version (section 8 of
 this file, read "The store" in ``docs/how-the-sync-works.md``, and run
 ``tests/sync/test_store.py`` and ``tests/sync/test_run_whole.py``.
 
-The details follow. The store keeps what a run needs from the runs before it and from its own
-earlier attempts: the records of the source known by their ids and their
-files by record and file id, the listing a run has made so far, the plan
-of a run, the runs and what happened in them, and the times of recent
+The details follow. The store keeps what a run needs from the runs before it
+and from its own earlier attempts: the records of the source known by their ids
+and their files by record and file id, the listing a run has made so far, the
+plan of a run, the runs and what happened in them, and the times of recent
 requests to the API and the wait it last asked for, so that the rate limit
-holds across a restart. It never reads a clock: times are given
-by the caller, in UTC as ``YYYY-MM-DDTHH:MM:SSZ``, but for the times of
-requests, which are seconds since the epoch.
+holds across a restart. It never reads a clock: times are given by the caller,
+in UTC as ``YYYY-MM-DDTHH:MM:SSZ``, but for the times of requests, which are
+seconds since the epoch.
 
 Every method that writes commits before it returns, in one transaction. What
 SQLite refuses, a read or a write, and a value it cannot hold (a whole number

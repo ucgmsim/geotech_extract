@@ -21,26 +21,25 @@ Be careful: it is the mirror image of the comparison, as told below.
 and ``test_the_module_reads_no_store_folder_or_clock`` in
 ``tests/sync/test_rows.py`` pin this.
 
-The details follow. :func:`after` works out what the store is to know of a record and of each of
-its files once the run's actions for the record are carried out, some of
-them perhaps held back (a fetch whose file was not had, and what waits on
-it): from the record as the run's listing gave it, the rows the store has of
-it, its actions of the plan, each with whether it is carried out, and the
-files the run fetched. It is the mirror image of
-:func:`~geotech_extract.sync.compare.compare`: once its rows are in the
-store and the folder is as the actions carried out leave it, the next
-comparison of the same listing plans nothing for what was carried out and
-plans again what was not (a file not fetched as still to fetch), but in
-three cases: after an ARCHIVE found made without its FETCH, the file is to
-fetch without a copy, and the next plan may move its fetch's target and
-rename other held files; a record first missed, compared again on the same
-listing, is missed a second time and goes; and a held file that phase
-FETCH marked to fetch after the plan was made keeps its copy's row, and
-the next plan archives the copy under its id and fetches the file. It is
-pure: it reads no store, folder or clock, and logs nothing; the caller
-writes its rows (``Store.settle``) in the transaction that marks the
-actions done. Given its own result it gives it again, so that a record
-settled twice is settled alike.
+The details follow. :func:`after` works out what the store is to know of a
+record and of each of its files once the run's actions for the record are
+carried out, some of them perhaps held back (a fetch whose file was not had,
+and what waits on it): from the record as the run's listing gave it, the rows
+the store has of it, its actions of the plan, each with whether it is carried
+out, and the files the run fetched. It is the mirror image of
+:func:`~geotech_extract.sync.compare.compare`: once its rows are in the store
+and the folder is as the actions carried out leave it, the next comparison of
+the same listing plans nothing for what was carried out and plans again what
+was not (a file not fetched as still to fetch), but in three cases: after an
+ARCHIVE found made without its FETCH, the file is to fetch without a copy, and
+the next plan may move its fetch's target and rename other held files; a record
+first missed, compared again on the same listing, is missed a second time and
+goes; and a held file that phase FETCH marked to fetch after the plan was made
+keeps its copy's row, and the next plan archives the copy under its id and
+fetches the file. It is pure: it reads no store, folder or clock, and logs
+nothing; the caller writes its rows (``Store.settle``) in the transaction that
+marks the actions done. Given its own result it gives it again, so that a
+record settled twice is settled alike.
 
 An action is a file's if it carries the file's id; a ``MARK`` is always
 carried out. The rows are whole: every column that no rule below decides is

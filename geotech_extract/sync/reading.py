@@ -1,8 +1,32 @@
 """A step that reads a sync's mirror: the locks it holds, and the runs it waits for.
 
-A step of a build that reads the source's files (``gex extract``) must not
-read a mirror a sync is changing. Whose mirror a folder is, is told two ways,
-side by side:
+``gex extract`` reads the files of the mirror, and ``gex index`` reads the
+sync's catalog. No ``gex sync`` command may change them meanwhile. So the
+step holds the sync's lock shared for its whole length, and is refused
+while a run of the sync is half applied. Start at
+:func:`holding_the_mirrors_read`.
+
+Where it sits in a run: ``cli.py::_run_step`` holds
+:func:`holding_the_mirrors_read` around ``gex extract``;
+``cli.py::_holding_the_catalogs_read`` calls :func:`refuse_half_applied`
+for ``gex index``; the statements of a build (``statements.py``) use
+:func:`syncs_read` and :func:`cut_off_words`. This file calls
+``locks.hold``, ``source_places`` and ``sql.connect_writing_nothing``.
+
+When you would change it: when how a step holds a sync must change. A new
+step that reads the mirror needs no change here: ``cli.py::_run_step``
+holds the locks for a step given ``reads_source``.
+
+Be careful: ``cli.py::_holding_the_catalogs_read`` copies the loop of
+:func:`holding_the_mirrors_read` for the catalog: a change to how a step
+holds a sync goes into both (a comment in ``cli.py`` says so). The tests
+are in ``tests/sync/test_reading.py``, and
+``test_extract_is_refused_while_a_run_of_the_source_is_half_applied`` in
+``tests/test_cli.py``.
+
+The details follow. A step of a build that reads the source's files
+(``gex extract``) must not read a mirror a sync is changing. Whose mirror a
+folder is, is told two ways, side by side:
 
 - by ``source.root`` (``source_places.reads_the_mirror``): the files are the
   mirror under the root;

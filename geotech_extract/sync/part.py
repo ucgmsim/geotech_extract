@@ -12,11 +12,12 @@ it, in phase ``FETCH``. When you would change it: together with
 Be careful: a file is made new, and never written through a symbolic link
 at its name; ``tests/sync/test_part.py`` holds this.
 
-The details follow. :class:`Part` is what ``Blobs.download`` (``sync/blobs.py``) writes into: the
-blob as the 200 that began it described it (its length, ETag and MD5), the
-bytes of it had so far, and their SHA-256 and MD5, taken as they are
-written. The file is made new, never written through a link that was at its
-name, and once all of the blob is there it is flushed to disk and closed.
+The details follow. :class:`Part` is what ``Blobs.download``
+(``sync/blobs.py``) writes into: the blob as the 200 that began it described it
+(its length, ETag and MD5), the bytes of it had so far, and their SHA-256 and
+MD5, taken as they are written. The file is made new, never written through a
+link that was at its name, and once all of the blob is there it is flushed to
+disk and closed.
 """
 
 import base64

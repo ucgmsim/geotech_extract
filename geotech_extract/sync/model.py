@@ -4,6 +4,22 @@ A *listed* record or file is one as a run's listing gave it; a *known* one
 is what the store holds of it after the runs before. The words that a
 status, a kind of action, a kind of run or a phase can be are the constants
 below; the store's tables refuse any other.
+
+Where it sits in a run: nearly every module of the sync reads its
+constants and passes its records (:class:`Action`, :class:`Run`,
+:class:`KnownFile` and the others) from one to another; the store
+(``sync/store.py``) reads and writes them, and ``sync/schema.py`` makes
+its tables accept only these words. ``statements.py`` reads it too. It
+calls nothing of the package.
+
+When you would change it: when the sync needs a new phase, status or kind,
+or one of its classes needs a new field. A new word also needs a new schema
+version (``sync/schema.py``).
+
+Be careful: these words are stored in every store, and ``gex sync status``
+reads them back: a word is renamed only with a new schema version (section
+8 of ``docs/how-the-sync-works.md``). :data:`TAKEN_UP_WITHIN`, the 24 hours of
+the rule of taking up, is here; ``sync/take_up.py`` says the rule.
 """
 
 from collections.abc import Iterable, Mapping

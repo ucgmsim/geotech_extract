@@ -50,19 +50,17 @@ file, read
 ``tests/sync/test_apply_run.py`` and ``tests/sync/test_run_whole.py``.
 
 The details follow. :func:`carry_out` carries out the ``ARCHIVE`` and
-``RENAME`` actions of a run's plan that are not done. Given the fetches
-whose file is fetched (``fetched``), it also moves each such file in, from its place in staging
-(:func:`~geotech_extract.sync.folder.staged_place`), and holds back what
-cannot be carried out yet; without it, ``FETCH`` actions are left as they
+``RENAME`` actions of a run's plan that are not done. Given the fetches whose
+file is fetched (``fetched``), it also moves each such file in, from its place
+in staging (:func:`~geotech_extract.sync.folder.staged_place`), and holds back
+what cannot be carried out yet; without it, ``FETCH`` actions are left as they
 are, and ``MARK`` actions always. Nothing is deleted and nothing is
-overwritten: every move is made by
-:func:`~geotech_extract.fileio.move_new`, which refuses a name that exists;
-a file leaves the mirror only into the archive, at :func:`archive_place`;
-the only thing removed is a record's folder (of the mirror, or of staging)
-left empty. A symbolic link is
-moved as the link it is, never followed. :func:`check_plan` makes the same
-look at a plan as :func:`carry_out` makes before its first move, changing
-nothing.
+overwritten: every move is made by :func:`~geotech_extract.fileio.move_new`,
+which refuses a name that exists; a file leaves the mirror only into the
+archive, at :func:`archive_place`; the only thing removed is a record's folder
+(of the mirror, or of staging) left empty. A symbolic link is moved as the link
+it is, never followed. :func:`check_plan` makes the same look at a plan as
+:func:`carry_out` makes before its first move, changing nothing.
 
 **What is accepted.** An archive's source is ``mirror/<record>/<name>``, or,
 for a file of no record (:data:`~geotech_extract.sync.folder.NO_RECORD`),

@@ -1,12 +1,31 @@
 """The name a listed file is stored under in its record's folder of the mirror.
 
-The rule is the old downloader's, kept so that the names we hold stay as they
-are: a listed name keeps its letters and digits (``str.isalnum``), spaces,
-``-``, ``_`` and ``.``, and loses everything else, then the spaces at its
-end. A name the rule leaves empty, ``.`` or ``..``, ending in ``.part``
-(the mark of a file being written), or longer than 239 bytes in UTF-8 (a
-filesystem's 255, less the 16 of the ``.<8 hex>.moving`` a file is given
-while it is set aside to break a ring of renames) cannot be stored.
+NZGD gives each file a name, which may hold characters that a folder cannot
+hold, or the same name as another file of the record. This file gives each
+file the name it is stored under in the mirror: the listed name, cleaned,
+and made unique within its record's folder.
+
+Where it sits in a run: the comparison (``sync/compare.py``) calls
+:func:`stored_names` for each listed record, and plans a fetch or a rename
+under the names it gives. It calls nothing of the sync but its errors and
+``model.ListedFile``.
+
+When you would change it: when a run stops with ``UnstorableName``, a
+listed name that this rule cannot store even under the file's id. Every
+next call stops there until the code changes (``sync/errors.py``).
+
+Be careful: the names we hold follow this rule. A change of the rule gives
+held files other names, and the next plan renames them in the mirror. The
+tests are in ``tests/sync/test_names.py``.
+
+The details follow. The rule is the old downloader's, kept so that the names we
+hold stay as they are: a listed name keeps its letters and digits
+(``str.isalnum``), spaces, ``-``, ``_`` and ``.``, and loses everything else,
+then the spaces at its end. A name the rule leaves empty, ``.`` or ``..``,
+ending in ``.part`` (the mark of a file being written), or longer than 239
+bytes in UTF-8 (a filesystem's 255, less the 16 of the ``.<8 hex>.moving`` a
+file is given while it is set aside to break a ring of renames) cannot be
+stored.
 
 A run's comparison does not stop at a listed name the rule cannot store
 (``unstorable_by_id``): such a file is named by its file id, with the listed

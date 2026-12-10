@@ -18,9 +18,9 @@ Be careful: an old copy of the same bytes must never be taken for the file
 fetched. The tests whose names begin ``test_an_old_copy`` in
 ``tests/sync/test_apply_run.py`` pin this.
 
-The details follow. Phase ``FETCH`` notes each file it fetches whole into staging
-(``Store.note_fetched``). Before anything moves, :func:`judge` says, of each
-pending ``FETCH`` the run has noted, whether a file backs its note:
+The details follow. Phase ``FETCH`` notes each file it fetches whole into
+staging (``Store.note_fetched``). Before anything moves, :func:`judge` says, of
+each pending ``FETCH`` the run has noted, whether a file backs its note:
 
 - its staged copy (:func:`~geotech_extract.sync.fetch.staged`, which tests the
   length) has the noted SHA-256; each staged copy is read once a call;
