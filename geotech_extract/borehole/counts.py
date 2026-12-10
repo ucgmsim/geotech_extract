@@ -16,8 +16,8 @@ refusal the blows of the main drive hold. Rule 6 of
 docs/methods/boreholes-from-ags-files.md gives the evidence.
 
 Where it sits in a run: ``gex build-db`` calls :func:`reconcile` for every
-test of every borehole result, of an AGS file or of a PDF log
-(``db/boreholes.py``): its count and refusal are the ``n_value`` and the
+test that has a depth, of every borehole result, of an AGS file or of a PDF
+log (``db/boreholes.py``): its count and refusal are the ``n_value`` and the
 ``refusal`` of the table ``spt_test``. In the ``spt`` stage, the AGS miner
 calls it too, to compare tests as the database will; the AGS miner and
 ``pdf_log.py`` call :func:`says_refused`. This file reads the drives of

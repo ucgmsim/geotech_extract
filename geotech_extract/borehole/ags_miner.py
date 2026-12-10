@@ -1,11 +1,11 @@
 """Mine the AGS files of the borehole records.
 
 From the AGS file of each borehole record, the miner reads the record's own
-hole (its borehole): the SPT tests, with their totals read and reconciled
-(:mod:`geotech_extract.borehole.increments`), a test that the file writes as
-several rows once (:func:`_each_test_once`); the soil types and density
-terms of its layers; the hammer efficiency; the borehole and casing
-diameters; and its water readings
+hole (its borehole). It reads the SPT tests, and reads and reconciles their
+totals (:mod:`geotech_extract.borehole.increments`); a test that the file
+writes in several rows is read once (:func:`_each_test_once`). It also reads
+the soil types and density terms of the layers, the hammer efficiency, the
+borehole and casing diameters, and the water readings
 (:mod:`geotech_extract.borehole.groundwater`).
 
 Where it sits in a run: in the ``spt`` stage of ``gex extract``,

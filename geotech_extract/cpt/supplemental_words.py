@@ -6,9 +6,11 @@ a number with its unit, the depth that words state, a level, a collapse,
 the kind of level an origin names, and a label written with its value.
 
 Where it sits in a run: in the ``cpt`` stage, the reader of
-``supplemental.py`` calls these functions on the cells of each sheet. This
-file reads the words and labels of ``supplemental_labels.py``, and the units
-of ``names.py``.
+``supplemental.py`` calls these functions on the cells of each sheet.
+``supplemental_choice.choose`` reads the written value of a refused finding
+with ``_number``, so this file runs in ``gex curate`` too. This file reads
+the words and labels of ``supplemental_labels.py``, and the units of
+``names.py``.
 
 When you would change it: when a cell writes a number, a depth or a level
 in a form that is not read, as ``supplemental_unread.csv`` of

@@ -22,9 +22,13 @@ that the results do not hold yet. The miners, :func:`write`, :func:`read`
 and ``db/boreholes.py`` then change together.
 
 Be careful: the database side imports this file (``tests/db/test_layers.py``
-allows it), so it must not import a miner. A field that :func:`read` asks
-for and an earlier result lacks makes that result unreadable: the build
-then says to run ``gex extract --only spt`` again.
+allows it), so it must not import a miner. :func:`read` does not check that
+a result holds every field. A result written before a field was added stops
+the build with a ``KeyError`` if the field is of the result as a whole. If
+the field is a column of a test or of a layer, the value is read as empty,
+with no word. Only a file cut short, or one without its soil layers or
+their soil types, gives the advice to run ``gex extract --only spt`` again.
+After adding a field, run that stage again before the next build.
 """
 
 import json

@@ -20,8 +20,10 @@ Where it sits in a run: in the ``cpt`` stage, ``run.record_soundings`` calls
 :func:`ends_of_traces` on the rows of the report of the sheets, then
 :func:`read_record` with the sheets that the trace reader read.
 :func:`read_record` calls ``supplemental.read_sheet`` for each sheet and
-``supplemental_choice.choose``. ``run.extract_cpt_soundings`` opens the four
-files with :func:`writing_values` and writes each record in turn.
+``supplemental_choice.choose``. ``run.extract_cpt_soundings`` opens three of
+the files with :func:`writing_values` and writes each record in turn. The
+file of the cells not understood is written last, by
+``ValueWriters.write_unread``.
 ``gex build-db`` reads the values of each sheet and the findings.
 
 When you would change it: to add a column or a file of the values. A new
@@ -32,7 +34,7 @@ Be careful: the columns (``VALUE_COLUMNS``, ``RECORD_COLUMNS``,
 ``UNREAD_COLUMNS``) are those of stored files, and ``gex build-db`` reads
 the values of each sheet by their names. The values are read after the
 traces: the reader needs the depth at which each trace of a file ends, to
-refuse a level that is the depth of the test.
+refuse a level or a predrill depth that is the depth of the test.
 """
 
 import contextlib

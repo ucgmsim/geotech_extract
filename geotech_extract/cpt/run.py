@@ -12,8 +12,9 @@ Where it sits in a run: ``gex extract`` (``pipeline.extract``) calls
 (type ``SCP`` in the record index) with :func:`cpt_record_dirs`. For each
 record, :func:`record_soundings` calls ``record.process_one_record``, then
 ``supplemental_record.ends_of_traces`` and ``supplemental_record.read_record``.
-This file writes ``results/cpt_sheets.csv``, and the files of
-``results/supplemental_values/`` through ``supplemental_record.writing_values``;
+This file writes ``results/cpt_sheets.csv``, three files of
+``results/supplemental_values/`` through ``supplemental_record.writing_values``,
+and last the file of the cells not understood, by ``write_unread``;
 ``record.py`` writes the traces.
 
 When you would change it: to add a file of results to the stage. A new rule

@@ -7,9 +7,10 @@ step between the depths, the size of the cone resistance, the friction ratio
 and the pore pressure a water column can give.
 
 Where it sits in a run: ``record._read_sheet`` calls :func:`read_trace` with
-the table that ``tables.find_table`` found in a sheet. The trace it gives is
-stored in ``results/cpt_trace/``, and what it judged and noted goes to the
-report of the sheets.
+the table that ``tables.find_table`` found in a sheet. It asks
+``depth_scale.depth_factor`` what multiplies the depths to give metres. The
+trace it gives is stored in ``results/cpt_trace/``, and what it judged and
+noted goes to the report of the sheets.
 
 When you would change it: when a sheet gives a table, but its trace is
 wrong or refused (a placeholder that is not known, a unit judged wrongly).

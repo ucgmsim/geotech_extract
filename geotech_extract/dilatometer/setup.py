@@ -15,9 +15,10 @@ who did the work (the operator, the engineer, the client), and the sheet
 ``Test Information`` of the newer template holds nothing but such fields.
 
 Where it sits in a run: in the ``dilatometer`` stage, ``run._read_workbook``
-calls :func:`read_information` and :func:`read_setup` on each sheet that has
-no table and is not refused, and ``run._add_test`` calls
-:func:`calibrations_borne_out` and :func:`remarks` for each test taken.
+calls :func:`read_information`, and :func:`read_setup` where that finds
+nothing, on each sheet that has no table and is not refused.
+``run._add_test`` calls :func:`calibrations_borne_out` and :func:`remarks`
+for each test taken.
 ``ags.py`` makes the findings of a test of an AGS file with
 :func:`depth_finding` and :func:`level_finding`, and checks its units with
 :func:`units_that_hold`.
