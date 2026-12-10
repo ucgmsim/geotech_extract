@@ -2065,6 +2065,18 @@ Changes that alter what the package produces or how it is used.
 
 ### Added
 
+- `gex sync status` says how the sync stands, and what the next
+  `gex sync run` will do: the last run, its phase, whether it ended, stopped
+  or was interrupted and why, where its report, plan and log are, and the
+  configured `types` beside those of the last run that ended as done, with
+  the records listed of each. It asks NZGD nothing, needs no key and never
+  changes the store. The sync stands in one of nine states: `no_run_yet`,
+  `working`, `done`, `planned`, `ended_stopped`, `waits_for_a_person`,
+  `next_run_takes_it_up`, `next_run_ends_it` and `half_applied`; a line
+  `Do:` says what a person does in each. With `--json` it prints one JSON
+  object for a program (the README lists its keys), and, when the state
+  cannot be read, one object that says why; the exit status is 0 whenever
+  the state was read.
 - Each stage of `gex extract` states, when it ends, what its results were
   made from, in `results/statements/<stage>.json`: when it began and ended,
   the SHA-256 of the record index it read, the sync's last run that moved a
