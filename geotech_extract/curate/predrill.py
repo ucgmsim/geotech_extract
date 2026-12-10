@@ -7,6 +7,19 @@ contradicts the depth. Curation then takes a 0 stated for the sounding
 before it (:func:`rank_by`); the reader of the values, which chooses with no
 trace, takes a depth before a 0. A contradicted depth is kept where no 0
 and no depth that the trace does not contradict is stated beside it.
+
+Where it sits in a run: in ``gex curate``, ``curate/values.py`` ranks the
+depths stated for a sounding with :func:`rank_by` (passes 2 and 3:
+``values.predrill_by_the_trace`` and ``values.of_the_cluster``), and says
+why a depth was kept with :func:`contradiction` (``values.by_the_trace``).
+
+When you would change it: to change the rule or its limits ``ABOVE_M``,
+``FIRM_MPA`` and ``FIRM_SHARE``, which are not settings. Read rule 8 of
+docs/methods/curation.md first.
+
+Be careful: ``ENDS_ABOVE`` and ``FIRM_GROUND_ABOVE`` are stored words, in
+the column ``why`` of ``reports/curation/value_conflicts.csv``.
+``tests/curate/test_predrill.py`` holds the rule on made-up traces.
 """
 
 from collections.abc import Callable

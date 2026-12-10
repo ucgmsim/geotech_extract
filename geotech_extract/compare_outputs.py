@@ -1,12 +1,38 @@
 """Compare two folders of results, or two databases, and say what differs.
 
-``gex compare BEFORE AFTER`` calls :func:`compare`. It is how a change is
-checked: keep a copy of ``results/`` and ``databases/`` before the change,
-extract and build again, and compare the copy (A) with the new results or
-the new database (B). It writes nothing, and needs no right to write in the
-folders of A and B.
+It is how a change is checked: keep a copy of ``results/`` and
+``databases/`` before the change, extract and build again, and compare the
+copy (A) with the new results or the new database (B). The report has a
+line for each kind of result file, or for each table that differs, and
+names the records or the ids whose data differ. It writes nothing, and
+needs no right to write in the folders of A and B.
 
-How two folders of results are compared (:func:`compare_results`):
+Where it sits in a run: it is no step of a build. ``gex compare BEFORE
+AFTER`` (``cli.compare_command``) calls :func:`compare`, which calls
+:func:`compare_results` for two folders, :func:`compare_databases` for two
+databases, and :func:`compare_ids` with ``--ids-only``. It takes the kinds
+of extraction from ``pipeline.EXTRACT_KINDS`` and the names of result
+files and columns from ``result_files.py``, and opens each database with
+``sql.connect_writing_nothing``.
+
+When you would change it: when ``gex extract`` writes a new file or folder
+under ``results/``, give it a kind in ``KIND_OF``; when a table of a
+database gains a column that says when, or by which build, a row was made,
+add it to ``BUILD_COLUMNS``. Tests of ``tests/test_compare_outputs.py`` on
+the practice workspace fail until you do. The README section "Comparing
+two extractions: ``gex compare``" says what each line means.
+
+Be careful: the guides quote the lines that it prints, and tests of the
+guides hold the quotes (such as ``tests/test_practice_workspace.py``):
+change the words of a line with the guides. With ``values=False`` (the
+option ``--no-values``) no value of a file or a row may be printed, because
+a value can hold a person's name. ``Equal.`` says that the schema and the
+rows are equal, not that a file is sound: a damaged index of a database
+can leave it ``Equal.`` (``tests/test_compare_outputs.py`` holds this
+limit, which the README states).
+
+The details follow. How two folders of results are compared
+(:func:`compare_results`):
 
 - The files are paired by their names under ``results/``. Two files are
   equal when their bytes are equal. A ``.gz`` file is compared decompressed,

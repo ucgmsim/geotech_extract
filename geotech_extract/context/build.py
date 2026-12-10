@@ -1,4 +1,36 @@
-"""Pure logic for building nzgd_index.csv.gz from the API investigation catalog."""
+"""Make the rows of the record index from the catalog of the source.
+
+The functions here work on tables in memory: this file reads the catalog
+(:func:`load_catalog`) and writes no file. It places a record that is
+listed without a latitude and longitude by its northing and easting, gives
+place names to the records that have none yet in the location assignments,
+and joins the columns of the record index in their order
+(``INDEX_COLUMNS``). It also checks the new index against the one it
+replaces.
+
+Where it sits in a run: ``gex index`` calls ``pipeline.build_index``, which
+calls ``record_index.build_record_index``. That function calls the
+functions here, and writes the record index,
+``results/record_index.csv.gz``, and the location assignments. This file
+calls ``location.classify_locations`` for the place names, and
+``qcore.coordinates`` to turn a northing and easting into a latitude and
+longitude, and back.
+
+When you would change it: when the source lists the place of a record in
+another way, or when the catalog gains or loses a field (its fields are in
+``catalog_columns.py``; see docs/tasks/adapt-to-an-api-change.md).
+
+Be careful: the words ``LISTED_LATITUDE_AND_LONGITUDE`` and
+``LISTED_NORTHING_AND_EASTING`` are stored, in the column
+``position_origin`` of the record index and of the table ``record``.
+``db/shape.py`` holds the same words for that column: change both
+together. ``position_origin`` is the last of ``INDEX_COLUMNS``, so that the
+columns before it stand where they stood (``tests/context/test_build.py``).
+A record of the index replaced may not leave the new one
+(:func:`check_id_superset`), and a row of the location assignments that
+has a name may not change (:func:`update_sidecar`): both are refused with
+:class:`~geotech_extract.errors.PipelineError`.
+"""
 
 from collections.abc import Hashable
 from pathlib import Path

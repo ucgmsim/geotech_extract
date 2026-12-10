@@ -1,11 +1,37 @@
 """Write a CSV file of results that holds the rows of many records.
 
-pandas, left to itself, gives each column of a table one type, which it
-chooses from every value in the column. A column that holds the whole
-number 12 in the row of one record, and nothing in the row of another, is
-then a column of decimals, and 12 is written ``12.0``; without the other
-record, it is written ``12``. So the text of a record's row would change
-with the other records that a run reads.
+A stage of ``gex extract`` writes some of its results as one CSV file for
+all the records of a run. :func:`write_rows` writes each cell of such a file
+from its own value alone, so that the text of a record's row does not change
+with the other records that a run reads. The stage names its columns of
+whole numbers and its columns of decimals; every other value is written as
+it came.
+
+Where it sits in a run: three stages of ``gex extract`` call
+:func:`write_rows`. The ``spt`` stage writes its four files of AGS files
+with it (``borehole/ags_miner.py``), the ``velocity`` stage its two files
+(``velocity/run.py``), and the ``dilatometer`` stage its five files
+(``dilatometer/run.py``). It calls pandas, and ``fileio.atomic_path`` so
+that a file takes its name only when it is whole.
+
+When you would change it: when you add a column to one of these files
+(the details below say how to choose its kind), or when a stage writes a
+new file of many records: write it with :func:`write_rows`, not with
+pandas' own ``to_csv``.
+
+Be careful: these files are stored results. A change to how a value is
+written changes them, so it needs a person's decision and an entry in
+CHANGELOG.md (rule 8 of AGENTS.md). ``tests/files/test_tables.py`` holds,
+on made-up rows, that a row is written the same alone as beside other rows.
+It also fails when a module of the package calls ``to_csv`` and is not in
+its list ``LETS_PANDAS_WRITE``.
+
+The details follow. pandas, left to itself, gives each column of a table
+one type, which it chooses from every value in the column. A column that
+holds the whole number 12 in the row of one record, and nothing in the row
+of another, is then a column of decimals, and 12 is written ``12.0``;
+without the other record, it is written ``12``. So the text of a record's
+row would change with the other records that a run reads.
 
 :func:`write_rows` never lets pandas choose a column's type from its
 values. Each value is written as it came: a whole number as a whole

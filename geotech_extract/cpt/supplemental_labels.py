@@ -8,6 +8,34 @@ columns of a trace are listed: a label that is not listed is not read, so
 that nothing is stored whose meaning the sheet does not give. What the
 tables lack is reported (:class:`geotech_extract.cpt.supplemental.Unread`),
 so that they can grow from what the files hold.
+
+Where it sits in a run: this file holds tables and words, and reads no
+file. In ``gex extract``, the ``cpt`` stage reads a sheet by them
+(``supplemental.read_sheet``, with ``supplemental_words.py``) and chooses a
+record's values by them (``supplemental_choice.choose``); the
+``dilatometer`` stage takes its quantities and kinds
+(``dilatometer/setup.py``, ``dilatometer/ags.py``). ``gex build-db`` takes
+the kinds and the classes of a reason for the databases (``db/shape.py``,
+``db/findings.py``), ``gex curate`` chooses values with them
+(``curate/values.py``), and ``gex vs30`` the kinds of a groundwater level
+(``vs30/run.py``). This file imports only ``cells.compared``.
+
+When you would change it: when ``supplemental_unread.csv`` of
+``results/supplemental_values/`` shows a label or a wording that should be
+read. Add the label to ``LABELS`` as the recipe
+docs/tasks/add-a-column-name-or-layout.md shows (section "A new label of a
+supplemental value"). docs/methods/supplemental-cpt-values.md says why the
+labels are exact.
+
+Be careful: the names of the quantities, the kinds of a finding and the
+classes of ``REASONS`` are stored words. They stand in the files of
+``results/supplemental_values/``, and the kinds and classes in the
+databases too, where ``db/shape.py`` gives each its meaning
+(``tests/db/test_shape.py`` fails for a word without one). A new label
+changes what is read from the files: compare the results before and after,
+as the recipe does. ``gex build-db`` and ``gex curate`` import this file
+(``tests/db/test_layers.py`` allows it), so it must not import a reader of
+files.
 """
 
 import re
