@@ -97,6 +97,7 @@ The word after --state chooses how the sync stands:
 | `done` | The last run ended as done. | Nothing to recover: Part 1 of [Run a sync and a build](run-a-sync-and-a-build.md#practise-the-sync). |
 | `stopped-at-plan` | A run stopped at its plan, for a typo in `types`. | Section 5, step by step. |
 | `interrupted-in-fetch` | A run was stopped (Ctrl-C) while it fetched. | Section 1: the next run takes it up by itself. |
+| `interrupted-in-apply` | A run was stopped (Ctrl-C) as its apply began. | [The run stopped in its apply or its catalog](#the-run-stopped-in-its-apply-or-its-catalog): `gex sync run "$SYNC"` itself finishes the run, with no key and no network, on the practice sync too. |
 
 Then follow the page. These work on the practice sync as on the real one:
 `gex sync status "$SYNC"`, reading the report, the plan and the log,

@@ -75,7 +75,7 @@ python -m tests.sync.practice make <folder> --state <state>, in the
 folder of the repository, makes a practice sync: a workspace and a data
 folder `<root>/nzgd/`, made by real runs of the sync on a made-up NZGD
 that is part of the tests (`tests/sync/states.py`). The state says how the
-sync stands: done, stopped at its plan, or stopped in its fetch. The data
+sync stands: done, stopped at its plan, in its fetch or in its apply. The data
 folder holds the file practice-folder.txt, beside `state/`. `gex sync run`
 and `gex sync verify` never read the API key for such a folder: they are
 refused there, before they read it

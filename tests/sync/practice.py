@@ -51,7 +51,7 @@ from geotech_extract.sync.layout import made_private, source_layout
 from geotech_extract.workspace import Workspace
 from tests.sync import states
 
-STATES = ("done", "stopped-at-plan", "interrupted-in-fetch")
+STATES = ("done", "stopped-at-plan", "interrupted-in-fetch", "interrupted-in-apply")
 """The states ``make`` makes, each by real runs (``tests/sync/states.py``):
 
 - ``done``: one run, ended as done.
@@ -59,6 +59,9 @@ STATES = ("done", "stopped-at-plan", "interrupted-in-fetch")
   ``SPC`` for ``SCP``, which stops at its plan for two safeguards.
 - ``interrupted-in-fetch``: a run done, then a run interrupted (Ctrl-C) at
   the first file it fetched.
+- ``interrupted-in-apply``: a run done, then a run interrupted as its apply
+  began. ``gex sync run`` itself finishes it, with no key: a run half
+  applied asks NZGD nothing.
 """
 
 _NO_FOLDER = (

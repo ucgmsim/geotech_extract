@@ -509,6 +509,7 @@ def test_a_real_key_in_the_environment_never_reaches_a_practice_run(
         ("done", "done"),
         ("stopped-at-plan", "waits_for_a_person"),
         ("interrupted-in-fetch", "next_run_takes_it_up"),
+        ("interrupted-in-apply", "half_applied"),
     ],
 )
 def test_each_state_is_what_gex_sync_status_says(
@@ -541,6 +542,34 @@ def test_each_state_is_what_gex_sync_status_says(
         line.replace(plain_root, root) for line in lines_plain
     ]
     assert no_network.requests == []
+
+
+def test_the_real_command_finishes_a_run_interrupted_in_its_apply_with_no_key(
+    tmp_path: Path,
+    no_network: NoNetwork,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A run half applied is finished by gex sync run itself: it asks NZGD nothing.
+
+    So the practice of the page on a stop in the apply gives the real
+    command, with no key, on the practice folder.
+    """
+    folder = tmp_path / "practice"
+    workspace, layout = _make(folder, "interrupted-in-apply", capsys)
+    found = _status(workspace)[0]
+    assert (found["state"], found["practice"]) == ("half_applied", True)
+    marker = layout.root / common.PRACTICE_MARKER
+    monkeypatch.delenv(common.KEY_VARIABLE)
+
+    result = runner.invoke(app, ["sync", "run", str(workspace.root)])
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[-1].startswith(f"run {found['run']['name']}: ")
+    assert no_network.requests == []
+    assert _runs(layout) == [("done", ""), ("done", "")]
+    assert _status(workspace)[0]["state"] == "done"
+    assert marker.read_text(encoding="utf-8") == states.PRACTICE_TEXT
 
 
 # The pages: what they show on a practice sync is what the commands print.
