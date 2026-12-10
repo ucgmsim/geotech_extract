@@ -457,8 +457,21 @@ WHERE v.velocity_profile_id = 40000001
 ORDER BY v.reading_number;
 ```
 
-The practice workspace has no velocity profile, so this query gives no
-row there.
+For the profile 40000001 of the practice workspace, the first block is:
+
+```text
+source_record_id         1
+source_file              SCPT_1_Raw02.xlsx
+source_sheet             Seismic Data
+source_column            Vs (m/s)
+source_location          None
+source_kind              file of the investigation
+reading_number           1
+depth_m                  1.0
+velocity_m_per_s         150.0
+lower_bound_m_per_s      None
+upper_bound_m_per_s      None
+```
 
 - `source_column` is the header of the column of velocities, as the file
   writes it. `source_location` names the location and the test within an
@@ -485,8 +498,21 @@ WHERE m.dilatometer_id = 50000001
 ORDER BY m.reading_number;
 ```
 
-The practice workspace has no dilatometer test, so this query gives no
-row there.
+For the dilatometer test 50000001 of the practice workspace, the first
+block is:
+
+```text
+source_record_id         7
+source_file              SDMT_7_Raw01.xlsx
+source_sheet             DMT Data
+test_name                SDMT-01
+push                     1
+source_kind              file of the investigation
+reading_number           1
+depth_m                  0.2
+a_kpa                    100.0
+b_kpa                    300.0
+```
 
 - `test_name` is the name the file gives the test, as written; for an
   AGS file, the location. `push` says which push of the test the readings

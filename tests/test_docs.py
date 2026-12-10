@@ -12,7 +12,9 @@ its reader. The tests here check, in every document:
 - each ``python`` block compiles; each module it imports is there, and each
   name it takes from a module of the package or of its tests
   (``from geotech_extract.sync.common import read_key``) is in that module;
-  each ``read.<name>(`` in it is in ``read``. The scripts are not run;
+  each ``read.<name>(`` in it is in ``read``. The scripts are not run, but
+  for the first script of each recipe of ``RUN_FIRST_SCRIPT``: it runs on
+  the practice workspace, built, and prints what the page shows;
 - each ``py`` block is an excerpt of the code, not a script: it has at most
   six lines, one of them at least with a name in it, and the pointer
   nearest above it, in its section, names the definition that holds its
@@ -70,9 +72,10 @@ it stands (a column of the table the sentence names); a name in a fenced
 block other than ``sql``, ``python`` and a shell block, such as ``toml``;
 that a command a guide shows is not refused when it runs, though it parses
 (``--abandon`` with ``--plan-only``); a command of another program, such as
-``uv`` or ``git``; what a script of a guide does when it runs (none is run
-here), and whether a name a script uses, other than one it imports or
-``read.<name>``, is there; and anything a sentence says in words.
+``uv`` or ``git``; what a script of a guide does when it runs (only the
+first script of each recipe of ``RUN_FIRST_SCRIPT`` is run), and whether a
+name a script uses, other than one it imports or ``read.<name>``, is there;
+and anything a sentence says in words.
 """
 
 import ast
@@ -128,6 +131,11 @@ DOCUMENTS = [
         if path.relative_to(ROOT / "docs").parts[0] != "superpowers"
     ),
 ]
+RUN_FIRST_SCRIPT = [
+    ROOT / "docs" / "tasks" / "trace-a-value.md",
+    ROOT / "docs" / "tasks" / "add-a-column-name-or-layout.md",
+]
+"""The recipes whose first script is run on the practice workspace."""
 PAGES_NOT_YET_WRITTEN: set[str] = set()
 """Pages that the map already links but nobody has written yet, as paths from
 the root of the repository. A link to one of them is not a dead link. Whoever
@@ -1225,6 +1233,33 @@ def test_a_practice_command_of_a_guide_is_known() -> None:
                 if stop.code:
                     problems.append(f"{where}\n    {name} refuses these words")
     assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("recipe", RUN_FIRST_SCRIPT, ids=lambda recipe: recipe.name)
+def test_the_first_script_of_a_recipe_prints_what_the_page_shows(
+    recipe: Path, practice_built: Workspace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The first script of a recipe runs on the practice workspace, as the page shows.
+
+    The script names its workspace ``my-workspace``: the practice
+    workspace, built as docs/getting-started.md builds it, takes that
+    place. The first ``text`` block after the script is what the page says
+    it prints, and must stand in what it printed, its lines together;
+    ``...`` in it stands for any text.
+    """
+    blocks = _fenced_blocks(recipe)
+    first = next(
+        number for number, block in enumerate(blocks) if block.language == "python"
+    )
+    shown = next(block for block in blocks[first + 1 :] if block.language == "text")
+    script = blocks[first].text.replace("my-workspace", str(practice_built.root))
+    exec(compile(script, str(recipe), "exec"), {})  # noqa: S102
+    printed = capsys.readouterr().out
+    parts = shown.text.rstrip("\n").split("...")
+    pattern = ".*".join(re.escape(part) for part in parts)
+    assert re.search(pattern, printed, flags=re.DOTALL), (
+        f"{_name(recipe)}, line {shown.line}: the script printed\n{printed}"
+    )
 
 
 def test_a_name_of_a_guide_is_one_the_package_has(practice: SimpleNamespace) -> None:

@@ -80,7 +80,10 @@ The tests in `tests/test_docs.py` read the guides, the README and
 - each Python block: it must compile, and what it imports must be there,
   down to each name it takes from the package or its tests. A line such as
   `import sqlite3` in a sentence is checked the same way. The scripts are
-  not run;
+  not run, but for the first script of
+  [Trace a value](tasks/trace-a-value.md) and of
+  [Add a column name or a layout](tasks/add-a-column-name-or-layout.md):
+  each runs on the practice workspace, and must print what its page shows;
 - each excerpt of the code, a block marked py: it has at most six lines,
   and they must stand, together and as they are, in the definition that
   the pointer nearest above it names;

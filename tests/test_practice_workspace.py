@@ -8,10 +8,14 @@ column names is added. ``docs/getting-started.md`` shows how to build it.
 found.
 """
 
+import contextlib
 import os
 import re
+import shutil
+import sqlite3
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pandas as pd
@@ -39,6 +43,7 @@ from tests.test_docs import (
     _HEADING,
     _SHELL_LANGUAGES,
     GETTING_STARTED,
+    ROOT,
     Block,
     _command_lines,
     _fenced_blocks,
@@ -50,6 +55,8 @@ from tests.test_docs import (
 pytestmark = pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
 )
+
+RECIPE = ROOT / "docs" / "tasks" / "add-a-column-name-or-layout.md"
 
 
 def test_the_practice_workspace_has_a_record_with_files_for_every_kind(
@@ -82,6 +89,53 @@ def test_the_ninth_record_has_a_sheet_without_a_trace_and_a_label_not_read(
     unread = pd.read_csv(layout.supplemental_unread)
     assert unread["text"].tolist() == ["groundwater at:"]
     assert unread["examples"].str.startswith(f"{UNLISTED_HEADER}:").all()
+
+
+def test_the_combination_of_the_recipe_gives_the_sheet_of_the_ninth_record_a_trace(
+    practice_built: Workspace, tmp_path: Path
+) -> None:
+    """The steps of the recipe, on a copy: the sheet then gives a trace.
+
+    The combination is the one the recipe adds to the workspace's
+    ``config.toml``, read from the page. Each name is read for the
+    quantity of its place.
+    """
+    workspace = Workspace(tmp_path / "workspace")
+    shutil.copytree(practice_built.root, workspace.root)
+    added = next(
+        block.text
+        for block in _fenced_blocks(RECIPE)
+        if block.language == "toml" and "column_name_combinations" in block.text
+    )
+    combinations = tomllib.loads(added)["parameters"]["cpt"]["column_name_combinations"]
+    assert len(combinations) == 1
+    with workspace.config_path.open("a") as config:
+        config.write("\n" + added)
+
+    printed = {}
+    for arguments in (["extract", "--only", "cpt"], ["build-db"], ["curate"]):
+        command = [arguments[0], str(workspace.root), *arguments[1:]]
+        result = CliRunner().invoke(app, command)
+        assert result.exit_code == 0, result.output
+        printed[arguments[0]] = result.output
+
+    layout = Layout(workspace)
+    assert (layout.cpt_trace_dir / f"{UNLISTED_HEADER}.parquet").exists()
+    assert not (layout.failed_cpt_trace_dir / f"{UNLISTED_HEADER}.parquet").exists()
+    sheets = pd.read_csv(layout.cpt_sheets)
+    (sheet,) = sheets[sheets["nzgd_id"] == UNLISTED_HEADER].to_dict("records")
+    assert sheet["outcome"] == "trace"
+    headers = [sheet[f"{quantity}_header"] for quantity in ("depth", "qc", "fs", "u")]
+    assert headers == list(UNLISTED_COMBINATION)
+    # No id is retired, and the new sounding stands after curation.
+    assert "retired=0" in printed["build-db"]
+    with contextlib.closing(
+        sqlite3.connect(f"file:{layout.curated_db}?mode=ro", uri=True)
+    ) as con:
+        records = con.execute(
+            "SELECT r.source_record_id FROM cpt AS c JOIN record AS r USING (record_id)"
+        ).fetchall()
+    assert (str(UNLISTED_HEADER),) in records
 
 
 def test_the_practice_command_makes_it_and_points_to_the_guide(

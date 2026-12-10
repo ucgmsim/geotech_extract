@@ -33,16 +33,26 @@ in a header. Other layouts, such as a table in another place or in another
 form, need a change of the code: see
 [Where this page ends](#where-this-page-ends).
 
-The example on this page is a made-up workbook of record 40, whose header
-is:
+The example on this page is record 9 of the practice workspace, a made-up
+CPT record (see [Getting started](../getting-started.md#4-what-each-record-is)).
+The header of its workbook is:
 
 ```text
-Penetration (m) | Cone tip resistance (MPa) | Sleeve resistance (MPa) | Pore pressure u2 (MPa)
+Practice depth (m) | Practice cone resistance (MPa) | Practice sleeve friction (MPa) | Pore pressure u2 (MPa)
 ```
 
-None of these four names is a listed name of its quantity, so the sheet
-gives no trace. The outputs on this page come from a made-up workspace
-that holds this workbook. Your numbers will differ.
+The first three names are made up, and no combination lists the four
+together, so the sheet gives no trace. The outputs on this page come from
+a copy of the practice workspace, built, in a folder named `my-workspace`.
+To try the steps on it, make the practice workspace and build it as
+[Getting started](../getting-started.md) shows. Then copy it, and run the
+steps in the folder that holds the copy:
+
+```bash
+cp -r ~/gex-practice/workspace my-workspace
+```
+
+On your own workspace, your records and numbers will differ.
 
 ## Steps
 
@@ -77,14 +87,19 @@ You see three lines for each sheet that gave no trace. Among them are the
 lines of the sheet of the example:
 
 ```text
-40 CPT_40_Raw01.xlsx CPT Results
+9 CPT_9_Raw01.xlsx Data
    reason: no row names two of the depth, the cone resistance and the sleeve friction
-   header: Penetration (m) | Cone tip resistance (MPa) | Sleeve resistance (MPa) | Pore pressure u2 (MPa)
+   header: Practice depth (m) | Practice cone resistance (MPa) | Practice sleeve friction (MPa) | Pore pressure u2 (MPa)
 ```
 
+In the practice workspace, the other sheets of the list are the sheets of
+velocities of records 1, 2 and 6. They hold no CPT table, and that is
+right.
+
 `header` holds the cells of the row that came nearest to a header, joined
-by ` | `. Keep the list: you compare with it in step 5. This page is for
-three reasons:
+by ` | `. It is empty (`nan`) when no cell of the sheet names a quantity:
+then open the file to read its header. Keep the list: you compare with it
+in step 5. This page is for three reasons:
 
 - `no row names two of the depth, the cone resistance and the sleeve friction`
 - "the header names no cone resistance" (or no depth, or no sleeve
@@ -129,12 +144,12 @@ pressure, give `""` as the fourth name. Give only the pore pressure at the
 shoulder of the cone (u2): the package stores no other. The example gives:
 
 ```text
-["penetration", "cone tip resistance", "sleeve resistance", "pore pressure u2"]
+["practice depth", "practice cone resistance", "practice sleeve friction", "pore pressure u2"]
 ```
 
 A name can stand for one quantity only. Search
 `geotech_extract/resources/defaults.toml` and the `config.toml` of your
-workspace for each of your names, with its quotes (`"penetration"`). If a
+workspace for each of your names, with its quotes (`"practice depth"`). If a
 name is listed there in another place of a combination, it stands for
 another quantity: do not use it (see [If it refuses](#if-it-refuses)). In
 the example, only `"pore pressure u2"` is listed already. It is listed in
@@ -168,13 +183,16 @@ the workspace come after those of the package.
   in your combination (step 2). A wrong combination there is read wrongly
   in every later build of every workspace.
 
+For the practice workspace, use its `config.toml`: the names of the
+example are made up, and must never go into the package's list.
+
 **In the workspace.** Add these lines at the end of
 `my-workspace/config.toml`:
 
 ```toml
 [parameters.cpt]
 column_name_combinations = [
-  ["penetration", "cone tip resistance", "sleeve resistance", "pore pressure u2"],
+  ["practice depth", "practice cone resistance", "practice sleeve friction", "pore pressure u2"],
 ]
 ```
 
@@ -191,7 +209,7 @@ where it was seen:
 
 ```text
   # Seen in a workbook of record <NZGD id>.
-  ["penetration", "cone tip resistance", "sleeve resistance", "pore pressure u2"],
+  ["<depth>", "<cone resistance>", "<sleeve friction>", "<pore pressure>"],
 ```
 
 The record's [NZGD's id](../glossary.md#nzgds-id) is enough. Do not
@@ -238,8 +256,8 @@ once, for the very first build, and never again. So do not add
 `--first-build` here. You see two lines, such as:
 
 ```text
-as_extracted.db: Summary(records=15, soundings=14, boreholes=0, profiles=0, dilatometers=0, findings=21, retired=0, tests_without_a_depth=0, layers_without_a_top=0)
-site_context.db: {'record_place_name': 15, 'model': 5, 'record_model_value': 75}
+as_extracted.db: Summary(records=8, soundings=3, boreholes=2, profiles=5, dilatometers=2, findings=14, retired=0, tests_without_a_depth=0, layers_without_a_top=0)
+site_context.db: {'record_place_name': 7, 'model': 5, 'record_model_value': 40}
 ```
 
 `retired` must be 0. `soundings` counts the soundings of
@@ -277,7 +295,7 @@ from pathlib import Path
 import pandas as pd
 
 WORKSPACE = "my-workspace"
-NZGD_ID = 40  # NZGD's id of the record of your sheet
+NZGD_ID = 9  # NZGD's id of the record of your sheet
 
 # The header that the package took for each quantity, from the report of the sheets,
 # and what it judged and noted of the sheet.
@@ -306,50 +324,38 @@ pressure. `nan` means an empty cell. For the example, with the right
 combination:
 
 ```text
-CPT_40_Raw01.xlsx CPT Results trace
-   depth  Penetration (m)
-   qc     Cone tip resistance (MPa)
-   fs     Sleeve resistance (MPa)
+CPT_9_Raw01.xlsx Data trace
+   depth  Practice depth (m)
+   qc     Practice cone resistance (MPa)
+   fs     Practice sleeve friction (MPa)
    u      Pore pressure u2 (MPa)
    judged: nan | notes: nan
-                               Depth      qc      fs       u
-file_name         sheet_name
-CPT_40_Raw01.xlsx CPT Results   0.41  5.7715  0.0325  0.0195
+                             Depth     qc      fs       u
+file_name        sheet_name
+CPT_9_Raw01.xlsx Data         0.41  13.95  0.2085  0.0198
 ```
 
-With `"sleeve resistance"` in the second place and
-`"cone tip resistance"` in the third, the sheet also gives a trace, and
-nothing refuses it. But the columns are exchanged:
+With `"practice sleeve friction"` in the second place and
+`"practice cone resistance"` in the third, the sheet also gives a trace,
+and nothing refuses it. But the columns are exchanged:
 
 ```text
-CPT_40_Raw01.xlsx CPT Results trace
-   depth  Penetration (m)
-   qc     Sleeve resistance (MPa)
-   fs     Cone tip resistance (MPa)
+CPT_9_Raw01.xlsx Data trace
+   depth  Practice depth (m)
+   qc     Practice sleeve friction (MPa)
+   fs     Practice cone resistance (MPa)
    u      Pore pressure u2 (MPa)
-   judged: nan | notes: nan
-                               Depth      qc      fs       u
-file_name         sheet_name
-CPT_40_Raw01.xlsx CPT Results   0.41  0.0325  5.7715  0.0195
+   judged: fs was converted from kPa to MPa | notes: the header gives the sleeve friction in mpa, but its values are a thousand times too large for that
+                             Depth      qc     fs       u
+file_name        sheet_name
+CPT_9_Raw01.xlsx Data         0.41  0.2085  0.014  0.0198
 ```
 
 The headers are the check: each must be the column of its quantity in the
-sheet. Do not judge by the sizes alone: where a column seems to be in kPa
-the package divides it by 1000, and an exchanged pair can then look right.
-In another made-up workbook, whose sleeve friction is about 0.2 MPa, the
-same wrong order gives a cone resistance 14 times the sleeve friction:
-
-```text
-CPT_40_Raw01.xlsx CPT Results trace
-   depth  Penetration (m)
-   qc     Sleeve resistance (MPa)
-   fs     Cone tip resistance (MPa)
-   u      Pore pressure u2 (MPa)
-   judged: fs was converted from kPa to MPa | notes: the header gives the sleeve friction in mpa, but its values are a thousand times too large for that
-                               Depth      qc      fs       u
-file_name         sheet_name
-CPT_40_Raw01.xlsx CPT Results   3.05  0.1998  0.0143  0.0547
-```
+sheet. Do not judge by the sizes alone. Here the package took the cone
+resistance for a sleeve friction in kPa, and divided it by 1000. The
+exchanged pair then looks right: a cone resistance 15 times the sleeve
+friction.
 
 If `judged_conversions` or `notes` say a value is a thousand times too
 large, that a unit is in doubt, or that the rows were not in order of
@@ -369,8 +375,8 @@ prints nothing:
 
 ```text
 Files my-workspace-before/results/cpt_sheets.csv and my-workspace/results/cpt_sheets.csv differ
-Only in my-workspace/results/cpt_trace: 40.parquet
-Only in my-workspace-before/results/failed_cpt_trace: 40.parquet
+Only in my-workspace/results/cpt_trace: 9.parquet
+Only in my-workspace-before/results/failed_cpt_trace: 9.parquet
 Files my-workspace-before/results/statements/cpt.json and my-workspace/results/statements/cpt.json differ
 ```
 
@@ -445,27 +451,29 @@ and run it again:
 python compare_databases.py
 ```
 
-For the example, `curated.db` shows only the new sounding:
+For the example, `curated.db` shows only the new sounding and its
+record. The lines that begin with spaces are left out here:
 
 ```text
-cpt: 0 rows only before, 1 rows only after, 6 rows before and 7 after
-cpt_reading: 0 rows only before, 40 rows only after, 210 rows before and 250 after
-cpt_trace_source: 0 rows only before, 1 rows only after, 6 rows before and 7 after
-id_registry: 0 rows only before, 1 rows only after, 28 rows before and 29 after
-value_source: 0 rows only before, 1 rows only after, 6 rows before and 7 after
+cpt: 0 rows only before, 1 rows only after, 1 rows before and 2 after
+cpt_reading: 0 rows only before, 40 rows only after, 40 rows before and 80 after
+cpt_trace_source: 0 rows only before, 1 rows only after, 1 rows before and 2 after
+id_registry: 0 rows only before, 2 rows only after, 18 rows before and 20 after
+record: 0 rows only before, 1 rows only after, 7 rows before and 8 after
 ```
 
-The row of `value_source` is expected too: a sheet that now gives a trace
-can also give its supplemental values to the new sounding. In the
-example, the sheet states a groundwater level under `Water level (m)`.
-Its finding was in `finding` before the change; now the new sounding
-takes its value.
+The rows of `record` and `id_registry` are expected too. Record 9 had no
+test before, so the databases did not hold it; now they hold it, with a
+new `record_id`. A sheet that now gives a trace can also give its
+supplemental values to the new sounding: then `value_source` has new rows
+too.
 
 `as_extracted.db` shows the same five tables, with more rows before and
 after, because it holds every reading before curation.
 
-Under each line, up to three of the rows are printed: they all have the
-new `cpt_id`. A row "only before" means that a value of another test
+Under each line, up to three of the rows are printed: they are rows of
+the new sounding (its `cpt_id`) or of its record (its `record_id`). A row
+"only before" means that a value of another test
 changed, or that a test is gone. Look at each such row before you use the
 databases. The script does not see one change: a value that is the same,
 but now comes from another finding. To see the findings of one test, use
@@ -522,7 +530,13 @@ for its quantity. The labels are not a setting: they are the table
    Each row is a kind of cell that was not understood: `text` is the cell
    in lower case, with each number written as `#`; `records` counts the
    records that hold it; `examples` names a few of them, as
-   `<NZGD id>:<file>[<sheet>]`.
+   `<NZGD id>:<file>[<sheet>]`. In the practice workspace, the file holds
+   one row, the label of record 9:
+
+   ```text
+   records,cells,under_label,text,examples
+   1,1,,groundwater at:,9:CPT_9_Raw01.xlsx[Data]
+   ```
 2. Keep a copy of the results, the databases and the reports (step 3
    above).
 3. Add an entry to `LABELS`: the label in lower case, without a closing
@@ -530,11 +544,11 @@ for its quantity. The labels are not a setting: they are the table
    it in the table. The class
    `geotech_extract/cpt/supplemental_labels.py::Label` explains each part
    of an entry. Write a comment that says where it was seen, as in step 4.
-   For a made-up label cell `Groundwater at:`, with `7` in the cell to its
-   right, in a text file of record 1, the two lines are:
+   For the label cell `Groundwater at:` of record 9 of the practice
+   workspace, with `7` in the cell to its right, the two lines are:
 
    ```text
-       # Seen in a text file of record 1.
+       # Seen in a workbook of record 9.
        "groundwater at": _groundwater(),
    ```
 
@@ -547,7 +561,10 @@ for its quantity. The labels are not a setting: they are the table
    settings. In step 8, the first `diff -rq` lists `statements/cpt.json`
    and the files of `supplemental_values/`. `compare_databases.py` lists
    the new rows of `finding`. It lists rows of `value_source` and of the
-   table of the test only where the new value was chosen.
+   table of the test only where the new value was chosen. On the practice
+   workspace, it also lists a new row of `record` and of `id_registry`:
+   record 9 had nothing in the databases before. When you have tried it
+   there, take the two lines out of `LABELS` again.
 
 ## If it refuses
 
@@ -622,7 +639,7 @@ What to do: run step 5, then step 6.
 You see:
 
 ```text
-Error: this build would retire 14 of the 14 ids of kind cpt that the last build held, more than 5%: the results of a stage are not whole, or what a reading is known by has changed. If the readings are truly gone, build again and allow it: `gex build-db --allow-mass-retirement`.
+Error: this build would retire 2 of the 2 ids of kind cpt that the last build held, more than 5%: the results of a stage are not whole, or what a reading is known by has changed. If the readings are truly gone, build again and allow it: `gex build-db --allow-mass-retirement`.
 ```
 
 The cause: the extraction lost tests. After a change on this page, this
