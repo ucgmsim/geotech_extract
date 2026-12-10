@@ -1095,7 +1095,9 @@ began holds no record.
 
 What to do: leave the option out. With a file that holds no record,
 `gex index` then places every record anew from the boundary files, as
-the option does.
+the option does. The message of the refused run names another way: move
+the file that it began, which holds no record, away, and give the option
+again. Both end with the same file.
 
 The message also says to start afresh only if the assignments of the last
 build are lost. If they are, read
