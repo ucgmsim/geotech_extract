@@ -63,6 +63,7 @@ runner = CliRunner()
 KEYS = (
     "format",
     "data_folder",
+    "practice",
     "state",
     "needs_a_person",
     "working_now",

@@ -1456,6 +1456,7 @@ one is added.
 |---|---|
 | `format` | The version of these keys: 1. |
 | `data_folder` | The source's folder, `<root>/nzgd`. |
+| `practice` | `true` if it is a practice data folder: it holds the file practice-folder.txt, as the folders of made-up records that python -m tests.sync.practice makes do. `gex sync run` and `gex sync verify` never read the key for it, and the text says so in a line after `Data folder:`. |
 | `state` | One of the states above. |
 | `needs_a_person` | `true` if a person must look before the next run can get on. |
 | `working_now` | `true` if a `gex sync` command holds the source's lock alone now. |

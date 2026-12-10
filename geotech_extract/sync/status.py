@@ -94,6 +94,7 @@ rules for a program name the same number."""
 KEYS = (
     "format",
     "data_folder",
+    "practice",
     "state",
     "needs_a_person",
     "working_now",
@@ -497,6 +498,7 @@ def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
     return {
         "format": FORMAT,
         "data_folder": str(layout.root.resolve()),
+        "practice": os.path.lexists(layout.root / common.PRACTICE_MARKER),
         "state": None,
         "needs_a_person": None,
         "working_now": False,
@@ -1177,9 +1179,10 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     Each line begins with what it is about: ``Data folder:``, ``State:``,
     ``Readers:``, ``Run:``, ``Why:``, ``Types:`` (with the lines under it,
     indented), ``Next:``, ``Do:``, ``Report:``, ``Plan:``, ``Log:`` and
-    ``Read:``. A line that has nothing to say is left out. No line names an
-    option that carries out or ends a run: ``Why:`` gives the stop's first
-    sentence only.
+    ``Read:``. A line that has nothing to say is left out. On a practice data
+    folder (``practice``), a line after ``Data folder:`` says so, and names
+    the practice command. No line names an option that carries out or ends
+    a run: ``Why:`` gives the stop's first sentence only.
 
     Parameters
     ----------
@@ -1192,7 +1195,13 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
         The lines, without their newlines.
     """
     run = status["run"]
-    lines = [f"Data folder: {status['data_folder']}", f"State: {_state_words(status)}"]
+    lines = [f"Data folder: {status['data_folder']}"]
+    if status["practice"]:
+        lines.append(
+            "This is a practice data folder: the steps that ask NZGD run with"
+            " python -m tests.sync.practice run."
+        )
+    lines.append(f"State: {_state_words(status)}")
     if status["readers"]:
         lines.append(
             f"Readers: {_holders_words(status['readers'])}. They read the mirror"

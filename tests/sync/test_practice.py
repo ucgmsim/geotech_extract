@@ -1,4 +1,4 @@
-"""The practice data folder: the real commands never read the key for it.
+"""The practice data folder, and ``python -m tests.sync.practice``.
 
 A practice data folder is a made-up sync, made by real runs on the made-up
 NZGD of ``tests/sync/`` (``tests/sync/states.py``), and marked by the file
@@ -6,14 +6,20 @@ NZGD of ``tests/sync/`` (``tests/sync/states.py``), and marked by the file
 ``gex sync verify`` are refused on it where they would read the key, before
 any run is begun or taken up: no request can reach NZGD. The commands that
 ask NZGD nothing (``gex sync status``, ``gex sync run --abandon``) work on it
-as on real data.
+as on real data. The practice command (``tests/sync/practice.py``) makes such
+a folder in a chosen state, and gives the steps that ask NZGD on it, against
+the made-up NZGD.
 
 Every test here sets ``NZGD_API_KEY`` to a made-up key, and gives the
 commands a transport that fails at any request: no test asks the network
 anything or reads a real key.
 """
 
+import json
+import os
+import shutil
 import sqlite3
+import unittest.mock
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, closing
 from pathlib import Path
@@ -25,11 +31,13 @@ from typer.testing import CliRunner, Result
 from geotech_extract.cli import app
 from geotech_extract.config import load_config
 from geotech_extract.sync import common
+from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.layout import SourceLayout, source_layout
-from geotech_extract.sync.transport import Response
+from geotech_extract.sync.transport import KEY_HEADER, Response
 from geotech_extract.workspace import Workspace
-from tests.sync import states
-from tests.sync.fake_api import START
+from tests.sync import practice, states
+from tests.sync.fake_api import KEY, START
+from tests.sync.fake_blobs import FakeSite
 
 NOW = START
 """When the last run of each practice folder of the tests began."""
@@ -194,3 +202,326 @@ def test_abandon_on_a_practice_folder_needs_no_key(
     assert "State: the last run was ended as stopped (abandoned by hand)." in (
         status.stdout.splitlines()
     )
+
+
+# The practice command: python -m tests.sync.practice.
+
+
+def _make(
+    folder: Path, state: str, capsys: pytest.CaptureFixture[str]
+) -> tuple[Workspace, SourceLayout]:
+    """Make a practice folder with the practice command, as a person does."""
+    assert practice.main(["make", str(folder), "--state", state]) == 0
+    assert capsys.readouterr().out == (
+        f"Made a practice sync in {folder}, state {state}: the workspace"
+        f" {folder / 'workspace'} and the data folder {folder / 'data' / 'nzgd'}"
+        " (marked as practice: gex sync never reads the API key for it). Next:"
+        f" gex sync status {folder / 'workspace'}\n"
+    )
+    return Workspace(folder / "workspace"), _layout(folder)
+
+
+def _runs(layout: SourceLayout) -> list[tuple[str, str]]:
+    """Each run of kind run, in order: its phase, and its note."""
+    uri = f"file:{layout.store}?mode=ro&immutable=1"
+    with closing(sqlite3.connect(uri, uri=True)) as con:
+        rows = con.execute(
+            "SELECT phase, note FROM run WHERE kind = 'run' ORDER BY run_id"
+        ).fetchall()
+    return [(phase, note or "") for phase, note in rows]
+
+
+def _status(workspace: Workspace) -> tuple[dict[str, Any], list[str]]:
+    """What gex sync status says of a workspace: its JSON, and its lines."""
+    as_json = runner.invoke(app, ["sync", "status", str(workspace.root), "--json"])
+    assert as_json.exit_code == 0, as_json.output
+    as_lines = runner.invoke(app, ["sync", "status", str(workspace.root)])
+    assert as_lines.exit_code == 0, as_lines.output
+    return json.loads(as_json.stdout), as_lines.stdout.splitlines()
+
+
+PRACTICE_LINE = (
+    "This is a practice data folder: the steps that ask NZGD run with"
+    " python -m tests.sync.practice run."
+)
+"""The line of gex sync status for a practice data folder."""
+
+
+def test_the_practice_run_goes_on_through_the_fake(
+    tmp_path: Path, no_network: NoNetwork, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "practice"
+    workspace, layout = _make(folder, "interrupted-in-fetch", capsys)
+    assert _status(workspace)[0]["state"] == "next_run_takes_it_up"
+
+    assert practice.main(["run", str(folder)]) == 0
+
+    printed = capsys.readouterr().out
+    name = _status(workspace)[0]["run"]["name"]
+    assert printed == (
+        f"run {name}: 2 files fetched, 1 archived, 0 renamed; the report is"
+        f" {layout.run_dir(name) / 'report.txt'}\n"
+    )
+    assert _runs(layout) == [("done", ""), ("done", "")]
+    found, lines = _status(workspace)
+    assert (found["state"], found["practice"]) == ("done", True)
+    assert PRACTICE_LINE in lines
+    assert (layout.mirror / "8").is_dir()
+    assert no_network.requests == []
+    marker = layout.root / common.PRACTICE_MARKER
+    assert marker.read_text(encoding="utf-8") == states.PRACTICE_TEXT
+
+
+def test_the_typo_state_is_the_recipe_example(
+    tmp_path: Path, no_network: NoNetwork, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "practice"
+    workspace, layout = _make(folder, "stopped-at-plan", capsys)
+    found = _status(workspace)[0]
+    name = found["run"]["name"]
+    plan = (layout.run_dir(name) / "plan.tsv").read_text(encoding="utf-8")
+
+    assert practice.main(["run", str(folder)]) == 1
+
+    error = capsys.readouterr().err.splitlines()[-1]
+    assert error.startswith(f"Error: run {name} stops at its plan, which trips 2")
+    for words in (
+        "records with files in the mirror that left the configured types",
+        "no record of type SPC is listed",
+    ):
+        assert words in error
+        assert words in found["run"]["stop_words"]
+    assert found["configured_types"] == ["DMT", "RC", "SPC"]
+    # Section 5 of the recipe: seven files of the four CPT records to archive.
+    archived = [line for line in plan.splitlines() if "\tarchive\t" in line]
+    assert len(archived) == 7
+    assert all(line.endswith("\trecord left the configured types") for line in archived)
+    assert _runs(layout) == [("done", ""), ("plan", "")]
+    assert no_network.requests == []
+
+
+def test_a_practice_run_with_types_mended_ends_the_waiting_run_and_ends_done(
+    tmp_path: Path, no_network: NoNetwork, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "practice"
+    workspace, layout = _make(folder, "stopped-at-plan", capsys)
+    config = workspace.config_path.read_text(encoding="utf-8")
+    workspace.config_path.write_text(config.replace('"SPC"', '"SCP"'), "utf-8")
+
+    assert practice.main(["run", str(folder), "--plan-only"]) == 0
+    assert practice.main(["run", str(folder)]) == 0
+
+    assert _runs(layout) == [
+        ("done", ""),
+        ("stopped", "the configured types changed"),
+        ("planned", ""),
+        ("done", ""),
+    ]
+    assert no_network.requests == []
+
+
+def _another_root(folder: Path) -> Path:
+    """A practice folder whose config.toml names another sync's data folder."""
+    other = folder.parent / "other"
+    states.build(other, "done", now=NOW)
+    practice_folder = folder
+    states.build(practice_folder, "done", now=NOW, practice=True)
+    config = practice_folder / "workspace" / "config.toml"
+    text = config.read_text(encoding="utf-8")
+    config.write_text(text.replace('"../data"', f'"{other / "data"}"'), "utf-8")
+    return other
+
+
+def _no_marker(folder: Path) -> Path:
+    states.build(folder, "done", now=NOW)
+    return folder
+
+
+def _marker_with_other_words(folder: Path) -> Path:
+    states.build(folder, "done", now=NOW, practice=True)
+    marker = folder / "data" / "nzgd" / common.PRACTICE_MARKER
+    marker.write_text("made up by hand\n", encoding="utf-8")
+    return folder
+
+
+def _marker_a_folder(folder: Path) -> Path:
+    states.build(folder, "done", now=NOW)
+    (folder / "data" / "nzgd" / common.PRACTICE_MARKER).mkdir()
+    return folder
+
+
+def _marker_a_link(folder: Path) -> Path:
+    states.build(folder, "done", now=NOW)
+    made = states.mark_as_practice(folder.parent / "elsewhere")
+    (folder / "data" / "nzgd" / common.PRACTICE_MARKER).symlink_to(made)
+    return folder
+
+
+def _an_empty_folder(folder: Path) -> Path:
+    folder.mkdir()
+    return folder
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        pytest.param(_no_marker, id="no marker"),
+        pytest.param(_another_root, id="a marker, but another root"),
+        pytest.param(_marker_with_other_words, id="a marker of other words"),
+        pytest.param(_marker_a_folder, id="a marker that is a folder"),
+        pytest.param(_marker_a_link, id="a marker that is a link"),
+        pytest.param(_an_empty_folder, id="an empty folder"),
+    ],
+)
+def test_the_practice_command_refuses_a_folder_it_did_not_make(
+    tmp_path: Path,
+    no_network: NoNetwork,
+    capsys: pytest.CaptureFixture[str],
+    make: Callable[[Path], Path],
+) -> None:
+    folder = tmp_path / "practice"
+    looked_at = make(folder)
+    before = _tree(tmp_path)
+
+    with unittest.mock.patch.object(sync_run, "run") as run:
+        assert practice.main(["run", str(folder), "--allow-large-plan"]) == 1
+
+    assert capsys.readouterr().err == (
+        f"Error: {folder} is not a practice folder made by python -m"
+        " tests.sync.practice make (there is no data/nzgd/practice-folder.txt, or"
+        " its config.toml names another root): this command never runs on real"
+        " data\n"
+    )
+    assert not run.called
+    assert _tree(tmp_path) == before
+    assert looked_at.exists()
+    assert no_network.requests == []
+
+
+def test_the_practice_command_makes_its_folder_only_in_a_new_or_empty_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    taken = tmp_path / "taken"
+    taken.mkdir()
+    (taken / "notes.txt").write_text("my notes\n", encoding="utf-8")
+    a_file = tmp_path / "a-file"
+    a_file.write_text("", encoding="utf-8")
+
+    assert practice.main(["make", str(taken), "--state", "done"]) == 1
+    assert capsys.readouterr().err == (
+        f"Error: {taken} is not empty: a practice sync is made in a new or empty"
+        " folder, and nothing is written over\n"
+    )
+    assert practice.main(["make", str(a_file), "--state", "done"]) == 1
+    assert capsys.readouterr().err == (
+        f"Error: {a_file} is a file, not a folder: a practice sync is made in a"
+        " new or empty folder\n"
+    )
+    for command in (["make", " ", "--state", "done"], ["run", ""]):
+        assert practice.main(command) == 1
+        assert capsys.readouterr().err == (
+            'Error: no folder was given. If you wrote "$PRACTICE_SYNC", the name'
+            " PRACTICE_SYNC is perhaps not set in this terminal: give its line"
+            " again, as the recipe shows\n"
+        )
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["a-file", "taken"]
+    assert [path.name for path in taken.iterdir()] == ["notes.txt"]
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert practice.main(["make", str(empty), "--state", "done"]) == 0
+
+
+def test_a_make_that_stops_leaves_the_marker(
+    tmp_path: Path, no_network: NoNetwork, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "practice"
+    interrupted = KeyboardInterrupt("made up: interrupted in the first listing")
+
+    with (
+        unittest.mock.patch.object(sync_run, "list_all", side_effect=interrupted),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        practice.main(["make", str(folder), "--state", "done"])
+
+    layout = _layout(folder)
+    marker = layout.root / common.PRACTICE_MARKER
+    assert marker.read_text(encoding="utf-8") == states.PRACTICE_TEXT
+    assert _runs(layout) == [("list", "")]
+    workspace = str(folder / "workspace")
+    result = runner.invoke(app, ["sync", "run", workspace])
+    assert _one_line(result) == _refusal(layout)
+    assert no_network.requests == []
+    found = json.loads(
+        runner.invoke(app, ["sync", "status", workspace, "--json"]).stdout
+    )
+    assert (found["practice"], found["state"]) == (True, "next_run_takes_it_up")
+
+
+def test_a_real_key_in_the_environment_never_reaches_a_practice_run(
+    tmp_path: Path,
+    no_network: NoNetwork,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sites: list[FakeSite] = []
+    made_up_site = states._site
+
+    def recorded(*arguments: Any) -> FakeSite:
+        site = made_up_site(*arguments)
+        sites.append(site)
+        return site
+
+    monkeypatch.setattr(states, "_site", recorded)
+    folder = tmp_path / "practice"
+
+    _make(folder, "done", capsys)
+    assert practice.main(["run", str(folder)]) == 0
+
+    asked = [request for site in sites for request in site.nzgd.requests]
+    assert len(sites) == 2
+    assert asked
+    assert {request.headers[KEY_HEADER] for request in asked} == {KEY}
+    # The key of this process is as it was.
+    assert os.environ[common.KEY_VARIABLE] == MADE_UP_KEY
+    assert no_network.requests == []
+    assert _runs(_layout(folder)) == [("done", ""), ("done", "")]
+
+
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [
+        ("done", "done"),
+        ("stopped-at-plan", "waits_for_a_person"),
+        ("interrupted-in-fetch", "next_run_takes_it_up"),
+    ],
+)
+def test_each_state_is_what_gex_sync_status_says(
+    tmp_path: Path,
+    no_network: NoNetwork,
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+    said: str,
+) -> None:
+    folder = tmp_path / "practice"
+    workspace, layout = _make(folder, state, capsys)
+    # The same folder without its marker: a sync like any other.
+    plain = tmp_path / "plain"
+    shutil.copytree(folder, plain)
+    (plain / "data" / "nzgd" / common.PRACTICE_MARKER).unlink()
+
+    found, lines = _status(workspace)
+    found_plain, lines_plain = _status(Workspace(plain / "workspace"))
+
+    assert set(practice.STATES) <= set(states.STATES)
+    assert (found["state"], found["practice"]) == (said, True)
+    assert found_plain["practice"] is False
+    assert lines[:2] == [f"Data folder: {layout.root.resolve()}", PRACTICE_LINE]
+    assert PRACTICE_LINE not in lines_plain
+    root, plain_root = str(folder), str(plain)
+    assert json.dumps({**found, "practice": False}) == json.dumps(found_plain).replace(
+        plain_root, root
+    )
+    assert [line for line in lines if line != PRACTICE_LINE] == [
+        line.replace(plain_root, root) for line in lines_plain
+    ]
+    assert no_network.requests == []

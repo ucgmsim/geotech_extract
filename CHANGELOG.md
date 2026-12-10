@@ -2136,7 +2136,12 @@ Changes that alter what the package produces or how it is used.
   `gex sync verify` never read the API key for it: where they would read
   it, they are refused, in one line that says so and names the practice
   command, before any run is begun or taken up, so nothing is asked of
-  NZGD. On every other folder they do what they did.
+  NZGD. On every other folder they do what they did. `gex sync status`
+  says whether the data folder is one: the key `practice` of its JSON, and
+  a line after `Data folder:`. The practice command of the tests,
+  `python -m tests.sync.practice`, makes such a folder in a chosen state,
+  and gives the steps that ask NZGD on it against the made-up NZGD of the
+  tests, for the guides.
 - `gex sync status` says how the sync stands, and what the next
   `gex sync run` will do: the last run, its phase, whether it ended, stopped
   or was interrupted and why, where its report, plan and log are, and the
