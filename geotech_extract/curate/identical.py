@@ -5,6 +5,32 @@ investigation uploaded twice, wherever they are listed. Two borehole
 records with the same SPT tests are one borehole only if nothing says they
 are two: the boreholes of one site can come out of their files with the
 same tests, and a log can be filed a second time far away.
+
+Where it sits in a run: passes 4 and 5 of ``gex curate``
+(``run._run_the_passes``) call :func:`merge` for the soundings, then for
+the boreholes, each time before ``near.merge``. A sounding is known by the
+fingerprint of its readings (``picture.Readings.fingerprint``), a log of
+SPT tests by :func:`compute_trace_hash`. Each group of records that share a
+test is merged by :func:`apply`, which ``curate/near.py`` calls too: it asks
+``survivor.choose`` which record stands, has ``values.fill_from`` give the
+sounding that stands what a copy states and it lacks, and records each fold
+and each merge in the state. :func:`fold_copies` and
+:func:`same_in_two_records` serve ``curate/profiles.py`` and
+``curate/dilatometers.py``.
+
+When you would change it: to merge borehole records within another
+distance or on fewer readings, change ``max_distance_m`` or
+``min_readings`` under ``[parameters.curation.identical.same_borehole]``.
+Why each rule is so: docs/methods/curation.md, rules 3 and 4.
+
+Be careful: why two records with the same readings are not merged is
+stored, in words, in the column ``reason`` of
+``reports/curation/not_merged.csv`` (``NOT_MERGED_COLUMNS``). The
+fingerprint, and the ``folded_copies`` that show a pair, are stored in the
+``evidence`` of ``merged_record`` and ``merged_test``.
+``tests/curate/test_small_pieces.py``
+pins what :func:`compute_trace_hash` takes for equal: nothing and
+not-a-number are one, and a number is never equal to words.
 """
 
 import hashlib

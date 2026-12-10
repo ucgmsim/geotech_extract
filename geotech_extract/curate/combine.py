@@ -11,6 +11,24 @@ released databases, and a combined file has none of them. Put with the
 tests, they make a file of another role (``combined with vs30 estimates``),
 of the shape of :mod:`geotech_extract.vs30.shape`: every table of a combined
 file, made and filled as in one, and the four tables of the estimates.
+
+Where it sits in a run: ``gex combine`` calls :func:`combine` (through
+:func:`geotech_extract.pipeline.combine`), and ``gex combine --with-vs30``
+calls it with the file of the estimates too. It checks what each file is
+(``schema.require``, ``schema.identity``), makes the new file with
+``schema.create`` (with the estimates, ``schema.create_shaped``), copies
+the tables into it with SQL (:func:`_copy`), and checks the result with
+``schema.shape_faults``.
+
+When you would change it: when a table of the curated database or of the
+site context must not be copied whole. A new table of the curated database
+is copied by itself; one of the site context is copied for the records that
+the curated database holds, so it needs a ``record_id``.
+
+Be careful: a combined file is made new, and never written over. A file
+without the estimates must be what it always was:
+``tests/curate/test_combine.py`` holds that its SQL and its description of
+itself are those of ``schema.create`` for the role ``combined``.
 """
 
 import sqlite3

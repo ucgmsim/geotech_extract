@@ -1,11 +1,33 @@
 """Curate an as-extracted database: the passes in their order, then the database.
 
-``gex curate`` calls :func:`curate` (through
-:func:`geotech_extract.pipeline.curate`). It reads ``as_extracted.db``,
-runs the passes below in this order, and writes ``curated.db`` and the
-reports of ``reports/curation/``. Each pass decides on what the passes
-before it left, so the order of the passes is part of the result. The
-passes are:
+Curation makes the database with one row for each physical test. It reads
+``as_extracted.db``, runs the passes listed below in this order, and writes
+``curated.db`` and the reports of ``reports/curation/``. Each pass decides
+on what the passes before it left, so the order of the passes is part of
+the result.
+
+Where it sits in a run: ``gex curate`` calls :func:`curate` (through
+:func:`geotech_extract.pipeline.curate`). :func:`_run_the_passes` reads the
+picture of the database (``picture.read``) into one ``State`` and calls
+each pass in turn, from ``quality.apply`` to ``dilatometers.consolidate``;
+each records its decisions in the state. :func:`curate` then has
+``write.write`` write the database, and writes the reports itself.
+
+When you would change it: to add a pass, or to move one; a rule within a
+pass is changed in the file of that pass. Read docs/methods/curation.md
+first: it says why each rule is the way it is. docs/changing-the-code.md
+("A rule of curation") says what to run after.
+
+Be careful: nothing is written until every pass has ended. Then the
+database and the reports are written under temporary names, and put in
+place together: all of them, or none (:func:`_written_together`). The
+functions that do this (``_written_together``, ``_put_in_place``,
+``_keep_aside``) make sure that a run that fails leaves what was there
+before; ``tests/curate/test_run.py`` pins it. The columns of the reports,
+such as ``CONFLICT_COLUMNS``, are stored words: docs/tasks/trace-a-value.md
+and the README name them.
+
+The details follow. The passes, in their order:
 
 1. the quality filter (a flat trace is rejected, a flat pore pressure is
    held empty);
@@ -31,12 +53,6 @@ passes are:
 
 No record is merged or left out for its velocity profiles or its
 dilatometer tests: they follow their record.
-
-Nothing is written until every pass has ended. Then the database and the
-reports are written under temporary names, and put in place together: all
-of them, or none (:func:`_written_together`). Be careful with the functions
-that do this (``_written_together``, ``_put_in_place``, ``_keep_aside``):
-they make sure that a run that fails leaves what was there before.
 """
 
 import csv

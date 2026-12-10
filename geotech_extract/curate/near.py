@@ -6,6 +6,27 @@ records are taken for one investigation if they are listed near each
 other, their days and names do not speak against it, and a test of each
 agrees with one of the other within the tolerance over nearly all of the
 shorter of the two.
+
+Where it sits in a run: passes 4 and 5 of ``gex curate``
+(``run._run_the_passes``) call :func:`merge` for the soundings, then for
+the boreholes, each time after ``identical.merge``. It finds the pairs of
+records listed within the radius of each other, says how alike each pair is
+(:func:`features`: ``traces.best_trace_score`` for soundings,
+``traces.best_paired_score`` for logs of SPT tests), and merges each group
+of records that match through ``identical.apply``.
+
+When you would change it: the limits of a match are settings, under
+``[parameters.curation.near_identical]`` (``spatial_radius_m``,
+``date_window_days``, ``name_similarity_min``, ``trace_score_max``,
+``containment_frac``). Why the pass is as it is: docs/methods/curation.md,
+rule 3.
+
+Be careful: the likeness of each pair that matched (the keys that
+:func:`features` gives) is stored in the ``evidence`` of ``merged_record``
+and ``merged_test``, with the rule ``near-identical readings``. The report
+``reports/curation/near_identical_calibration_<kind>.csv`` gives the same
+keys as columns: ``run._LIKENESS`` must name each of them, or the report
+cannot be written.
 """
 
 import datetime as dt

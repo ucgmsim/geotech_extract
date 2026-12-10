@@ -6,6 +6,24 @@ record, and what each sheet holds; and what was decided: the tests that
 were rejected or folded into another, the records that were merged, the
 channels held empty, the values a sounding was given from another sheet.
 Nothing here writes a database.
+
+Where it sits in a run: ``run._run_the_passes`` makes one :class:`State`
+of the picture (``picture.read``) and gives it to every pass of
+``gex curate``. A pass changes it only through its methods, such as
+:meth:`State.reject`, :meth:`State.fold`, :meth:`State.merge` and
+:meth:`State.give`. When every pass has ended, ``write.write`` writes what
+it holds into ``curated.db``, and ``values.standing_rows`` makes the rows
+of ``value_conflicts.csv`` of its ``conflicts``.
+
+When you would change it: when a pass makes a new kind of decision. Its
+table is declared in ``db/shape.py`` and written by ``curate/write.py``.
+
+Be careful: a record is merged once, and never into a record that is
+merged or rejected: :meth:`State.merge` raises otherwise, and
+``curate/write.py`` refuses a database in which a merged record points at
+one that does not stand. The order of ``conflicts`` is the order of the
+rows of ``value_conflicts.csv``. ``tests/curate/test_state.py`` pins these
+rules.
 """
 
 from collections.abc import Callable, Mapping

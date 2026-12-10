@@ -5,12 +5,13 @@ Each sheet holds what it states itself. Where sheets are brought together
 them is chosen as the reader of the values chooses among the findings of a
 record (:func:`geotech_extract.cpt.supplemental_choice.choose`): the better kind
 first (a measured level before a stated one), then the sheet that has the
-trace, then the value most sheets hold. An assumed or estimated level has
-columns of its own and is never chosen as the groundwater level. A predrill
-depth is ranked by the trace of the sounding where there is one
-(:mod:`geotech_extract.curate.predrill`).
+trace, then the value most sheets hold, then the first sheet. An assumed
+or estimated level has columns of its own and is never chosen as the
+groundwater level. A predrill depth is ranked by the trace of the sounding
+where there is one (:mod:`geotech_extract.curate.predrill`).
 
-The passes of curation call these functions, each from its own pass:
+Where it sits in a run: the passes of ``gex curate`` call these functions,
+each from its own pass:
 
 - :func:`predrill_by_the_trace` from
   :func:`geotech_extract.curate.run._run_the_passes`, just after the quality
@@ -25,9 +26,28 @@ The passes of curation call these functions, each from its own pass:
   report ``value_conflicts.csv``.
 
 :mod:`geotech_extract.summary` calls :func:`among` too: it chooses the values
-of each record again for the summary.
+of each record again for the summary. The choice is made by the rule of the
+reader of the values (``supplemental_choice.choose``); a predrill depth is
+ranked by ``predrill.rank_by``, and a sheet of values is weighed with the
+sounding that ``ties.weighed_with`` gives.
 
-The words of this module:
+When you would change it: when a value beside a sounding should be taken
+from other sheets, or in another order. Read docs/methods/curation.md
+(rules 6 to 8) first, and section 9 of docs/tasks/trace-a-value.md, which
+follows a value back through these functions.
+
+Be careful: the words that say why a value was kept are stored. They are
+the constants ``BY_THE_TRACE``, ``OF_THE_TRACE``, ``OF_MOST_SHEETS``,
+``THE_FIRST``, ``KEPT_BY_THE_SOUNDING`` and ``NOT_GIVEN``, and the words of
+``_BY_RANK``. Curation writes them to the column ``why`` of
+``reports/curation/value_conflicts.csv``. The order of ``_GROUPS`` sets the
+order of the rows that one cluster adds to ``value_conflicts.csv``. The last
+kind of each group is the kind of a value whose sheet names none of the
+group's kinds: it decides how that value ranks. ``tests/curate/test_values.py``
+pins ``_GROUPS`` field by field; a change of it needs a CHANGELOG entry and
+the proof that AGENTS.md (rule 8) asks for.
+
+The details follow. The words of this module:
 
 - A *sheet* (:class:`geotech_extract.curate.picture.Sheet`) is one sheet of a
   file of a record. A sheet that gave a trace has a ``cpt_id``. A *sheet of
@@ -49,15 +69,6 @@ The words of this module:
   Curation folds into the sounding that stands the copies that match it and
   lie within its depths; a copy that reaches above or below it stays a
   sounding.
-
-Be careful: the words that say why a value was kept are stored. They are
-the constants ``BY_THE_TRACE``, ``OF_THE_TRACE``, ``OF_MOST_SHEETS``,
-``THE_FIRST``, ``KEPT_BY_THE_SOUNDING`` and ``NOT_GIVEN``, and the words of
-``_BY_RANK``. Curation writes them to the column ``why`` of
-``reports/curation/value_conflicts.csv``. The order of ``_GROUPS`` sets the
-order of the rows that one cluster adds to ``value_conflicts.csv``. The last
-kind of each group is the kind of a value whose sheet names none of the
-group's kinds: it decides how that value ranks.
 """
 
 from collections import Counter

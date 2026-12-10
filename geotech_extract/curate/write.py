@@ -7,6 +7,27 @@ decisions go into the curation tables. It takes its place only when it has
 passed its checks, one of which is that every id of the as-extracted
 database resolves: to a row, to the test it was folded into, or to the
 reason it was left out.
+
+Where it sits in a run: ``run.curate`` calls :func:`write` once every pass
+of ``gex curate`` has ended, with a temporary name for the database;
+``run._written_together`` then puts it in place with the reports. It makes
+the empty database with ``schema.create``, attaches ``as_extracted.db``
+read-only and copies from it, links each value of a sounding to the finding
+that gave it by the rule of ``db/findings.py`` (``findings.column_of``,
+``findings.is_the_value_of``), and checks the result with
+``schema.shape_faults`` and :func:`_unresolved`.
+
+When you would change it: when curation makes a new kind of decision, or
+``db/shape.py`` gives ``borehole`` a new column. The columns of a borehole
+are named here one by one; those of the other tables are taken from the
+shape.
+
+Be careful: the evidence of each decision is written as JSON with its keys
+in order (``_json``; ``tests/curate/test_write.py``). A finding stays under
+the record it was read under, also where that record was merged
+(docs/methods/curation.md, rule 9). The tables ``retired_id`` and
+``id_registry`` are copied whole from ``as_extracted.db``, so that an id
+can be looked up in either database.
 """
 
 import json

@@ -2,14 +2,33 @@
 
 Curation decides on a picture of the database held in memory: its records,
 the sheets of its soundings, the readings of its boreholes, its velocity
-profiles and its dilatometer tests. The readings of the soundings (77
-million of them) are read when a pass asks for a trace.
+profiles and its dilatometer tests. The readings of the soundings are read
+only when a pass asks for a trace (:class:`Readings`), and only the traces
+used last are kept in memory (``_TRACES_KEPT``).
 
 A *sheet* is what the passes weigh for a sounding: a sheet with a trace (a
 sounding, with the values of its own sheet as its row holds them), or a
 sheet that only gives values, which has no row of its own in a database.
 The values of such a sheet are made from its findings as the extraction
 makes those of a sounding's sheet.
+
+Where it sits in a run: ``run._run_the_passes`` calls :func:`read` once,
+at the start of ``gex curate``, and makes one :class:`Readings` after the
+quality filter. ``gex summary`` reads the sheets here too
+(``summary.py`` calls :func:`read_sheets`). To make the values of a sheet
+of values it calls ``supplemental_choice.choose`` of the CPT stage, and to
+find the labels of a sheet's values, ``findings.is_the_value_of``.
+
+When you would change it: when a pass needs something of
+``as_extracted.db`` that the picture does not hold.
+
+Be careful: everything is held in the order of the source
+(:func:`source_order`), never in the order of the ids, and a tie in a
+decision of curation is broken by it; ``tests/curate/test_picture.py``
+pins the orders. The values of a sheet of values are made as the CPT stage
+makes those of a sounding's sheet: both call ``supplemental_choice.choose``.
+Of the stages, this file may import only ``cpt.supplemental`` and
+``cpt.supplemental_choice`` (``tests/db/test_layers.py``).
 """
 
 import hashlib
