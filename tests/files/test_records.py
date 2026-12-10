@@ -60,3 +60,29 @@ def test_the_file_is_read_whole_unless_asked_in_chunks(
 
     (options,) = given
     assert options["low_memory"] is low_memory
+
+
+@pytest.mark.parametrize("empty_only", [True, False])
+@pytest.mark.parametrize("in_chunks", [False, True])
+@pytest.mark.parametrize("name", ["01", "1.50", "12", "1e3", "True"])
+def test_a_name_is_read_as_its_text_alone_as_among_other_names(
+    tmp_path: Path, empty_only: bool, in_chunks: bool, name: str
+) -> None:
+    """A name pandas would take for a number, or for true, stays the name.
+
+    In the whole index the names of the other records are text, so pandas
+    leaves every name as it is written. An index of the record alone must
+    give the same name: the stages match it with the names in the files.
+    """
+    head = "nzgd_id,Type,TypeDisplay,InvestigationId\n"
+    whole = tmp_path / "whole.csv"
+    whole.write_text(f"{head}1,SCP,Cone,CPT-01\n2,BH,Borehole,{name}\n")
+    alone = tmp_path / "alone.csv"
+    alone.write_text(f"{head}2,BH,Borehole,{name}\n")
+
+    for path in (whole, alone):
+        index = records.read_index(path, empty_only=empty_only, in_chunks=in_chunks)
+        assert index["InvestigationId"].tolist()[-1] == name
+        assert index["Type"].tolist()[-1] == "BH"
+        assert index["TypeDisplay"].tolist()[-1] == "Borehole"
+        assert index["nzgd_id"].tolist()[-1] == 2
