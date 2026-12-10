@@ -161,7 +161,9 @@ EXTRACT_KINDS = tuple(stage.kind for stage in _STAGES)
 _BOUNDARY_KEYS = ("district_boundaries", "suburb_boundaries")
 # The rasters of the models, by their settings under [context.models], in
 # the order of the models: dict.fromkeys keeps each name once, at its first
-# place, so the raster of two models is named once.
+# place, so the raster of two models is named once. A model added with a
+# raster of its own also needs a field of context.rasters.ModelRasters and
+# its sampling there (sample_model_columns), or gex index stops.
 _MODEL_KEYS = tuple(dict.fromkeys(model.raster for model in shape.MODELS))
 
 
