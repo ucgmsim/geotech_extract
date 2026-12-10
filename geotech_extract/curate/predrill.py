@@ -10,9 +10,10 @@ and no depth that the trace does not contradict is stated beside it.
 """
 
 from collections.abc import Callable
-from typing import Protocol
 
 import numpy as np
+
+from geotech_extract.cpt.supplemental import Finding
 
 ABOVE_M = 0.1
 """How far in metres a reading lies above a predrill depth to be above it,
@@ -29,17 +30,6 @@ FIRM_SHARE = 0.5
 """The share of the readings above a depth, of those with a cone resistance,
 that read firm ground where the trace contradicts the depth: at least half.
 Fewer are loose fill or soft ground, which a hole may hold."""
-
-
-class Stated(Protocol):
-    """A finding of the predrill depth, as the reader of the values makes it
-    (:class:`geotech_extract.cpt.supplemental.Finding`): only its value is
-    read here, so that curation's judgment loads nothing of the stage."""
-
-    @property
-    def value(self) -> float | None:
-        """The depth stated, in metres; None for a finding without one."""
-        ...
 
 
 ENDS_ABOVE = "the trace ends above this depth"
@@ -83,7 +73,7 @@ def contradiction(depth: float, trace: np.ndarray | None) -> str | None:
     return None
 
 
-def rank_by(trace: np.ndarray | None) -> Callable[[Stated], int | None]:
+def rank_by(trace: np.ndarray | None) -> Callable[[Finding], int | None]:
     """Rank the predrill depths stated for a sounding by its trace.
 
     Parameters
@@ -93,20 +83,21 @@ def rank_by(trace: np.ndarray | None) -> Callable[[Stated], int | None]:
 
     Returns
     -------
-    Callable[[Stated], int or None]
+    Callable[[Finding], int or None]
         What ranks a finding of the predrill depth, for
         :func:`geotech_extract.cpt.supplemental_choice.choose`: 0 for a
         depth the trace does not contradict, 1 for a 0, 2 for a depth it
         contradicts; None for a finding without a value.
     """
 
-    def rank(finding: Stated) -> int | None:
+    def rank(finding: Finding) -> int | None:
         """Rank a finding of the predrill depth by the trace.
 
         Parameters
         ----------
-        finding : Stated
-            The finding.
+        finding : Finding
+            The finding, as the reader of the values makes it: only its
+            value is read.
 
         Returns
         -------

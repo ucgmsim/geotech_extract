@@ -32,6 +32,7 @@ ALLOWED = {
         "geotech_extract.cpt.supplemental",
         "geotech_extract.cpt.supplemental_choice",
     },
+    "geotech_extract.curate.predrill": {"geotech_extract.cpt.supplemental"},
     "geotech_extract.curate.values": {
         "geotech_extract.cpt.supplemental",
         "geotech_extract.cpt.supplemental_choice",
