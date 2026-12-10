@@ -486,11 +486,24 @@ def test_a_group_that_names_only_another_borehole_gives_the_record_nothing(
     # of the file are BH1's alone.
     ags_file = _two_holes_file(tmp_path / "Borehole_7.ags", "BH1", "BH1")
 
-    with pytest.warns(UserWarning, match="but not the record's hole 'HA1'"):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
         result = ags_miner.process_borehole(
             RECORD, ags_file, _naming("HA1"), default_parameters
         )
 
+    said = _said(caught, "but not the record's own hole")
+    assert said == (
+        f"Record {RECORD}: a group of its AGS file names another hole, or other "
+        "holes, under LOCA_ID, but not the record's own hole. The record gets "
+        "no rows from that group, nor from another such group (this is said "
+        "once for a file): it may lack SPT tests, soil layers or diameters. Its "
+        "row in results/spt/ags_log.csv, written where anything of the file is "
+        "kept, names the record's hole under matched_LOCA_ID."
+    )
+    # The hole is text of the file, and part of the investigation name: the
+    # warning sends the reader to the log for it.
+    assert "HA1" not in said
     assert result.log_row["matched_LOCA_ID"] == "HA1"
     assert result.report.tests == ()
     assert result.report.borehole_diameter_mm is None

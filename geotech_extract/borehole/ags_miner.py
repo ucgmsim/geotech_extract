@@ -847,11 +847,12 @@ def _filter_by_investigation(
             diagnostics.warned_no_match = True
             warnings.warn(
                 f"Record {diagnostics.nzgd_id}: a group of its AGS file names "
-                f"other holes under {location_id_col}, but not the record's hole "
-                f"'{matched_loca_id}'. The record gets no rows from that group, "
+                f"another hole, or other holes, under {location_id_col}, but not "
+                "the record's own hole. The record gets no rows from that group, "
                 "nor from another such group (this is said once for a file): it "
-                "may lack SPT tests, soil layers or diameters. Read its row in "
-                "results/spt/ags_log.csv."
+                "may lack SPT tests, soil layers or diameters. Its row in "
+                "results/spt/ags_log.csv, written where anything of the file is "
+                "kept, names the record's hole under matched_LOCA_ID."
             )
         # Return empty DataFrame with same columns
         return df.iloc[0:0].copy()
