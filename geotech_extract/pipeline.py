@@ -1933,6 +1933,36 @@ def _owed_of_other_settings(
     )
 
 
+def _refuse_owed(owed: Sequence[_Owed]) -> None:
+    """Refuse a build for what is owed, with one command that cures it all.
+
+    The first cause is named in words around the command; the others follow
+    it, joined by "; and ".
+
+    Parameters
+    ----------
+    owed : Sequence[_Owed]
+        Each cause, in the order it is to be named.
+
+    Raises
+    ------
+    PipelineError
+        If anything is owed.
+    """
+    if owed:
+        command = _extract_command([kind for each in owed for kind in each.kinds])
+        first, *others = owed
+        raise PipelineError(
+            f"{first.before}{command}{first.after}"
+            + (
+                ". The same command extracts again "
+                + "; and ".join(each.clause for each in others)
+                if others
+                else ""
+            )
+        )
+
+
 def _made_together(
     workspace: Workspace, config: RunConfig, rasters: Mapping[str, Path]
 ) -> list[str]:
@@ -1996,18 +2026,7 @@ def _made_together(
     of_other_settings = _owed_of_other_settings(config, of_the_stages)
     if of_other_settings is not None:
         owed.append(of_other_settings)
-    if owed:
-        command = _extract_command([kind for each in owed for kind in each.kinds])
-        first, *others = owed
-        raise PipelineError(
-            f"{first.before}{command}{first.after}"
-            + (
-                ". The same command extracts again "
-                + "; and ".join(each.clause for each in others)
-                if others
-                else ""
-            )
-        )
+    _refuse_owed(owed)
     return [
         of_the_index["git_commit"],
         *(each["git_commit"] for each in of_the_stages.values()),
