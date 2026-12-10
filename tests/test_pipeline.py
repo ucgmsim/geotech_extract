@@ -3267,6 +3267,12 @@ def test_a_build_removes_what_a_killed_build_left_of_its_databases_and_nothing_e
         databases / f"as_extracted.db.{'x' * 16}.part",
         databases / f"site_context.db.{'4' * 16}.part.copy",
         databases / "as_extracted.db.part",
+        # Upper-case hex, and the files of a database kept with a log: none
+        # is a name that a build gives.
+        databases / f"as_extracted.db.{'A' * 16}.part",
+        databases / f"site_context.db.{'B' * 16}.part-journal",
+        databases / f"as_extracted.db.{'6' * 16}.part-wal",
+        databases / f"site_context.db.{'7' * 16}.part-shm",
     ]
     for path in left + look_alikes:
         path.write_bytes(b"left")

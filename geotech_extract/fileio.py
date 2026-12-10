@@ -101,8 +101,10 @@ def leftovers_of(final: Path) -> list[Path]:
         it puts it in place (``<name>.<16 hex>.part``, as :func:`atomic_path`
         names it, and such a file's own ``.<16 hex>.part`` and the journal
         of a database written so) or what it keeps aside while it does
-        (``<name>.<16 hex>.old``): nothing else. A folder of such a name is
-        passed over.
+        (``<name>.<16 hex>.old``): nothing else. The hex is in lower case,
+        as :mod:`secrets` writes it. A folder of such a name is passed over.
+        A symbolic link of such a name to a file is listed as a file: it is
+        the link that its caller removes, never what it points to.
     """
     if not final.parent.is_dir():
         return []
