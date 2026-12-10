@@ -3,8 +3,8 @@
 - **What this page is for:** it shows you how to find why a run of the
   sync stopped, and what to do about it.
 - **When you need it:** when `gex sync run` ended with a line that begins
-  `Error:`, or when the `report.txt` of the newest run does not say
-  `ended as done`.
+  `Error:`, or when `gex sync status` does not say that the last run ended
+  as done.
 - **Before you start:** you need the workspace of the sync (its
   `config.toml` names `root` and `types`) and its folder `<root>/nzgd/`.
   Sections 1 and 2 need no network and no API key.
@@ -16,7 +16,7 @@ names of runs and in the messages are in UTC (they end with `Z`). New
 Zealand summer time is UTC+13.
 
 `types` in `config.toml` holds NZGD's codes of the types of record to
-mirror, such as `SCP` for CPT records. Section 1, step 6 lists every code
+mirror, such as `SCP` for CPT records. Section 1, step 4 lists every code
 with NZGD's name of it. What the next run does with a run begun under
 other `types` is in the box below.
 
@@ -25,7 +25,7 @@ other `types` is in the box below.
 > A run that stopped at a safeguard waits at its plan. You can have the
 > plan carried out as it is, but only in this order:
 >
-> 1. Read `report.txt` and `plan.tsv` (section 1).
+> 1. Read `report.txt` and `plan.tsv` (section 1, steps 5 and 6).
 > 2. Find out why the plan is large (section 2).
 > 3. If `config.toml` is wrong, fix it, and do not carry this plan out.
 >    Section 2 says what to do instead.
@@ -52,57 +52,155 @@ other `types` is in the box below.
 
 ## 1. Find the run and read what it says
 
-1. Set three names in your terminal, once. `SYNC` is the folder of the
-   sync's workspace. `ROOT` is the folder that `root` names in
+1. Set the name of the sync's workspace in your terminal, once:
+
+```bash
+SYNC=/path/to/the/sync/workspace
+```
+
+2. Ask how the sync stands. This asks NZGD nothing, needs no key, and
+   changes nothing:
+
+```bash
+gex sync status "$SYNC"
+```
+
+   For example, for a run that stopped at its plan because of a typo in
+   `types`, you see the lines below. They were printed for a made-up sync
+   folder of the package's tests (`tests/sync/states.py`), whose root is
+   shown here as `/srv/geotech_data`:
+
+```text
+Data folder: /srv/geotech_data/nzgd
+State: run 20261210T055801Z-2 stopped, and waits for a person: the next run cannot get past its stop without one.
+Run: 20261210T055801Z-2, begun 2026-12-10T05:58:01Z, at phase plan.
+Why: run 20261210T055801Z-2 stops at its plan, which trips 2 safeguards: records with files in the mirror that left the configured types: 4, more than the limit of 0; no record of type SPC is listed.
+Types: configured now DMT, RC, SPC; the last run that ended as done, 20261209T055801Z-1, kept DMT, RC, SCP.
+  Configured now but not kept by that run: SPC. Kept by that run but not configured now: SCP.
+  Records listed of each type: by run 20261210T055801Z-2, DMT 1, RC 2, SPC 0; by run 20261209T055801Z-1, DMT 1, RC 2, SCP 4.
+  A type with no record listed is almost always a typo in types, in config.toml.
+Next: the next gex sync run takes run 20261210T055801Z-2 up at its phase plan, if it is given before 2026-12-11T05:58:01Z (24 hours after the run began) and the configured types stay as they are; else it ends the run and begins a new one; it stopped there before, and stops the same way until a person mends the cause.
+Do: read the report, mend what its stop names, then give gex sync run; the page under Read: says how, stop by stop.
+Report: /srv/geotech_data/nzgd/state/runs/20261210T055801Z-2/report.txt
+Plan: /srv/geotech_data/nzgd/state/runs/20261210T055801Z-2/plan.tsv
+Log: /srv/geotech_data/nzgd/state/runs/20261210T055801Z-2/run.log
+Read: docs/tasks/recover-a-stopped-sync.md
+```
+
+   Each line begins with what it tells:
+   - `State:` how the sync stands. Find it in the table of step 3.
+   - `Run:` the newest run, when it began, and its phase, or how it ended.
+   - `Why:` what stopped the run, and the first sentence of its message.
+     Find that message in section 2.
+   - `Types:` the types of record (step 4).
+   - `Next:` what the next `gex sync run` will do.
+   - `Do:` what you do now.
+   - `Report:`, `Plan:` and `Log:` the run's files (steps 5 and 6).
+   - `Read:` this page. The line is there only when a person must look.
+
+   If it prints a line that begins `Error:` instead, or your version of
+   the package has no `gex sync status`, read the reports by hand, as
+   [When status cannot tell](#when-status-cannot-tell) shows.
+
+3. Find the state in this table. The first column is how the line
+   `State:` begins; the second is the same state as a word, as
+   `gex sync status "$SYNC" --json` gives it to a program.
+
+| `State:` begins | State | What to do |
+| --- | --- | --- |
+| `no run of gex sync run has begun here yet.` | `no_run_yet` | Nothing to recover. Run the sync, as [Run a sync and a build](run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date) shows. |
+| `a gex sync command works on this data folder now` | `working` | Wait until that command ends, then ask again. Never delete the lock file. |
+| `the last run ended as done` | `done` | Nothing to recover. |
+| `the last run ended as planned` | `planned` | Nothing to recover: a run with `--plan-only` made its plan and changed nothing. |
+| `the last run was ended as stopped` | `ended_stopped` | If the line ends `A person should look before the next run.`, find the message of `Why:` in section 2. If not, nothing: the next `gex sync run` lists NZGD again. |
+| `run <name> stopped, and waits for a person` | `waits_for_a_person` | Find the message of `Why:` in section 2, and do what it says. Read steps 4 to 6 first. |
+| `run <name> stopped, and the next gex sync run goes on with it by itself` | `next_run_takes_it_up` | Run `gex sync run "$SYNC"` when you choose, with the network and the key. |
+| `run <name> has not ended, and the next gex sync run ends it` | `next_run_ends_it` | Run `gex sync run "$SYNC"` when you choose, with the network and the key. It lists NZGD again, and the new run meets every safeguard again. |
+| `run <name> stopped in its apply` (or `catalog`) | `half_applied` | Run `gex sync run "$SYNC"` soon: it finishes the run, with no key and no network. If the line says `A person must look first`, read [The run stopped in its apply or its catalog](#the-run-stopped-in-its-apply-or-its-catalog) first. |
+
+   An adoption of the old mirror that an earlier version of the package
+   began, and did not end, also shows `waits_for_a_person`: see
+   [the baseline has not ended](#the-baseline-name-has-not-ended).
+
+   After you mend the cause of a stop, `gex sync status` still says that
+   the run waits for a person, until a `gex sync run` is given: the store
+   holds what the runs noted, not what you did. Only a change to `types`
+   in `config.toml` shows at once.
+
+4. Compare the types of this run with the types of the newest run that
+   ended as done: the lines under `Types:`. They give the types configured
+   now, the types of that run, the types that differ, and the records
+   listed of each type. A type with 0 records is almost always a typo in
+   `types`, and status then says so on a line of its own.
+
+   To see every code that NZGD has, with NZGD's name of it and its number
+   of records, read the sync's catalog. Set `DATA` to the folder that the
+   line `Data folder:` names, then, in the folder of the repository:
+
+```bash
+DATA=/path/printed/after/Data/folder
+uv run python -c 'import pandas as pd, sys; print(pd.read_csv(sys.argv[1], usecols=["Type", "TypeDisplay"]).value_counts().to_string())' "$DATA/state/investigation_catalog.csv.gz"
+```
+
+   In December 2026 its first lines were:
+
+```text
+Type  TypeDisplay
+HA    Hand Auger                                84634
+SCP   CPT - Cone Penetration Test               60424
+RC    Rotary Cored borehole                     38280
+```
+
+5. If the run stopped at its plan, read the plan, the file that the line
+   `Plan:` names. It has one action on each line: its number, its kind
+   (`archive`, `rename`, `fetch` or `mark`), the record, the file, where
+   the file is, where it goes, and the reason.
+
+```bash
+column -t -s $'\t' "/path/printed/after/Plan" | less -S
+```
+
+   The list [The reasons in a plan](#the-reasons-in-a-plan) says what each
+   reason means. The report, the file that the line `Report:` names,
+   counts the actions by kind and reason, under `The plan`.
+
+6. Read the end of the run's log, the file that the line `Log:` names. It
+   has the messages of every `gex sync run` that worked on this run, with
+   their times. The last lines say what stopped the run, with a traceback
+   for the person who reads the code.
+
+```bash
+tail -n 30 "/path/printed/after/Log"
+```
+
+Now find the message of `Why:` in section 2.
+
+### When status cannot tell
+
+`gex sync status` is refused when the store is of another schema version,
+or cannot be read (section 2,
+[`gex sync status` was refused](#gex-sync-status-was-refused)); and an
+older version of the package has no `gex sync status`. Then read the
+reports of the runs by hand.
+
+1. Set two names. `ROOT` is the folder that `root` names in
    `$SYNC/config.toml` (a relative `root` is read from the workspace's
    folder).
 
 ```bash
-SYNC=/path/to/the/sync/workspace
 ROOT=/path/to/the/root
 RUNS=$ROOT/nzgd/state/runs
 ```
 
-2. See how each run ended. The first two lines of each report say it:
-
-```bash
-head -2 "$RUNS"/*/report.txt
-```
-
-   For example:
-
-```text
-==> .../20261208T004704Z-1/report.txt <==
-gex sync run: run 20261208T004704Z-1 of nzgd, begun 2026-12-08T00:47:04Z, ended
-as done.
-```
-
-   Each report begins with the name of the command that made it:
-   - `gex sync run`: a run that brings the mirror up to date. This page is
-     about these runs.
-   - In the first folder only, the words `baseline, applied`: once, before
-     the first run, the mirror that existed already was taken into the
-     sync. It is not a fault.
-   - `gex sync verify`: a check of the files of the mirror. It changes no
-     file. A verify that stopped is taken up by the next
-     `gex sync verify`, whatever its age. A `gex sync run` does not wait
-     for it.
-
-3. Find the newest run of `gex sync run`:
+2. Find the newest run of `gex sync run`, and set `RUN` to its folder (put
+   your run's name in place of this one):
 
 ```bash
 grep -l "^gex sync run" "$RUNS"/*/report.txt | tail -n 1
+RUN=$RUNS/20261210T055801Z-2
 ```
 
-   You see the path of its report, such as
-   `<root>/nzgd/state/runs/20261209T224704Z-2/report.txt`. Set `RUN` to
-   its folder (put your run's name in place of this one):
-
-```bash
-RUN=$RUNS/20261209T224704Z-2
-```
-
-4. Read the start of its report:
+3. Read the start of its report:
 
 ```bash
 head -20 "$RUN/report.txt"
@@ -115,83 +213,24 @@ head -20 "$RUN/report.txt"
      ended.
    - `stopped in phase <phase>: <why>`: the run stopped. `<why>` begins
      with the kind of stop, such as `SyncStop:`, then the message of the
-     `Error:` line. The next sentence says `The run is left unfinished`
-     (the next `gex sync run` takes it up) or `The run is ended` (the next
-     `gex sync run` lists NZGD again).
+     `Error:` line. Find that message in section 2.
    - `is under way at phase <phase>`: a `gex sync run` is running now, or
-     the run was cut off (a crash, or a kill). Do step 5.
+     the run was cut off (a crash, or a kill). Look for one that is running
+     now: if `pgrep -af "gex sync"` prints a line with `gex sync run`,
+     wait until it ends. If it prints nothing, the next `gex sync run`
+     takes the run up where it stopped.
 
-5. Only if the report says `is under way`: look for a sync that is running
-   now.
-
-```bash
-pgrep -af "gex sync"
-```
-
-   If this prints a line with `gex sync run`, a sync is running now: wait
-   until it ends. If it prints nothing, the run was cut off. The next
-   `gex sync run` takes it up where it stopped.
-
-6. Compare the types of this run with the types of the newest run that
-   ended as done:
-
-```bash
-for r in "$RUNS"/*/report.txt; do echo "$r: $(tr '\n' ' ' < "$r" | grep -o 'Listed records of each configured type: [^.]*')"; done
-```
-
-   You see one line for each report. A type with 0 records is almost
-   always a typo in `types`:
-
-```text
-.../20261208T004704Z-1/report.txt: Listed records of each configured type: DMT 1, RC 2, SCP 4
-.../20261209T224704Z-2/report.txt: Listed records of each configured type: DMT 1, RC 2, SPC 0
-```
-
-   To see every code that NZGD has, with NZGD's name of it and its number
-   of records, read the sync's catalog. In the folder of the repository:
-
-```bash
-uv run python -c 'import pandas as pd, sys; print(pd.read_csv(sys.argv[1], usecols=["Type", "TypeDisplay"]).value_counts().to_string())' "$ROOT/nzgd/state/investigation_catalog.csv.gz"
-```
-
-   In December 2026 its first lines were:
-
-```text
-Type  TypeDisplay
-HA    Hand Auger                                84634
-SCP   CPT - Cone Penetration Test               60424
-RC    Rotary Cored borehole                     38280
-```
-
-7. If the run stopped at its plan, read the plan. It has one action on
-   each line: its number, its kind (`archive`, `rename`, `fetch` or
-   `mark`), the record, the file, where the file is, where it goes, and
-   the reason.
-
-```bash
-column -t -s $'\t' "$RUN/plan.tsv" | less -S
-```
-
-   The list [The reasons in a plan](#the-reasons-in-a-plan) says what each
-   reason means. The report counts the actions by kind and reason, under
-   `The plan`.
-
-8. Read the end of the run's log. It has the messages of every
-   `gex sync run` that worked on this run, with their times. The last
-   lines say what stopped the run, with a traceback for the person who
-   reads the code.
-
-```bash
-tail -n 30 "$RUN/run.log"
-```
-
-Now find your message in section 2.
+4. The types listed of each run are in its report, after
+   `Listed records of each configured type:`. The plan is
+   `$RUN/plan.tsv`, and the log `$RUN/run.log`.
 
 ## 2. What the message means, and what to do
 
 Each stop below has a heading with the first words of its message. Search
-this page for the first words of your message. `<...>` stands for a
-number, a name or a path.
+this page for the first words of your message: those after `Error:`, or,
+in what `gex sync status` prints, those after `Why:` and the words that say
+what stopped the run (such as `NZGD gave an answer the sync was not built
+for:`). `<...>` stands for a number, a name or a path.
 
 ### The run stopped at its plan: a safeguard
 
@@ -202,8 +241,13 @@ the same listing, if the run began less than 24 hours before and `types`
 is the same. Otherwise the next `gex sync run` ends it and lists NZGD
 again.
 
-The message also names three options. Do not give any of them before you
-have read the box at the top of this page.
+`gex sync status` shows such a run as `waits_for_a_person`. Once
+`types` is changed, or 24 hours after the run began, it shows
+`next_run_ends_it`: the next `gex sync run` ends the run and lists NZGD
+again.
+
+The message of `gex sync run` also names three options. Do not give any of
+them before you have read the box at the top of this page.
 
 #### `no record of type <type> is listed`
 
@@ -212,8 +256,9 @@ Rarely, NZGD no longer has the type.
 
 What to do:
 
-1. Compare with the newest run that ended as done (section 1, step 6).
-2. Fix `types` in `$SYNC/config.toml`.
+1. Compare with the newest run that ended as done (section 1, step 4).
+2. Fix `types` in `$SYNC/config.toml`. `gex sync status "$SYNC"` then
+   says that the next run ends the waiting run (`next_run_ends_it`).
 3. With the network and the key, run `gex sync run "$SYNC"`. It ends the
    waiting run by itself, because its types differ from those in
    `config.toml`, and lists NZGD again.
@@ -374,8 +419,9 @@ What to do: fix `root`.
 
 Usual cause: `types` is missing.
 
-What to do: set `types` to the types of the newest run that ended as done
-(section 1, step 6).
+What to do: set `types` to the types of the newest run that ended as done.
+`gex sync status` is refused too, so read them in its report, as
+[When status cannot tell](#when-status-cannot-tell) shows.
 
 #### `configuration file not found`
 
@@ -410,7 +456,8 @@ The message goes on `it is held by <command> (process <n>, since <time>)`.
 
 Usual cause: another command of the sync (`gex sync run` or
 `gex sync verify`) is running, or a `gex index` or a `gex extract` that
-reads the mirror.
+reads the mirror. `gex sync status "$SYNC"` shows a command of the sync
+as `working`, and names it.
 
 What to do: wait until it ends. Never delete the lock file.
 
@@ -477,12 +524,21 @@ another version of the package: a newer one, or one too old to bring up
 to date.
 
 What to do: use the newest version of the package. Change nothing in the
-store.
+store. `gex sync status` is refused too: see
+[`gex sync status` was refused](#gex-sync-status-was-refused).
 
 ### The run stopped while it listed, compared or fetched
 
 The run is left unfinished. The next `gex sync run` takes it up where it
 stopped (before its plan, only within 24 hours of its start).
+
+`gex sync status` shows such a run as `waits_for_a_person`, but for the
+stops that the next run gets past by itself, which it shows as
+`next_run_takes_it_up`: NZGD's request to slow down, `10 failures in a
+row`, no answer from the network, Ctrl-C or a signal, and a file in
+`staging/` where the folder of a record goes. A run before its fetch that
+began 24 hours ago or more is `next_run_ends_it`: the next run ends it and
+lists NZGD again.
 
 #### `the API refuses the key`
 
@@ -497,7 +553,8 @@ What to do: set a key that works, then run `gex sync run "$SYNC"`.
 Usual cause: NZGD asked the sync to send fewer requests.
 
 What to do: wait. The next `gex sync run` waits by itself (an hour at
-most) before it asks again.
+most) before it asks again. `gex sync status` shows the run as
+`next_run_takes_it_up`: no person is needed.
 
 #### `the API asks this client to wait <n> s, more than the 3600 s it waits`
 
@@ -510,6 +567,10 @@ What to do: wait that long, then run `gex sync run "$SYNC"`.
 The message begins with the request, then the status or `no answer`.
 
 Usual cause: NZGD, its file store or your network does not answer.
+
+`gex sync status` says
+`Why: NZGD or the network failed 10 times in a row: ...`, and that the
+next run goes on with the run by itself.
 
 What to do: run `gex sync run "$SYNC"` again later. If one record caused
 the stop while the run fetched, the next `gex sync run` skips that
@@ -536,7 +597,9 @@ What to do:
 #### `KeyboardInterrupt`, `SystemExit: 129` or `SystemExit: 143`
 
 Usual cause: you pressed Ctrl-C, the terminal was closed, or the computer
-shut down.
+shut down. `gex sync status` says `Why: interrupted from the keyboard (Ctrl-C).`
+or `Why: ended by a signal (143).` (or `129`), and that the next run goes
+on with the run by itself.
 
 What to do: run `gex sync run "$SYNC"` again. To run it so that a closed
 terminal does not end it, see
@@ -563,8 +626,15 @@ Also `<path> is not a folder but a symbolic link or a file`.
 
 Usual cause: something unexpected is in `staging/`.
 
-What to do: move what the message names out of `<root>/nzgd/`, then run
-again.
+What to do:
+
+- If the message ends `the sweep at the start of the next call removes it`,
+  a file or a link is where the folder of a record goes. Run
+  `gex sync run "$SYNC"`: it removes it first. `gex sync status` shows
+  the run as `next_run_takes_it_up`.
+- Otherwise, move what the message names out of `<root>/nzgd/`, then run
+  again. If `staging/` itself is not a folder (the message ends
+  `until a person mends it`), every run is refused until it is moved.
 
 #### `cannot be stored`
 
@@ -583,17 +653,19 @@ with the text at the top of that file.
 ### Two stops end the run instead
 
 Their listing may be wrong, so the run is ended. The next `gex sync run`
-lists NZGD again.
+lists NZGD again. `gex sync status` shows the state `ended_stopped`.
 
 #### `the listing is short: <n> records listed`
 
 Usual cause: NZGD gave fewer records than it counted.
 
-What to do: run `gex sync run "$SYNC"` again later.
+What to do: run `gex sync run "$SYNC"` again later. `gex sync status`
+shows no line `Read:`: no person is needed.
 
 #### `<n> known records are missing from the listing, more than the limit of <limit>`
 
 Usual cause: the listing left out many records, or NZGD removed them.
+`gex sync status` says `A person should look before the next run.`
 
 What to do:
 
@@ -645,7 +717,9 @@ What to do:
 The run was moving files into the mirror (phase `apply`) or writing the
 catalog (phase `catalog`). The mirror is half applied: `gex index` and
 `gex extract` are refused until the run is finished. Such a run cannot be
-ended, only finished.
+ended, only finished. `gex sync status` shows it as `half_applied`, and,
+for the two stops below that a person must mend first, its line `State:`
+says `A person must look first`.
 
 #### Any stop: a crash, Ctrl-C, a full disk
 
@@ -688,6 +762,47 @@ Usual cause: another file is where the run puts a fetched one.
 
 What to do: move that file outside `<root>/nzgd/`. Do not delete it. The
 run then goes on, and the next run fetches the file again.
+
+### `gex sync status` was refused
+
+Nothing was changed. Read the reports by hand meanwhile, as
+[When status cannot tell](#when-status-cannot-tell) shows.
+
+#### `the sync's store <path> is of schema version <n>`
+
+The message goes on `this version of gex reads schema version <n>. The
+next gex sync run brings it there`, or `which this version of gex does not
+know`.
+
+Usual cause: the store was written by another version of the package: an
+earlier one, which the next `gex sync run` brings up to date, or a newer
+one.
+
+What to do: for an earlier version, run `gex sync run "$SYNC"`, with the
+network and the key. Copy the store aside first if an earlier version of
+the package must still open it: the change is one way. For a newer one,
+use the newest version of the package, and change nothing in the store.
+
+#### `the sync's store <path> cannot be read without writing`
+
+Usual cause: a command was cut off (a kill, a power cut) while it wrote
+the store, and left its changes in a log beside it. SQLite reads that log
+only by writing in `state/`, and the account you work as may not write
+there. The message names the account that owns the folder.
+
+What to do: work as that account. Its `gex sync status` reads the store,
+and its next `gex sync run` takes the changes in.
+
+#### `is not a sync store: it has no table store_info`
+
+Also `the sync's store <path> cannot be read (<why>)`.
+
+Usual cause: the file `<root>/nzgd/state/sync.sqlite` is not the sync's
+store, or it is damaged.
+
+What to do: change nothing in it, and do not run the sync. Keep
+`report.txt` and `run.log` of the newest run. The store is
+`geotech_extract/sync/store.py::Store`.
 
 ### `gex sync verify` was refused
 
@@ -769,18 +884,30 @@ plan that stopped at a safeguard, and `gex sync verify`.
 
 ## 5. Example: a typo in `types`
 
+The outputs below are those of a made-up sync folder of the package's
+tests (`tests/sync/states.py`), its root shown as `/srv/geotech_data`.
+
 The run stopped with this message (shortened):
 
 ```text
-Error: run 20261209T224704Z-2 stops at its plan, which trips 2 safeguards:
+Error: run 20261210T055801Z-2 stops at its plan, which trips 2 safeguards:
 records with files in the mirror that left the configured types: 4, more than
 the limit of 0; no record of type SPC is listed. Nothing was fetched or moved.
 ```
 
-1. Compare the types (section 1, step 6). The newest run that ended as
-   done had `SCP 4`; this run has `SPC 0`. NZGD's type of CPT records is
-   `SCP`.
-2. Read the plan (section 1, step 7). Seven lines are `archive`, with the
+1. Ask how the sync stands (section 1, step 2), and read the lines under
+   `Types:`:
+
+```text
+Types: configured now DMT, RC, SPC; the last run that ended as done, 20261209T055801Z-1, kept DMT, RC, SCP.
+  Configured now but not kept by that run: SPC. Kept by that run but not configured now: SCP.
+  Records listed of each type: by run 20261210T055801Z-2, DMT 1, RC 2, SPC 0; by run 20261209T055801Z-1, DMT 1, RC 2, SCP 4.
+  A type with no record listed is almost always a typo in types, in config.toml.
+```
+
+   The newest run that ended as done had `SCP 4`; this run has `SPC 0`.
+   NZGD's type of CPT records is `SCP`.
+2. Read the plan (section 1, step 5). Seven lines are `archive`, with the
    reason `record left the configured types`: every file of the four CPT
    records. This plan must not be carried out.
 3. Fix the typo in `$SYNC/config.toml`. The line `types` under
@@ -788,6 +915,12 @@ the limit of 0; no record of type SPC is listed. Nothing was fetched or moved.
 
 ```toml
 types = ["SCP", "RC", "DMT"]
+```
+
+   Ask again: `gex sync status "$SYNC"`. You see, on the line `State:`:
+
+```text
+State: run 20261210T055801Z-2 has not ended, and the next gex sync run ends it and begins a new run: no person is needed, and the new run meets every safeguard again.
 ```
 
 4. You may leave the waiting run as it is: the next `gex sync run` ends it
@@ -801,10 +934,12 @@ gex sync run "$SYNC" --abandon
    You see:
 
 ```text
-run 20261209T224704Z-2 abandoned at phase plan: it is ended as stopped, and nothing was moved; the next gex sync run begins a new run, which lists the source again
+run 20261210T055801Z-2 abandoned at phase plan: it is ended as stopped, and nothing was moved; the next gex sync run begins a new run, which lists the source again
 ```
 
    A line that begins with a time and `INFO` says the same.
+   `gex sync status "$SYNC"` then says
+   `State: the last run was ended as stopped (abandoned by hand).`
 
 5. With the network and the key, make a new plan and read it. It must not
    archive the CPT files.
@@ -824,8 +959,8 @@ gex sync run "$SYNC"
 - `gex sync run` prints one line that begins `run <name>:` and says how
   many files were fetched, archived and renamed. It ends with
   `the report is <path>`.
-- The first sentence of that report says `ended as done`.
-- The types of the newest run (section 1, step 6) have no 0.
+- `gex sync status "$SYNC"` says `State: the last run ended as done.`,
+  and no type under `Types:` has 0 records.
 - Files `not fetched` and records `held back` are not faults. The report
   names them, and the next run plans them again.
 
@@ -869,6 +1004,11 @@ more in its section
 
 ## Where the code is
 
+- How the sync stands, and what the next run will do, as
+  `gex sync status` says it: `geotech_extract/sync/status.py::read_status`.
+  The stops that the next run gets past by itself:
+  `geotech_extract/sync/status.py::GOT_PAST_BY_ITSELF`, and those told by
+  their words, `geotech_extract/sync/status.py::_told_by_its_words`.
 - The order of a run, its phases and what stops each:
   `geotech_extract/sync/run.py::run`. The text at the top of that file
   lists the phases.
