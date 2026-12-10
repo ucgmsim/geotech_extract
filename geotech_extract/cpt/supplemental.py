@@ -675,6 +675,7 @@ class _Reader:
         """
         candidates = []
         for row, cells in enumerate(self.grid):
+            labels_before = len(self.labelled)
             for column, cell in enumerate(cells):
                 if not isinstance(cell, str) or _HAS_WORDS.search(cell) is None:
                     continue
@@ -702,10 +703,9 @@ class _Reader:
                     and labels.NOT_VALUE_WORDS.search(listed) is None
                 ):
                     candidates.append((row, column, text))
-            # Labels are found row by row, so a label of this row would be
-            # the last one found.
-            last = next(reversed(self.labelled), None)
-            if last is None or last[0] != row:
+            # A row in which no label was found may hold a label cut into
+            # cells.
+            if len(self.labelled) == labels_before:
                 self._find_a_cut_label(row, cells)
         return candidates
 
