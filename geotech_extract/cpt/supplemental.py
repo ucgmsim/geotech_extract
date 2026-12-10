@@ -1742,13 +1742,15 @@ class _Reader:
                     # ended the sounding.
                     self.findings.remove(reason_of_the_log)
                     before -= 1
-                self._add(TERMINATION_REASON, None, reason[0], at, reason[1])
+                cause, others = reason
+                self._add(TERMINATION_REASON, None, cause, at, others)
                 reason_of_the_log = self.findings[-1] if entries else None
             understood = self._read_water_words(at, labels.STATED, alone=False)
             predrill = labels.PREDRILL_IN_WORDS.search(text.lower())
             depth = None if predrill is None else _depth_in_words(predrill, alone=False)
             if depth is not None:
-                self._add(PREDRILL_DEPTH, depth[0], labels.STATED, at, depth[1])
+                metres, note = depth
+                self._add(PREDRILL_DEPTH, metres, labels.STATED, at, note)
             if len(self.findings) > before or understood:
                 self.used.add((row, column))
                 if not entries:
