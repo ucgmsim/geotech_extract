@@ -155,7 +155,7 @@ The first line of the log may be `nohup: ignoring input`. It is not a fault.
 Part 1 needs the network and the API key. It cannot be practised on the
 practice workspace.
 
-1. Set three names in your terminal. `SYNC` is the folder of the sync's
+1. Set two names in your terminal. `SYNC` is the folder of the sync's
    workspace. `ROOT` is the folder that `root` names in
    `$SYNC/config.toml` (a relative `root` is read from the workspace's
    folder).
@@ -163,7 +163,6 @@ practice workspace.
 ```bash
 SYNC=/path/to/the/sync/workspace
 ROOT=/path/to/the/root
-RUNS=$ROOT/nzgd/state/runs
 ```
 
    Use the same workspace of the sync for every run. Its `config.toml`
@@ -171,49 +170,59 @@ RUNS=$ROOT/nzgd/state/runs
    leaves `types`, the plan sends every file of its records to the
    archive, and the run stops at its plan.
 
-2. See how each earlier run ended. The first two lines of each report say
-   it:
+2. Ask how the sync stands. This asks NZGD nothing, needs no key, and
+   changes nothing:
 
 ```bash
-head -2 "$RUNS"/*/report.txt
+gex sync status "$SYNC"
 ```
 
-   For example:
+   For example, when the last run went well, you see the lines below.
+   They were printed for a made-up sync folder of the package's tests
+   (`tests/sync/states.py`), whose root is shown here as
+   `/srv/geotech_data`:
 
 ```text
-==> .../20261208T004704Z-1/report.txt <==
-gex sync run: run 20261208T004704Z-1 of nzgd, begun 2026-12-08T00:47:04Z, ended
-as done.
+Data folder: /srv/geotech_data/nzgd
+State: the last run ended as done.
+Run: 20261210T051719Z-1, begun 2026-12-10T05:17:19Z, ended 2026-12-10T05:17:19Z as done.
+Types: configured now DMT, RC, SCP; the last run that ended as done, 20261210T051719Z-1, kept DMT, RC, SCP.
+  Records listed of each type: by run 20261210T051719Z-1, DMT 1, RC 2, SCP 4.
+Next: the next gex sync run begins a new run, which lists NZGD from the start.
+Do: nothing is needed; give gex sync run when you want the next sync.
+Report: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/report.txt
+Plan: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/plan.tsv
+Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
 ```
 
-   Each report begins with the name of the command that made it:
-   - `gex sync run` with `ended as done`: a run that went well. The words
-     can be split over two lines.
-   - In the first folder only, the words `baseline, applied`: once, before
-     the first run, the mirror that existed already was taken into the
-     sync. It is not a fault.
-   - `gex sync verify`: a check of the files of the mirror, not a run that
-     changes it.
+   The first line names `$ROOT/nzgd`: check that `ROOT` is right. If a
+   line begins `Read:`, a person must look before the next run: read
+   [Recover a stopped sync](recover-a-stopped-sync.md) first. If `State:`
+   says that a command works now, wait until it ends. Otherwise go on: the
+   line `Do:` says what the next run will do with an earlier run that did
+   not end.
 
-   Find the newest run of `gex sync run`:
+   For a program, such as a script that runs the sync with no one at the
+   screen, `gex sync status "$SYNC" --json` prints one JSON object. Its
+   keys are listed in the README, in
+   [How the sync stands](../../README.md#how-the-sync-stands-gex-sync-status).
+   A program wakes a person when `needs_a_person` is `true`, when a value
+   of `state` or `next_action` is one it does not know, and when a
+   `gex sync run` exits with a status other than 0 and leaves `run.name`,
+   `run.phase` and `run.stopped_at` as they were (the README says why, in
+   [What status cannot see](../../README.md#what-status-cannot-see)).
 
-```bash
-grep -l "^gex sync run" "$RUNS"/*/report.txt | tail -n 1
+3. Check `types` against the newest run that ended as done: the lines
+   under `Types:` of the same output. In the example:
+
+```text
+Types: configured now DMT, RC, SCP; the last run that ended as done, 20261210T051719Z-1, kept DMT, RC, SCP.
+  Records listed of each type: by run 20261210T051719Z-1, DMT 1, RC 2, SCP 4.
 ```
 
-   If its report does not say `ended as done`, read
-   [Recover a stopped sync](recover-a-stopped-sync.md) first.
-
-3. Check `types` against the newest run that ended as done:
-
-```bash
-for r in "$RUNS"/*/report.txt; do echo "$r: $(tr '\n' ' ' < "$r" | grep -o 'Listed records of each configured type: [^.]*')"; done
-```
-
-   You see one line for each report, which ends such as
-   `Listed records of each configured type: DMT 1, RC 2, SCP 4`. The types
-   in `$SYNC/config.toml` must be the types of the newest run that ended
-   as done, and none may have 0 records.
+   The types configured now must be the types of the newest run that
+   ended as done, and none may have 0 records. Where they differ, status
+   names the types on a line of its own.
 
 4. Set the API key. It does not show on the screen, and it does not go
    into the history of your terminal. Never write it in a file. In bash:
@@ -271,16 +280,16 @@ nohup bash -c 'gex sync run "$1"; echo "ended with status $?"' _ "$SYNC" > "$SYN
    If the status is 1, the line before it begins `Error:`: the run
    stopped. That message can name options, and one of them carries out
    the plan as it is. Do not give any of them. Go to
-   [Recover a stopped sync](recover-a-stopped-sync.md).
+   [Recover a stopped sync](recover-a-stopped-sync.md): its section 1
+   asks `gex sync status "$SYNC"` how the sync stands.
 
-7. Read the start of the run's report. Put the name of the run in place of
-   `<name>`:
+7. Ask how the sync stands again:
 
 ```bash
-head -3 "$RUNS/<name>/report.txt"
+gex sync status "$SYNC"
 ```
 
-   It says `ended as done`. The words can be split over two lines.
+   It says `State: the last run ended as done.`, as in step 2.
 
 ## Part 2: build the databases
 
