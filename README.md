@@ -1055,8 +1055,9 @@ no `-wal`, `-shm` or `-journal` file. What it prints, line by line:
   `curation_run`; `made_at`, `package_version`, `git_commit`,
   `curated_build_id`, `curation_started_at` and `site_context_build_id` of
   `vs30_run`; `first_build_id` and `last_build_id` of `id_registry`; and the
-  `catalog` of `build_info` where it names the build of `curated.db` (in
-  the database of the Vs30 estimates). The list is
+  `catalog` of `build_info` where it is exactly `curated.db build` and the
+  `build_id` of its row (in the database of the Vs30 estimates): any other
+  catalog is compared. The list is
   `geotech_extract/compare_outputs.py::BUILD_COLUMNS`. Nothing else is left
   out. A `finding_id` is a number within one build (see the
   [glossary](docs/glossary.md#finding)): where a finding is new or gone,

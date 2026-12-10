@@ -2169,6 +2169,54 @@ def test_a_database_in_utf_16_whose_keys_rise_alike_is_compared(tmp_path: Path) 
     assert result.output == "ids of A that B does not keep: 0 of 4\n"
 
 
+BUILD_INFO = (
+    "CREATE TABLE build_info (build_id TEXT PRIMARY KEY, package_version TEXT,"
+    " git_commit TEXT, built_at TEXT, catalog TEXT, settings TEXT)"
+)
+
+
+@pytest.mark.parametrize(
+    ("row_a", "row_b", "equal", "catalog_left_out"),
+    [
+        (("b0", "curated.db build b0"), ("b1", "curated.db build b1"), True, True),
+        (
+            ("b0", "curated.db build b0"),
+            ("b0", "curated.db build b0 and more"),
+            False,
+            False,
+        ),
+        (("b0", "curated.db build b0"), ("b1", "curated.db build b2"), False, False),
+        (("b0", "curated.db build b0"), ("b1", "curated.db build b0"), True, False),
+        (("b0", "another catalog"), ("b1", "another catalog"), True, False),
+        (("b0", "another catalog"), ("b1", "another catalog, changed"), False, False),
+    ],
+)
+def test_the_catalog_is_left_out_only_where_it_is_the_name_of_its_build(
+    row_a: tuple, row_b: tuple, equal: bool, catalog_left_out: bool, tmp_path: Path
+) -> None:
+    """The catalog of the Vs30 estimates, ``curated.db build <build id>``, is left out.
+
+    Only where it is exactly that, with the build id of its own row (which
+    is left out), on both sides: any other catalog is compared, whole.
+    """
+    databases = []
+    for name, (build_id, catalog) in (("a.db", row_a), ("b.db", row_b)):
+        insert = (
+            f"INSERT INTO build_info VALUES ('{build_id}', '1', 'c', 't', '{catalog}',"
+            " '{}')"
+        )
+        databases.append(_made_up_database(tmp_path / name, [BUILD_INFO, insert]))
+
+    result = _compare(databases[0], databases[1])
+
+    assert result.exit_code == (0 if equal else 1), result.output
+    lines = result.output.splitlines()
+    catalog = ", catalog" if catalog_left_out else ""
+    said = "build rows, left out: build_info build_id, package_version, git_commit,"
+    assert f"{said} built_at{catalog}" in lines
+    assert ("columns changed: catalog (1)" in result.output) is not equal
+
+
 MARKER = "MARKERQUIBBLE"
 """A made-up value, which no output of gex compare may hold, in part or whole."""
 

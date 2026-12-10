@@ -159,8 +159,11 @@ so that a table or a column renamed in the package fails it."""
 CATALOG_OF_A_BUILD = "curated.db build "
 """How ``build_info.catalog`` begins in the database of the Vs30 estimates:
 ``curated.db build <build id>``, the build of curated.db that the estimates
-were made from. It differs between two builds as the build id does, so where
-every catalog of both sides begins so, ``catalog`` is left out too."""
+were made from, whose id is also the ``build_id`` of the same row. Such a
+catalog is that build id and nothing more, and differs between two builds as
+the build id does. So where every catalog of both sides is exactly
+``curated.db build`` and the ``build_id`` of its row, ``catalog`` is left
+out too; any other catalog is compared, whole."""
 
 KEPT_ID_COLUMNS = (
     "kind",
@@ -2473,22 +2476,23 @@ def _left_out(
     list[str]
         The columns of ``BUILD_COLUMNS`` that both sides have; for
         ``build_info``, also ``catalog`` where every catalog of both sides
-        names a build of curated.db (``CATALOG_OF_A_BUILD``).
+        is the name of its own build of curated.db, and nothing more
+        (``CATALOG_OF_A_BUILD``).
     """
     common = [name for name in _names(columns_a) if name in _names(columns_b)]
     left_out = [name for name in BUILD_COLUMNS.get(table, ()) if name in common]
-    if table == "build_info" and "catalog" in common:
-        names_a_build = [
-            _every_catalog_names_a_build(connection, path)
+    if table == "build_info" and "catalog" in common and "build_id" in common:
+        names_its_build = [
+            _every_catalog_names_its_build(connection, path)
             for connection, path in zip(connections, paths, strict=True)
         ]
-        if all(names_a_build):
+        if all(names_its_build):
             left_out.append("catalog")
     return left_out
 
 
-def _every_catalog_names_a_build(connection: sqlite3.Connection, path: Path) -> bool:
-    """Say whether every catalog of ``build_info`` names a build of curated.db.
+def _every_catalog_names_its_build(connection: sqlite3.Connection, path: Path) -> bool:
+    """Say whether each catalog of ``build_info`` is the name of the build of its row.
 
     Parameters
     ----------
@@ -2500,17 +2504,18 @@ def _every_catalog_names_a_build(connection: sqlite3.Connection, path: Path) -> 
     Returns
     -------
     bool
-        True if the table has a row, and the catalog of each begins with
-        ``CATALOG_OF_A_BUILD``.
+        True if the table has a row, and the catalog of each is exactly
+        ``CATALOG_OF_A_BUILD`` and the ``build_id`` of the row.
     """
     reader = _reader(
-        connection, path, 'SELECT "catalog" FROM "build_info"', "build_info"
+        connection, path, 'SELECT "catalog", "build_id" FROM "build_info"', "build_info"
     )
     row = _next_row(reader)
     if row is None:
         return False
     while row is not None:
-        if not isinstance(row[0], str) or not row[0].startswith(CATALOG_OF_A_BUILD):
+        catalog, build_id = row
+        if not isinstance(build_id, str) or catalog != CATALOG_OF_A_BUILD + build_id:
             return False
         row = _next_row(reader)
     return True
