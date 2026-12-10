@@ -21,6 +21,7 @@ import re
 from dataclasses import dataclass
 
 from geotech_extract.borehole import increments
+from geotech_extract.cells import holds_something
 from geotech_extract.db import shape
 
 _SAYS_REFUSED = re.compile(
@@ -126,24 +127,6 @@ def says_refused(text: str) -> bool:
         takes for a refusal.
     """
     return _SAYS_REFUSED.search(_DENIED.sub(" ", text)) is not None
-
-
-def _given(value: object) -> bool:
-    """Say whether a cell holds anything.
-
-    Parameters
-    ----------
-    value : object
-        A total as the miner holds it.
-
-    Returns
-    -------
-    bool
-        False for nothing, a missing number and empty text.
-    """
-    if value is None or (isinstance(value, float) and math.isnan(value)):
-        return False
-    return bool(str(value).strip())
 
 
 def _reported_n_value(reported: object) -> int | None:
@@ -335,6 +318,6 @@ def reconcile(
         return Count(total, None)
     if words:
         return Count(None, shape.REPORTED)
-    if not (_given(main) or _given(nval)):
+    if not (holds_something(main) or holds_something(nval)):
         return Count(_reported_n_value(reported), None)
     return Count(total, None)
