@@ -694,11 +694,14 @@ For the practice workspace, the first line is:
 - `unknown`: no build gave this id.
 
 **A value that copies state differently.**
-`reports/curation/value_conflicts.csv` of the workspace has a row for
-each value that the copies of a sounding, or the sheets of a record, state
-differently: the record, the `column`, the `values`, the sounding
-(`cpt_id`), the `sheets` that state them, the value `kept` (empty where
-none was given), and `why`. Three functions choose:
+`reports/curation/value_conflicts.csv` of the workspace has a row where
+sheets that curation weighs together state a value differently (the
+copies of a sounding, the sheets of a record, as below), and where the
+trace changed the predrill depth of one sheet that states more than one
+(see **A predrill depth judged by the trace**, below). A row gives the record, the `column`, the `values`, the
+sounding (`cpt_id`), the `sheets` that state them, the value `kept`
+(empty where none was given), and `why`. Three functions choose, in this
+order:
 
 - `geotech_extract/curate/values.py::of_the_cluster` chooses among the
   sheets of one sounding in one record: the sheet of its trace, the
@@ -708,20 +711,29 @@ none was given), and `why`. Three functions choose:
   below), then the value of the sheet of the trace, then the value most
   sheets state, then the value of the first sheet in the order of the
   source. `why` names the first step of this order that sets the kept
-  value apart from the others. This choice can replace what the
-  sounding's own sheet states.
+  value apart from the others. This choice can fill a value that the
+  sounding's own sheet does not state, or replace what it states.
 - `geotech_extract/curate/values.py::fill_from` takes a value from a copy
-  of the sounding in another record. There a sounding keeps a value that
-  it states itself, and takes one from the copy only where it states none.
-- `geotech_extract/curate/values.py::record_wide` takes a value that the
-  sheets of one record agree on, and none where they disagree.
+  of the sounding in another record, when a merge folds the copy. There a
+  sounding keeps the value it holds, its own or one that an earlier step
+  gave it, and takes one from the copy only where it holds none.
+- `geotech_extract/curate/values.py::record_wide`, last, gives a sounding
+  a value that it still lacks, and only where the sheets it weighs agree.
+  In a record of one sounding, it weighs all the sheets of the record,
+  also those of the records merged into it. In a record of several
+  soundings, it weighs only the copies of a sounding that stand beside
+  it, never a sheet of values: there, a sheet of values that is weighed
+  with no sounding gives no row.
+  Where the sheets disagree, it gives no value, and its row has an empty
+  `kept`: the sounding keeps what it held, its own value or one that an
+  earlier step gave it.
 
 The practice workspace has no such row.
 
 **A value that curation filled in.** A value can be empty in
 `as_extracted.db` and filled in `curated.db`. Where the sheets that state
 it agree, `value_conflicts.csv` has no row for it: the report lists only
-values that sheets state differently. To find where such a value came
+values that are stated differently. To find where such a value came
 from, run the query of section 1 on `curated.db`. Its block names the
 record, the file and the sheet of the finding that gave the value. Then
 look for that file and sheet in the table `cpt` of `as_extracted.db`:
@@ -853,40 +865,31 @@ the site context, and takes most columns from them:
 **The values beside a sounding** (`measured_gwl_m`, `predrill_depth_m`, and
 the others of section 1) are chosen again, once for each record.
 `geotech_extract/summary.py::_chosen` chooses each value among the
-record's own sheets: its soundings, its sheets of values, and the sheets
-of copies folded within the record (rule `same sounding in one record`).
-A folded copy has no row in `cpt`, so its sheet comes in as a sheet with
-no trace. The summary does not weigh the sheets of values of a record
-merged into this one, nor a copy that a merge folded into one of its
-soundings, though `read.findings` lists them, under that record's
-`record_id`. It uses `geotech_extract/curate/values.py::among`, with the
-order of section 9: the rank, then the sheet of the trace, then the value
-most sheets state, then the first sheet. Two things differ. It gives
-`among` no labels, so a value ranks by its kind alone (a measured level
-before a stated one). It gives `among` no trace, so a predrill depth that
-is not 0 comes before a 0, as at extraction.
+record's own sheets:
+
+- its soundings, with their values in `cpt` as curation left them: a
+  value there can come from another sheet, also from a copy that a merge
+  folded (section 9);
+- its sheets of values;
+- the sheets of the copies folded within the record (rule
+  `same sounding in one record`). A folded copy has no row in `cpt`, so
+  its sheet comes in as a sheet with no trace.
+
+The summary does not weigh the sheets of values of a record merged into
+this one, nor the sheet of a copy that a merge folded, though
+`read.findings` lists them, under that record's `record_id`. The value of
+such a copy can still reach the summary, through a sounding's value in
+`cpt`. The summary uses `geotech_extract/curate/values.py::among`, with
+the order of section 9: the rank, then the sheet of the trace, then the
+value most sheets state, then the first sheet. Two things differ. It
+gives `among` no labels, so a value ranks by its kind alone (a measured
+level before a stated one). It gives `among` no trace, so a predrill
+depth that is not 0 comes before a 0, as at extraction.
 
 So the summary's value can differ from the value in `cpt`, also in a
-record of one sounding. Curation follows other rules (section 9):
-
-- It chooses among the sheets of one sounding: its copies in the record,
-  and the sheets of values weighed with it. That choice can replace what
-  the sounding's own sheet states. It judges a predrill depth by the
-  trace.
-- It fills an empty value only where the sheets agree: in a record of one
-  sounding, from the sheets of values of the record and of the records
-  merged into it; in a record of several, only from copies of the
-  sounding, never from a sheet of values.
-- A sounding keeps its own value over a copy that a merge folded into it.
-
-`value_conflicts.csv` has a row only where sheets that curation weighed
-together disagree. An empty `kept` means that no sheet was given the
-value: the sounding keeps what its own sheet states, if anything. A sheet
-of values weighed with no sounding, in a record of several soundings, has
-no row.
-
-To trace a value of the summary, list every finding of the record with
-`geotech_extract/read.py::findings` (give it `source_record_id`): the
+record of one sounding: curation chooses by its own rules, which section 9
+gives. To trace a value of the summary, list every finding of the record
+with `geotech_extract/read.py::findings` (give it `source_record_id`): the
 value is one of them.
 
 A record that was merged into another has `merged` in `availability`, and
