@@ -14,6 +14,17 @@
 Run every command on this page in the folder of your clone. The words in
 the [glossary](glossary.md) mean the same here.
 
+On this page:
+
+- [1. Set up](#1-set-up)
+- [2. Run the tests](#2-run-the-tests): [run one test](#run-one-test),
+  [what a failure looks like](#what-a-failure-looks-like)
+- [3. The checks a commit runs](#3-the-checks-a-commit-runs):
+  [what a check's complaint means, and what to do](#what-each-check-says-and-what-to-do)
+- [4. Python you will meet here](#4-python-you-will-meet-here)
+- [5. Make a change safely](#5-make-a-change-safely)
+- [6. Where to change what](#6-where-to-change-what)
+
 ## 1. Set up
 
 Make the clone and its environment as
@@ -27,7 +38,7 @@ uv sync --all-extras --dev
 It installs the package, the tool of the tests (pytest), the libraries
 that read maps, and the tools of the checks (ruff, ty, npdlint and
 deptry). Without its options, uv sync takes pytest and the libraries of
-the maps out of `.venv` again.
+the maps out of `.venv` again. Never run uv sync without them.
 
 Then set up the checks that run when you commit and when you push. You do
 this once for each clone:
@@ -37,13 +48,15 @@ uvx lefthook install
 ```
 
 ```text
-› sync hooks: pre-push · pre-commit
+› sync hooks: pre-commit · pre-push
 ```
 
-Now run one file of tests:
+The two hooks may be named in the other order.
+
+Now check that the environment is ready: run one file of tests.
 
 ```bash
-uv run pytest tests/cpt/test_names.py
+uv run python -m pytest tests/cpt/test_names.py
 ```
 
 ```text
@@ -55,6 +68,12 @@ tests/cpt/test_names.py ................................................ [ 43%]
 
 Each dot is a test that passed. If you see this, your clone is ready.
 
+If you see `No module named pytest` instead, the environment was made
+without its options: run uv sync --all-extras --dev again. This check
+runs pytest through the Python of `.venv` so that it fails plainly. In
+that state, uv run pytest may find another pytest on your computer and
+seem to work, with other libraries.
+
 ## 2. Run the tests
 
 ```bash
@@ -64,13 +83,17 @@ uv run pytest tests/cpt/test_names.py          # the tests of one file
 uv run pytest tests/cpt -k unit                # those whose name holds the word unit
 ```
 
-To run one test, write two colons and its name after the file, as below.
-Every test, about 7,200 of them, takes from a few minutes to more than
+All the tests together, about 7,200, take from a few minutes to more than
 half an hour, by how fast and how busy the computer is. Run them all
-before each commit. While you work, run the file or the folder of the
-part you change: that takes seconds.
+before each commit. While you work, run the file of tests of the part you
+change: that takes seconds. A folder can take minutes: on a busy computer
+`tests/cpt` took 15 seconds, `tests/curate` 7 minutes and `tests/sync` 13
+minutes.
 
-For example, this runs the test
+### Run one test
+
+To run one test, write two colons and its name after the file. For
+example, this runs the test
 `tests/cpt/test_names.py::test_a_raised_2_written_in_a_broken_encoding_is_a_raised_2`
 alone:
 
