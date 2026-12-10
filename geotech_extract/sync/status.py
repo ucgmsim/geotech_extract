@@ -1,0 +1,1100 @@
+"""``gex sync status``: how the sync stands, read without NZGD, the key or writing.
+
+:func:`read_status` reads the sync's store and the lock of its data folder
+and says, in one dict, how the sync stands: the last run, its phase, whether
+it ended, stopped or was interrupted and why, what the next ``gex sync run``
+will do with it, where its report is, and the configured types beside those
+of the last run that ended as done. ``gex sync status`` prints that dict as
+JSON (``--json``, for a program such as the unattended runner) or as the
+lines of :func:`status_lines` (for a person). The README's section "How the
+sync stands" lists every key.
+
+It sits beside the sync and changes nothing of it: it asks NZGD nothing,
+reads no key, takes no lock (``locks.held_alone`` only looks), and opens the
+store read-only by plain SQL, never through ``store.Store``, which makes a
+missing store and brings an old one to this version. So an account that may
+read the data folder but not write in it can ask.
+
+Change this file when the sync gains a phase, a kind of run or a class of
+stop: what the next run does with each must then be said here, and
+``tests/sync/test_status.py`` checks it against what the next run really
+does. Be careful that :data:`GOT_PAST_BY_ITSELF` holds only stops the next
+run gets past with no person: a program trusts it to decide whether to wake
+one.
+"""
+
+import contextlib
+import json
+import os
+import pwd
+import sqlite3
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from geotech_extract.config import RunConfig
+from geotech_extract.locks import held_alone
+from geotech_extract.sql import read_only_uri
+from geotech_extract.sync import common, model, take_up
+from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
+from geotech_extract.sync.listing import EVENT_LISTED
+from geotech_extract.sync.schema import MIGRATIONS, SCHEMA_VERSION
+from geotech_extract.times import utc_seconds
+from geotech_extract.workspace import Workspace
+
+FORMAT = 1
+"""The version of the JSON's keys. It changes when a key is taken away or
+changes its meaning; a key added does not change it."""
+
+STATES = (
+    "no_run_yet",
+    "working",
+    "done",
+    "planned",
+    "ended_stopped",
+    "waits_for_a_person",
+    "next_run_takes_it_up",
+    "half_applied",
+)
+"""How the sync can stand: the values of the key ``state``."""
+
+NEXT_ACTIONS = (
+    "begin_a_new_run",
+    "take_it_up",
+    "end_it_and_begin_a_new_run",
+    "finish_it",
+    "wait",
+    "none",
+)
+"""What the next ``gex sync run`` does: the values of the key ``next_action``."""
+
+# Each stop is classified by the name of its class, as ``common.note_stop``
+# stores it in the run's event ``in phase <phase>, <Class>[: <words>]``.
+# The test ``test_every_stop_the_sync_defines_is_classified_once`` fails
+# when sync/errors.py, or any module of the sync, defines a stop that is in
+# neither tuple: a new class must be decided here. A name in neither tuple
+# (an error of the disk, a fault of the code) waits for a person.
+GOT_PAST_BY_ITSELF = (
+    # Ctrl-C. The run is left at its phase, and the next run takes it up.
+    "KeyboardInterrupt",
+    # A terminal closed or the machine shut down: gex turns SIGTERM and SIGHUP
+    # into SystemExit (cli.py), and the next run takes the run up.
+    "SystemExit",
+    # The network gave no answer: the next run asks again.
+    "TransportError",
+    # The tenth failure in a row of NZGD or its file store: the stop is noted
+    # at its record, and the next run passes that record by (sync/stops.py).
+    "FailuresInARow",
+)
+"""The stops the next ``gex sync run`` gets past with no person."""
+
+WAITS_FOR_A_PERSON = (
+    # Most stops: a safeguard of the plan, a folder that is not as it can be,
+    # a request that cannot be sent. But see _is_a_slow_down: NZGD's request
+    # to slow down is a SyncStop that the next run gets past by itself.
+    "SyncStop",
+    # NZGD answered what the sync was not built for: its API changed, and a
+    # person adapts the code.
+    "UnexpectedAnswer",
+    # The listing is short, or lacks more known records than
+    # max_records_gone. The run is ended and the next lists again; but its
+    # words ask a person to look, and if the records truly left NZGD, every
+    # next run stops the same way until a person raises the limit.
+    "ListingInDoubt",
+    # A listed file that cannot be given a name in its folder: every next
+    # run stops at it until the code changes.
+    "UnstorableName",
+    # NZGD refuses the key (client.Refused): a person sets a key that works.
+    "Refused",
+    # The plan cannot be carried out safely (apply.ApplyStop): a person
+    # mends the folder of the mirror that the words name.
+    "ApplyStop",
+    # The store cannot be read or written (store.StoreError, RowRefused): a
+    # full disk, the permissions, a damaged file.
+    "StoreError",
+    "RowRefused",
+)
+"""The stops that wait for a person before the next ``gex sync run``."""
+
+_DANGEROUS_OPTIONS = (
+    "--allow-large-plan",
+    "--abandon",
+    "--first-build",
+    "--allow-mass-retirement",
+)
+"""Options that carry out or end a run or a build. The text never shows one:
+the stop's words name them before the report says what they do."""
+
+_RECOVER = "docs/tasks/recover-a-stopped-sync.md"
+"""The recipe a person reads when a run stopped."""
+
+
+def read_status(
+    workspace: Workspace, config: RunConfig, *, now: float
+) -> dict[str, Any]:
+    """Say how the sync of a workspace stands, reading and writing nothing else.
+
+    The rule of ``state``, ``needs_a_person`` and ``next_action``, in order:
+
+    1. No store: ``no_run_yet``; nothing is opened.
+    2. A ``gex sync`` command holds the lock alone: ``working``; the store
+       is not read, since that command is writing it.
+    3. An adoption of an earlier version (a run of kind ``baseline``) has
+       not ended: ``waits_for_a_person``, and no run can go on.
+    4. A run is unfinished at ``apply`` or ``catalog``: ``half_applied``,
+       and the next run finishes it.
+    5. A run is unfinished before that: ``next_run_takes_it_up`` or
+       ``waits_for_a_person``, by its last stop; the next run takes it up,
+       or ends it and begins a new one (:func:`_next_for_unfinished`).
+    6. Nothing is unfinished: the last run ended as ``done``, ``planned`` or
+       ``stopped`` (``ended_stopped``); the next run begins a new one.
+
+    ``needs_a_person`` is false for the first four states of
+    :data:`STATES` and follows the last stop otherwise
+    (:func:`_got_past_by_itself`).
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace whose configuration names the source.
+    config : RunConfig
+        Its configuration.
+    now : float
+        The time, in seconds since the epoch: a run waiting before its fetch
+        is taken up only within 24 hours of its start.
+
+    Returns
+    -------
+    dict[str, Any]
+        Every key of the README's table, in its order; null (None) where a
+        key does not apply. ``run``, ``last_done`` and ``unfinished_verify``
+        are always objects, their values null when there is no such run.
+
+    Raises
+    ------
+    ConfigError
+        If the source is not ``nzgd``, or ``source.root`` or ``source.types``
+        is not set as it must be.
+    SyncStop
+        If the store cannot be read, is not a sync store, or is of another
+        schema version than this one; or if it can be read only by writing
+        beside it (a log left by a command cut off), which this account may
+        not do. Nothing is changed.
+    OSError
+        If the lock file cannot be opened for reading, or is a symbolic link.
+    """
+    common.check_source(workspace, config)
+    layout = source_layout(workspace, config)
+    configured = sorted(set(configured_types(config)))
+    status = _blank(layout, configured)
+    if not layout.store.is_file():
+        status["state"] = "no_run_yet"
+        status["runs_since_last_done"] = 0
+        _set_next(status, "begin_a_new_run", needs_a_person=False)
+        return status
+    holders = held_alone(layout.lock)
+    if holders is not None:
+        return _working(_blank(layout, configured), holders)
+    try:
+        with contextlib.closing(_open_store(layout.store)) as store:
+            adoption = _read_store(store, layout, status)
+    except sqlite3.Error as error:
+        holders = held_alone(layout.lock)
+        if holders is not None:
+            return _working(_blank(layout, configured), holders)
+        raise SyncStop(_cannot_read(layout, error)) from None
+    # A command that began while the store was read may have changed it under
+    # the read: then what was read is not trusted, and it is working.
+    holders = held_alone(layout.lock)
+    if holders is not None:
+        return _working(_blank(layout, configured), holders)
+    _decide(status, adoption, now)
+    return status
+
+
+def _working(status: dict[str, Any], holders: list[str]) -> dict[str, Any]:
+    """Say that a ``gex sync`` command holds the lock alone: the store is not read.
+
+    Parameters
+    ----------
+    status : dict[str, Any]
+        The status as :func:`_blank` makes it; set in place.
+    holders : list[str]
+        The holders of the lock, as ``locks.held_alone`` names them.
+
+    Returns
+    -------
+    dict[str, Any]
+        The status, its state ``working``.
+    """
+    status["state"] = "working"
+    status["working_now"] = True
+    status["held_by"] = holders
+    _set_next(status, "wait", needs_a_person=False)
+    return status
+
+
+def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
+    """Make the status with every key, as if no run had been read.
+
+    Parameters
+    ----------
+    layout : SourceLayout
+        The source's folders.
+    configured : list[str]
+        The configured types, sorted, each once.
+
+    Returns
+    -------
+    dict[str, Any]
+        Every key of the JSON, in the order of the README's table.
+    """
+    return {
+        "format": FORMAT,
+        "data_folder": str(layout.root),
+        "state": None,
+        "needs_a_person": None,
+        "working_now": False,
+        "held_by": None,
+        "next_action": None,
+        "next": None,
+        "run": {
+            "name": None,
+            "kind": None,
+            "phase": None,
+            "started_at": None,
+            "ended_at": None,
+            "ended_as": None,
+            "note": None,
+            "types": None,
+            "stopped_by": None,
+            "stop_words": None,
+            "stopped_at": None,
+            "take_up_until": None,
+            "report": None,
+            "plan": None,
+            "log": None,
+            "listed_of_type": None,
+        },
+        "runs_since_last_done": None,
+        "configured_types": configured,
+        "last_done": {
+            "name": None,
+            "ended_at": None,
+            "types": None,
+            "listed_of_type": None,
+        },
+        "configured_not_in_last_done": None,
+        "in_last_done_not_configured": None,
+        "unfinished_verify": {"name": None, "started_at": None, "types": None},
+    }
+
+
+def _open_store(path: Path) -> sqlite3.Connection:
+    """Open the store read-only, writing nothing, where SQLite can.
+
+    The store keeps a log of its latest changes beside it
+    (``sync.sqlite-wal``) while a command has it open; the command writes
+    them into the store and removes the log when it closes it. So a store
+    with no log, or an empty one, holds every change, and is opened
+    ``immutable``: nothing beside it is read or made, and it opens in a
+    folder this account may not write in. A log with changes in it, or a
+    journal (``sync.sqlite-journal``), was left by a command cut off: SQLite
+    must read it too, and to do so it may need to write beside the store.
+
+    Parameters
+    ----------
+    path : Path
+        The store.
+
+    Returns
+    -------
+    sqlite3.Connection
+        A connection that cannot write; the caller closes it.
+
+    Raises
+    ------
+    sqlite3.Error
+        If the file cannot be opened.
+    """
+    uri = read_only_uri(path)
+    if not _left_by_a_command_cut_off(path):
+        uri += "&immutable=1"
+    return sqlite3.connect(uri, uri=True, timeout=2.0)
+
+
+def _left_by_a_command_cut_off(path: Path) -> bool:
+    """Tell whether a log or a journal with something in it is beside the store.
+
+    Parameters
+    ----------
+    path : Path
+        The store.
+
+    Returns
+    -------
+    bool
+        True if ``<store>-wal`` or ``<store>-journal`` holds a byte.
+    """
+    real = path.resolve()
+    for suffix in ("-wal", "-journal"):
+        beside = real.with_name(real.name + suffix)
+        with contextlib.suppress(FileNotFoundError):
+            if beside.stat().st_size > 0:
+                return True
+    return False
+
+
+def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> str:
+    """Say why the store cannot be read, and what to do.
+
+    Parameters
+    ----------
+    layout : SourceLayout
+        The source's folders.
+    error : sqlite3.Error
+        What SQLite said.
+
+    Returns
+    -------
+    str
+        The words of the stop.
+    """
+    name = getattr(error, "sqlite_errorname", "") or ""
+    needs_writing = name.startswith("SQLITE_READONLY") or name == "SQLITE_CANTOPEN"
+    if needs_writing and _left_by_a_command_cut_off(layout.store):
+        owner = _account(layout.state.stat().st_uid)
+        return (
+            f"the sync's store {layout.store} cannot be read without writing"
+            f" ({error}): a command that was cut off left changes beside it,"
+            f" which SQLite can read only by writing in {layout.state}, and"
+            f" gex sync status, run here as {_account(os.geteuid())}, only"
+            f" reads. The folder is owned by {owner}: the next gex sync run, run"
+            f" as {owner}, takes the changes in, and then gex sync status can"
+            " read the store. Nothing was changed"
+        )
+    return (
+        f"the sync's store {layout.store} cannot be read ({error}), so how the"
+        " sync stands cannot be told. Nothing was changed"
+    )
+
+
+def _account(uid: int) -> str:
+    """Name an account by its number.
+
+    Parameters
+    ----------
+    uid : int
+        The account's number (a file's owner, or this process's).
+
+    Returns
+    -------
+    str
+        Its name, or its number if it has none on this machine.
+    """
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+def _check_version(store: sqlite3.Connection, path: Path) -> None:
+    """Refuse a store that is not a sync store of this schema version.
+
+    Parameters
+    ----------
+    store : sqlite3.Connection
+        The store, open read-only.
+    path : Path
+        Its file, for the words.
+
+    Raises
+    ------
+    SyncStop
+        If it has no table ``store_info``, or its version is not this
+        one's. An earlier version is not brought to this one: only a
+        ``gex sync run`` (or ``verify``) does that.
+    """
+    tables = {name for (name,) in store.execute("SELECT name FROM sqlite_master")}
+    if "store_info" not in tables:
+        raise SyncStop(f"{path} is not a sync store: it has no table store_info")
+    versions = store.execute("SELECT schema_version FROM store_info").fetchall()
+    found = versions[0][0] if len(versions) == 1 else None
+    if found == SCHEMA_VERSION:
+        return
+    if found in MIGRATIONS:
+        raise SyncStop(
+            f"the sync's store {path} is of schema version {found}; this version"
+            f" of gex reads schema version {SCHEMA_VERSION}. The next gex sync run"
+            " brings it there, one way (copy it aside first if an earlier"
+            " version of gex must still open it); gex sync status changes no"
+            " store. Nothing was changed"
+        )
+    raise SyncStop(
+        f"the sync's store {path} is of schema version {found}, which this"
+        f" version of gex does not know (it reads schema version"
+        f" {SCHEMA_VERSION}): use the version of gex that wrote it. Nothing was"
+        " changed"
+    )
+
+
+_RUN_COLUMNS = (
+    "run_id",
+    "kind",
+    "package_version",
+    "started_at",
+    "ended_at",
+    "phase",
+    "note",
+    "types",
+)
+"""The columns of the table ``run`` that status reads."""
+
+
+def _run_row(
+    store: sqlite3.Connection, where: str, *values: Any
+) -> dict[str, Any] | None:
+    """Read the run of the highest number that meets a condition.
+
+    Parameters
+    ----------
+    store : sqlite3.Connection
+        The store, open read-only.
+    where : str
+        The condition, in SQL, with ``?`` for each value.
+    *values : Any
+        The values of the condition.
+
+    Returns
+    -------
+    dict[str, Any] or None
+        The run's columns by name, its ``types`` read from JSON into a
+        tuple, and its ``name``; None if no run meets the condition.
+    """
+    columns = ", ".join(_RUN_COLUMNS)
+    row = store.execute(
+        f"SELECT {columns} FROM run WHERE {where} ORDER BY run_id DESC LIMIT 1",
+        values,
+    ).fetchone()
+    if row is None:
+        return None
+    found: dict[str, Any] = dict(zip(_RUN_COLUMNS, row, strict=True))
+    found["types"] = tuple(json.loads(found["types"]))
+    found["name"] = model.run_name(found["started_at"], found["run_id"])
+    return found
+
+
+def _read_store(
+    store: sqlite3.Connection, layout: SourceLayout, status: dict[str, Any]
+) -> str | None:
+    """Fill the status with what the store says of its runs.
+
+    Parameters
+    ----------
+    store : sqlite3.Connection
+        The store, open read-only.
+    layout : SourceLayout
+        The source's folders.
+    status : dict[str, Any]
+        The status, filled in place.
+
+    Returns
+    -------
+    str or None
+        The words of ``model.adoption_left`` if a run of kind ``baseline``
+        has not ended (an adoption begun by an earlier version); else None.
+
+    Raises
+    ------
+    SyncStop
+        If the store is not a sync store of this schema version.
+    sqlite3.Error
+        If it cannot be read.
+    """
+    _check_version(store, layout.store)
+    kind_run = model.KIND_RUN
+    unfinished = _run_row(store, "kind = ? AND ended_at IS NULL", kind_run)
+    ended = _run_row(store, "kind = ? AND ended_at IS NOT NULL", kind_run)
+    done = _run_row(store, "kind = ? AND phase = ?", kind_run, model.DONE)
+    run = unfinished if unfinished is not None else ended
+    if run is not None:
+        _fill_run(store, layout, status["run"], run)
+    if done is not None:
+        status["last_done"] = {
+            "name": done["name"],
+            "ended_at": done["ended_at"],
+            "types": list(done["types"]),
+            "listed_of_type": _listed_of_type(store, done["run_id"], done["types"]),
+        }
+        configured = set(status["configured_types"])
+        status["configured_not_in_last_done"] = sorted(configured - set(done["types"]))
+        status["in_last_done_not_configured"] = sorted(set(done["types"]) - configured)
+    # Every run of kind run after the last done, or all of them if none is.
+    after = 0 if done is None else done["run_id"]
+    (count,) = store.execute(
+        "SELECT count(*) FROM run WHERE kind = ? AND run_id > ?", (kind_run, after)
+    ).fetchone()
+    status["runs_since_last_done"] = count
+    verify = _run_row(store, "kind = ? AND ended_at IS NULL", model.KIND_VERIFY)
+    if verify is not None:
+        status["unfinished_verify"] = {
+            "name": verify["name"],
+            "started_at": verify["started_at"],
+            "types": list(verify["types"]),
+        }
+    baseline = _run_row(store, "kind = ? AND ended_at IS NULL", model.KIND_BASELINE)
+    if baseline is None:
+        return None
+    return model.adoption_left(baseline["package_version"])
+
+
+def _fill_run(
+    store: sqlite3.Connection,
+    layout: SourceLayout,
+    shown: dict[str, Any],
+    run: Mapping[str, Any],
+) -> None:
+    """Fill the status's ``run`` with a run, its last stop and its files.
+
+    Parameters
+    ----------
+    store : sqlite3.Connection
+        The store, open read-only.
+    layout : SourceLayout
+        The source's folders.
+    shown : dict[str, Any]
+        The status's ``run``, filled in place.
+    run : Mapping[str, Any]
+        The run's columns, as :func:`_run_row` gives them.
+    """
+    ended = run["ended_at"] is not None
+    shown["name"] = run["name"]
+    shown["kind"] = run["kind"]
+    shown["phase"] = run["phase"]
+    shown["started_at"] = run["started_at"]
+    shown["ended_at"] = run["ended_at"]
+    shown["ended_as"] = run["phase"] if ended else None
+    shown["note"] = run["note"] or None
+    shown["types"] = list(run["types"])
+    stop = _last_stop(store, run["run_id"])
+    if stop is not None:
+        shown["stopped_by"], shown["stop_words"], shown["stopped_at"] = stop
+    if not ended and run["phase"] not in model.CARRYING_OUT_PHASES:
+        as_begun = model.Run(
+            run["run_id"],
+            run["kind"],
+            run["name"],
+            run["phase"],
+            run["started_at"],
+            run["types"],
+        )
+        shown["take_up_until"] = take_up.deadline(as_begun)
+    folder = layout.run_dir(run["name"])
+    for key, file in (
+        ("report", common.REPORT_FILE),
+        ("plan", common.PLAN_FILE),
+        ("log", common.LOG_FILE),
+    ):
+        if (folder / file).is_file():
+            shown[key] = str(folder / file)
+    if _has_event(store, run["run_id"], EVENT_LISTED):
+        shown["listed_of_type"] = _listed_of_type(store, run["run_id"], run["types"])
+
+
+def _last_stop(store: sqlite3.Connection, run_id: int) -> tuple[str, str, str] | None:
+    """Read the stop that ended a run's last call, if it noted one.
+
+    Parameters
+    ----------
+    store : sqlite3.Connection
+        The store, open read-only.
+    run_id : int
+        The run.
+
+    Returns
+    -------
+    tuple[str, str, str] or None
+        The name of the stop's class, its words (empty if it had none) and
+        when it stopped, from the run's last event of kind ``stopped``; None
+        if the run was taken up or ended by hand after that event, or has
+        none: its last call was cut off with no word (a crash, a kill, a
+        power cut), or a person ended it.
+    """
+    last = store.execute(
+        "SELECT at, kind, words FROM event WHERE run_id = ? AND kind IN (?, ?, ?)"
+        " ORDER BY event_id DESC LIMIT 1",
+        (
+            run_id,
+            common.EVENT_STOPPED,
+            common.EVENT_TAKEN_UP,
+            common.ABANDONED_BY_HAND,
+        ),
+    ).fetchone()
+    if last is None or last[1] != common.EVENT_STOPPED:
+        return None
+    at, _, words = last
+    # The words are "in phase <phase>, <Class>" and, if it said any, ": <words>".
+    _, _, after_phase = words.partition(", ")
+    stopped_by, _, said = after_phase.partition(": ")
+    return stopped_by, said, at
+
+
+def _has_event(store: sqlite3.Connection, run_id: int, kind: str) -> bool:
+    """Tell whether a run has an event of a kind.
+
+    Parameters
+    ----------
+    store : sqlite3.Connection
+        The store, open read-only.
+    run_id : int
+        The run.
+    kind : str
+        The kind of event.
+
+    Returns
+    -------
+    bool
+        True if it has one.
+    """
+    found = store.execute(
+        "SELECT 1 FROM event WHERE run_id = ? AND kind = ? LIMIT 1", (run_id, kind)
+    ).fetchone()
+    return found is not None
+
+
+def _listed_of_type(
+    store: sqlite3.Connection, run_id: int, types: tuple[str, ...]
+) -> dict[str, int]:
+    """Count the records of each of a run's types that its listing gave.
+
+    The query is that of ``Store.listed_of_type``, repeated here because a
+    ``Store`` is never opened by status.
+
+    Parameters
+    ----------
+    store : sqlite3.Connection
+        The store, open read-only.
+    run_id : int
+        The run, whose listing reached its end.
+    types : tuple[str, ...]
+        The types the run kept.
+
+    Returns
+    -------
+    dict[str, int]
+        For each of those types, in order, how many records the listing
+        gave of it (0 for none).
+    """
+    listed = dict(
+        store.execute(
+            "SELECT type, count(*) FROM listed_record WHERE run_id = ?"
+            " GROUP BY type ORDER BY type",
+            (run_id,),
+        ).fetchall()
+    )
+    counts = {}
+    for record_type in types:
+        counts[record_type] = listed.get(record_type, 0)
+    return counts
+
+
+def _got_past_by_itself(run: Mapping[str, Any]) -> bool:
+    """Tell whether the next run gets past a run's last stop with no person.
+
+    Parameters
+    ----------
+    run : Mapping[str, Any]
+        The status's ``run``.
+
+    Returns
+    -------
+    bool
+        True if its last call noted no stop (it was cut off, or a person
+        ended it by hand), or the stop's class is in
+        :data:`GOT_PAST_BY_ITSELF`, or it is NZGD's request to slow down;
+        False for any other class, a class unknown here among them.
+    """
+    stopped_by = run["stopped_by"]
+    if stopped_by is None:
+        return True
+    if stopped_by in GOT_PAST_BY_ITSELF:
+        return True
+    return stopped_by == "SyncStop" and _is_a_slow_down(run["stop_words"])
+
+
+def _is_a_slow_down(words: str) -> bool:
+    """Tell whether a stop's words are those of NZGD's request to slow down.
+
+    The client stops at the third 429 of a run, or at one that asks for more
+    than an hour, with a ``SyncStop`` whose words are ``GET <request>: 429;
+    ...`` (``NzgdApi._rate_limited``). The wait NZGD asked for is kept in the
+    store, so the next run waits it out (an hour at most) and goes on. This
+    is the one stop told by its words and not by its class alone.
+
+    Parameters
+    ----------
+    words : str
+        The words of a ``SyncStop``.
+
+    Returns
+    -------
+    bool
+        True if they are those of a 429.
+    """
+    request, _, rest = words.partition(": ")
+    return request.startswith("GET ") and rest.startswith("429; ")
+
+
+def _decide(status: dict[str, Any], adoption: str | None, now: float) -> None:
+    """Set ``state``, ``needs_a_person``, ``next_action`` and ``next`` (rules 3 to 6).
+
+    Parameters
+    ----------
+    status : dict[str, Any]
+        The status, its runs read; set in place.
+    adoption : str or None
+        The words of an adoption that has not ended, if any.
+    now : float
+        The time, in seconds since the epoch.
+    """
+    run = status["run"]
+    if adoption is not None:
+        status["state"] = "waits_for_a_person"
+        _set_next(status, "none", needs_a_person=True, adoption=adoption)
+        return
+    if run["name"] is None:
+        status["state"] = "no_run_yet"
+        _set_next(status, "begin_a_new_run", needs_a_person=False)
+        return
+    by_itself = _got_past_by_itself(run)
+    if run["ended_at"] is not None:
+        if run["ended_as"] == model.DONE:
+            status["state"] = "done"
+        elif run["ended_as"] == model.PLANNED:
+            status["state"] = "planned"
+        else:
+            status["state"] = "ended_stopped"
+        person = status["state"] == "ended_stopped" and not by_itself
+        _set_next(status, "begin_a_new_run", needs_a_person=person)
+        return
+    if run["phase"] in model.APPLYING_PHASES:
+        status["state"] = "half_applied"
+        _set_next(status, "finish_it", needs_a_person=not by_itself)
+        return
+    if by_itself:
+        status["state"] = "next_run_takes_it_up"
+    else:
+        status["state"] = "waits_for_a_person"
+    action = _next_for_unfinished(run, status["configured_types"], now)
+    _set_next(status, action, needs_a_person=not by_itself)
+
+
+def _next_for_unfinished(
+    run: Mapping[str, Any], configured: list[str], now: float
+) -> str:
+    """Say what the next run does with a run unfinished before its apply.
+
+    It is the rule of ``take_up.current_run``: from its fetch on, a run is
+    taken up whatever its age and its types; before it, only if it began
+    less than 24 hours before ``now`` and keeps the configured types.
+
+    Parameters
+    ----------
+    run : Mapping[str, Any]
+        The status's ``run``.
+    configured : list[str]
+        The configured types, sorted, each once (as a run keeps them).
+    now : float
+        The time, in seconds since the epoch.
+
+    Returns
+    -------
+    str
+        ``take_it_up`` or ``end_it_and_begin_a_new_run``.
+    """
+    if run["phase"] in model.CARRYING_OUT_PHASES:
+        return "take_it_up"
+    late = now >= utc_seconds(run["take_up_until"])
+    if late or run["types"] != configured:
+        return "end_it_and_begin_a_new_run"
+    return "take_it_up"
+
+
+def _set_next(
+    status: dict[str, Any],
+    action: str,
+    *,
+    needs_a_person: bool,
+    adoption: str | None = None,
+) -> None:
+    """Set ``next_action``, ``needs_a_person`` and the words of ``next``.
+
+    Parameters
+    ----------
+    status : dict[str, Any]
+        The status, its ``state`` set; set in place.
+    action : str
+        One of :data:`NEXT_ACTIONS`.
+    needs_a_person : bool
+        Whether a person must look before the next run.
+    adoption : str or None
+        The words of an adoption that has not ended, for ``none``.
+    """
+    run = status["run"]
+    command = model.RUN_COMMAND
+    if action == "begin_a_new_run":
+        words = f"the next {command} begins a new run, which lists NZGD from the start"
+    elif action == "wait":
+        words = "wait until the command ends, then ask gex sync status again"
+    elif action == "none":
+        words = f"the next {command} is refused, and so is every other: {adoption}"
+    elif action == "finish_it":
+        words = (
+            f"the next {command} takes run {run['name']} up at its phase"
+            f" {run['phase']} and finishes it; it needs no key and asks NZGD nothing"
+        )
+    elif action == "take_it_up" and run["take_up_until"] is None:
+        words = (
+            f"the next {command} takes run {run['name']} up at its phase"
+            f" {run['phase']}, whatever its age, with the types it began with"
+        )
+    elif action == "take_it_up":
+        words = (
+            f"the next {command} takes run {run['name']} up at its phase"
+            f" {run['phase']}, if it is given before {run['take_up_until']} (24"
+            " hours after the run began) and the configured types stay as they"
+            " are; else it ends the run and begins a new one"
+        )
+    else:
+        if run["types"] != status["configured_types"]:
+            why = "it kept other types than those configured now"
+        else:
+            why = "it began 24 hours ago or more"
+        words = (
+            f"the next {command} ends run {run['name']} ({why}) and begins a new"
+            " run, which lists NZGD from the start"
+        )
+    status["needs_a_person"] = needs_a_person
+    status["next_action"] = action
+    status["next"] = words
+
+
+def status_lines(status: Mapping[str, Any]) -> list[str]:
+    """Say how the sync stands in lines for a person, from what :func:`read_status` gives.
+
+    Each line begins with what it is about: ``Data folder:``, ``State:``,
+    ``Run:``, ``Why:``, ``Types:`` (with the lines under it, indented),
+    ``Next:``, ``Report:``, ``Plan:``, ``Log:`` and ``Read:``. A line that has
+    nothing to say is left out. No line names an option that carries out or
+    ends a run: ``Why:`` gives the stop's first sentence only.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+
+    Returns
+    -------
+    list[str]
+        The lines, without their newlines.
+    """
+    run = status["run"]
+    lines = [f"Data folder: {status['data_folder']}", f"State: {_state_words(status)}"]
+    if run["name"] is not None:
+        lines.append(f"Run: {_run_words(run)}")
+    why = _why(status)
+    if why is not None:
+        lines.append(f"Why: {why}")
+    if status["state"] != "working":
+        lines += _type_lines(status)
+    lines.append(f"Next: {status['next']}.")
+    for key, title in (("report", "Report"), ("plan", "Plan"), ("log", "Log")):
+        if run[key] is not None:
+            lines.append(f"{title}: {run[key]}")
+    stopped = ("ended_stopped", "waits_for_a_person", "next_run_takes_it_up")
+    if status["state"] in (*stopped, "half_applied"):
+        lines.append(f"Read: {_RECOVER}")
+    return lines
+
+
+def _state_words(status: Mapping[str, Any]) -> str:
+    """Say the state in plain words.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+
+    Returns
+    -------
+    str
+        A sentence.
+    """
+    state = status["state"]
+    run = status["run"]
+    if state == "no_run_yet":
+        return f"no run of {model.RUN_COMMAND} has begun here yet."
+    if state == "working":
+        holders = "; ".join(status["held_by"]) or "a process that left no note"
+        return f"a gex sync command works on this data folder now: {holders}."
+    if state == "done":
+        return "the last run ended as done."
+    if state == "planned":
+        return "the last run ended as planned: it made its plan and changed nothing."
+    if state == "ended_stopped":
+        words = f"the last run was ended as stopped ({run['note']})."
+        if status["needs_a_person"]:
+            words += " A person should look before the next run."
+        return words
+    if state == "next_run_takes_it_up":
+        return (
+            f"run {run['name']} stopped, and the next {model.RUN_COMMAND} goes on"
+            " with it by itself: no person is needed."
+        )
+    if state == "half_applied":
+        words = (
+            f"run {run['name']} stopped in its {run['phase']}: its plan is half"
+            " carried out, and the mirror half applied, so gex index and gex"
+            " extract are refused until it is finished."
+        )
+        if status["needs_a_person"]:
+            words += " A person must look first: the next run cannot get past its stop by itself."
+        return words
+    if run["name"] is None or status["next_action"] == "none":
+        return (
+            "an adoption begun by an earlier version of the package (gex sync"
+            " baseline) has not ended: it waits for a person."
+        )
+    return (
+        f"run {run['name']} stopped, and waits for a person: the next run"
+        " cannot get past its stop by itself."
+    )
+
+
+def _run_words(run: Mapping[str, Any]) -> str:
+    """Name a run, when it began, and its phase or how it ended.
+
+    Parameters
+    ----------
+    run : Mapping[str, Any]
+        The status's ``run``.
+
+    Returns
+    -------
+    str
+        The words after ``Run:``.
+    """
+    words = f"{run['name']}, begun {run['started_at']}"
+    if run["ended_at"] is None:
+        return f"{words}, at phase {run['phase']}."
+    return f"{words}, ended {run['ended_at']} as {run['ended_as']}."
+
+
+def _why(status: Mapping[str, Any]) -> str | None:
+    """Say why a run stopped, in its first sentence only.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+
+    Returns
+    -------
+    str or None
+        The class of the stop and the first sentence of its words, without an
+        option that carries out or ends a run; or that the run was cut off,
+        or ended by hand; None for a run that did not stop.
+    """
+    run = status["run"]
+    state = status["state"]
+    if state in ("no_run_yet", "working", "done", "planned") or run["name"] is None:
+        return None
+    if run["stopped_by"] is None:
+        if run["ended_at"] is not None:
+            return f"it was ended: {run['note']}."
+        return (
+            "it was cut off (a crash, a kill or a power cut) before it could note"
+            " why; the next run takes it up where it was."
+        )
+    # The rest of the words names options before it explains them: the
+    # report gives them whole, with what each does.
+    first, _, rest = run["stop_words"].partition(". ")
+    more = bool(rest)
+    for option in _DANGEROUS_OPTIONS:
+        if option in first:
+            first = first[: first.index(option)].rstrip(" ,;:(")
+            more = True
+    first = first.rstrip(".")
+    if not first:
+        return f"{run['stopped_by']}."
+    if more:
+        return f"{run['stopped_by']}: {first}; the report gives the rest."
+    return f"{run['stopped_by']}: {first}."
+
+
+def _type_lines(status: Mapping[str, Any]) -> list[str]:
+    """Say the configured types beside those of the last run done, and the counts.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+
+    Returns
+    -------
+    list[str]
+        The line ``Types: ...``, then, indented, the types on one side only,
+        the records listed of each type by the run and by the last run done,
+        and, where a type of the run had no record listed, that this is
+        almost always a typo.
+    """
+    run = status["run"]
+    done = status["last_done"]
+    configured = common.named_types(status["configured_types"])
+    if done["name"] is None:
+        lines = [f"Types: configured now {configured}; no run has ended as done yet."]
+    else:
+        kept = common.named_types(done["types"])
+        first = (
+            f"Types: configured now {configured}; the last run that ended as done,"
+            f" {done['name']}, kept {kept}."
+        )
+        lines = [first]
+        only_now = status["configured_not_in_last_done"]
+        only_then = status["in_last_done_not_configured"]
+        if only_now or only_then:
+            lines.append(
+                f"  Configured now but not kept by that run:"
+                f" {common.named_types(only_now)}. Kept by that run but not"
+                f" configured now: {common.named_types(only_then)}."
+            )
+    counts = []
+    if run["listed_of_type"] is not None and run["name"] != done["name"]:
+        counts.append(f"by run {run['name']}, {_counts(run['listed_of_type'])}")
+    if done["listed_of_type"] is not None:
+        counts.append(f"by run {done['name']}, {_counts(done['listed_of_type'])}")
+    if counts:
+        lines.append(f"  Records listed of each type: {'; '.join(counts)}.")
+    if run["listed_of_type"] is not None and 0 in run["listed_of_type"].values():
+        lines.append(
+            "  A type with no record listed is almost always a typo in types, in"
+            " config.toml."
+        )
+    return lines
+
+
+def _counts(listed: Mapping[str, int]) -> str:
+    """Write the records listed of each type.
+
+    Parameters
+    ----------
+    listed : Mapping[str, int]
+        The count of each type.
+
+    Returns
+    -------
+    str
+        ``DMT 1, RC 2, SCP 4``.
+    """
+    return ", ".join(f"{name} {count}" for name, count in listed.items())

@@ -3,10 +3,12 @@
 import contextlib
 import enum
 import functools
+import json
 import re
 import signal
 import sqlite3
 import sys
+import time
 import traceback
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -22,10 +24,11 @@ from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import atomic_path
 from geotech_extract.locks import LockHeldError, hold
-from geotech_extract.logs import configure_logging
+from geotech_extract.logs import configure_logging, say
 from geotech_extract.parameters import vs30_parameters
 from geotech_extract.sync import reading
 from geotech_extract.sync import run as sync_run
+from geotech_extract.sync import status as sync_status
 from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import made_private
@@ -821,6 +824,54 @@ def sync_verify_command(
         sync_verify.verify(
             target, config, records=records, replace_uploads=replace_uploads
         )
+
+
+@sync_app.command(
+    "status",
+    short_help="Say how the sync stands and what the next run will do; reads only.",
+    help="Say how the sync stands, without asking NZGD anything and without the "
+    "key: the last run, its phase, whether it ended, stopped or was interrupted "
+    "and why, what the next gex sync run will do, where its report is, and the "
+    "configured types beside those of the last run that ended as done. With "
+    "--json, one JSON object for a program. Exit status 0 when the state was "
+    "read, whatever it is; 1 when it cannot be read.",
+)
+def sync_status_command(
+    workspace: WorkspaceArgument,
+    as_json: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="Print one JSON object, and nothing else, for a program: the "
+            "README's section on gex sync status lists its keys.",
+        ),
+    ] = False,
+) -> None:
+    """Say how the sync stands: read only, no key, no request, no lock taken.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace directory; its configuration names the source.
+    as_json : bool
+        Print the status as one JSON object in place of lines for a person.
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after printing a one-line message, if the
+        configuration is missing or cannot be used, or the store cannot be
+        read, is of another schema version, or could be read only by writing
+        beside it (see :func:`_sync_errors`). Any state read, a run that
+        stopped among them, exits with status 0.
+    """
+    with _sync_command(workspace) as (target, config):
+        status = sync_status.read_status(target, config, now=time.time())
+        if as_json:
+            say(json.dumps(status, indent=1))
+            return
+        for line in sync_status.status_lines(status):
+            say(line)
 
 
 def _redacting_excepthook(

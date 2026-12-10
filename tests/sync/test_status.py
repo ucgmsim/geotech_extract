@@ -1,0 +1,1054 @@
+"""``gex sync status``: how the sync stands, read on folders made by real runs.
+
+Each sync folder is made by ``tests/sync/states.py``: real calls of
+``gex sync run`` on the made-up NZGD of ``tests/sync/``, with a made-up clock
+and the made-up key. Status is then read on a copy, and, where a test says
+what the next run does, the next run is given and the store read back. No
+test asks the network anything or reads a real key.
+"""
+
+import contextlib
+import inspect
+import json
+import os
+import pwd
+import shutil
+import sqlite3
+import subprocess
+import sys
+import time
+import unittest.mock
+from collections.abc import Callable, Generator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from geotech_extract.cli import app
+from geotech_extract.config import RunConfig, load_config
+from geotech_extract.locks import hold
+from geotech_extract.sync import apply, apply_run, errors, fetch, model, status
+from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.layout import SourceLayout, source_layout
+from geotech_extract.sync.store import Store
+from geotech_extract.times import utc_text
+from geotech_extract.workspace import Workspace
+from tests.sync import states
+from tests.sync.breaking import Breaking
+from tests.sync.fake_api import START, FakeTime
+
+NOW = START
+"""When the last run of each state began."""
+HOUR = 3600.0
+runner = CliRunner()
+
+KEYS = (
+    "format",
+    "data_folder",
+    "state",
+    "needs_a_person",
+    "working_now",
+    "held_by",
+    "next_action",
+    "next",
+    "run",
+    "run.name",
+    "run.kind",
+    "run.phase",
+    "run.started_at",
+    "run.ended_at",
+    "run.ended_as",
+    "run.note",
+    "run.types",
+    "run.stopped_by",
+    "run.stop_words",
+    "run.stopped_at",
+    "run.take_up_until",
+    "run.report",
+    "run.plan",
+    "run.log",
+    "run.listed_of_type",
+    "runs_since_last_done",
+    "configured_types",
+    "last_done",
+    "last_done.name",
+    "last_done.ended_at",
+    "last_done.types",
+    "last_done.listed_of_type",
+    "configured_not_in_last_done",
+    "in_last_done_not_configured",
+    "unfinished_verify",
+    "unfinished_verify.name",
+    "unfinished_verify.started_at",
+    "unfinished_verify.types",
+)
+"""Every key of the JSON, a key of an object inside it after a dot."""
+_OBJECTS = ("run", "last_done", "unfinished_verify")
+"""The keys whose value is an object of keys of its own."""
+DANGEROUS = (
+    "--allow-large-plan",
+    "--abandon",
+    "--first-build",
+    "--allow-mass-retirement",
+)
+"""The options that carry out or end a run (or a build): never shown by status."""
+
+needs_permissions = pytest.mark.skipif(
+    os.geteuid() == 0, reason="a folder's permissions do not bind root"
+)
+
+
+# Sync folders: made once each, copied for each test.
+
+
+@pytest.fixture(scope="module")
+def templates(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """A folder in each state of ``states.STATES``, made once for the module."""
+    made = {}
+    for state in states.STATES:
+        folder = tmp_path_factory.mktemp(state)
+        states.build(folder, state, now=NOW)
+        made[state] = folder
+    return made
+
+
+@pytest.fixture
+def copy(
+    templates: dict[str, Path], tmp_path: Path
+) -> Callable[[str], tuple[Workspace, RunConfig]]:
+    """Copy a state's folder into the test's own, and give its workspace."""
+    made: list[Path] = []
+
+    def copied(state: str) -> tuple[Workspace, RunConfig]:
+        folder = tmp_path / f"{state}-{len(made)}"
+        shutil.copytree(templates[state], folder)
+        made.append(folder)
+        return _workspace(folder)
+
+    return copied
+
+
+def _workspace(folder: Path) -> tuple[Workspace, RunConfig]:
+    workspace = Workspace(folder / "workspace")
+    return workspace, load_config(workspace.config_path)
+
+
+def _layout(workspace: Workspace, config: RunConfig) -> SourceLayout:
+    return source_layout(workspace, config)
+
+
+def _read(
+    workspace: Workspace, config: RunConfig, *, now: float = NOW + HOUR
+) -> dict[str, Any]:
+    return status.read_status(workspace, config, now=now)
+
+
+def _with_types(config: RunConfig, types: tuple[str, ...]) -> RunConfig:
+    options = {**config.source_options, "types": list(types)}
+    return RunConfig(config.source, options, config.parameters, config.context)
+
+
+def _tree(folder: Path) -> dict[str, bytes | None]:
+    """Every name under a folder, with the bytes of each file (None for a folder)."""
+    found: dict[str, bytes | None] = {}
+    for each in sorted(folder.rglob("*")):
+        name = each.relative_to(folder).as_posix()
+        found[name] = None if each.is_dir() else each.read_bytes()
+    return found
+
+
+def _runs(layout: SourceLayout) -> dict[int, tuple[str, str]]:
+    """Each run of kind run, by number: its phase, and its note."""
+    with Store(layout.store) as store:
+        rows = store.connection_for_tests.execute(
+            "SELECT run_id, phase, note FROM run WHERE kind = 'run' ORDER BY run_id"
+        ).fetchall()
+    return {run_id: (phase, note) for run_id, phase, note in rows}
+
+
+def _taken_up(layout: SourceLayout, run_id: int) -> int:
+    with Store(layout.store) as store:
+        return [kind for _, kind, _, _, _ in store.events(run_id)].count("taken up")
+
+
+def _keys(found: dict[str, Any]) -> list[str]:
+    keys = []
+    for key, value in found.items():
+        keys.append(key)
+        if key in _OBJECTS:
+            keys += [f"{key}.{inner}" for inner in value]
+    return keys
+
+
+@contextlib.contextmanager
+def _read_only(folder: Path) -> Generator[None]:
+    """Take the write permission off every file and folder under a folder, and
+    the folder itself, for a block; put the modes back after."""
+    modes = {each: each.stat().st_mode for each in [folder, *folder.rglob("*")]}
+    for each, mode in modes.items():
+        each.chmod(mode & ~0o222)
+    try:
+        yield
+    finally:
+        for each, mode in modes.items():
+            each.chmod(mode)
+
+
+def _stopped_by_a_site(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    breaking: Callable[[Breaking], None],
+) -> tuple[Workspace, RunConfig]:
+    """A run done, then a run an hour later on a site broken as ``breaking`` says."""
+    workspace, config = copy("done")
+    clock = FakeTime(NOW + HOUR)
+    site = Breaking(states.now_site(clock))
+    breaking(site)
+    with pytest.raises(SyncStop):
+        states.run_once(workspace, config, site, clock)
+    return workspace, config
+
+
+# Each state, and what the next run does.
+
+
+def test_no_store_is_no_run_yet_and_nothing_is_made(tmp_path: Path) -> None:
+    workspace, config = states.make_workspace(tmp_path, states.TYPES)
+    before = _tree(tmp_path / "data")
+
+    found = _read(workspace, config)
+
+    assert _tree(tmp_path / "data") == before == {}
+    assert found["state"] == "no_run_yet"
+    assert found["next_action"] == "begin_a_new_run"
+    assert found["needs_a_person"] is False
+    assert (found["working_now"], found["held_by"]) == (False, None)
+    assert found["run"]["name"] is None
+    assert found["last_done"]["name"] is None
+    assert found["runs_since_last_done"] == 0
+    assert found["configured_types"] == ["DMT", "RC", "SCP"]
+    assert found["configured_not_in_last_done"] is None
+    assert found["data_folder"] == str(_layout(workspace, config).root)
+
+
+def test_a_run_done_is_done_with_the_types_beside_it(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    layout = _layout(workspace, config)
+
+    found = _read(workspace, config)
+
+    assert (found["state"], found["next_action"]) == ("done", "begin_a_new_run")
+    assert found["needs_a_person"] is False
+    run = found["run"]
+    assert run["name"] == found["last_done"]["name"] == model.run_name(utc_text(NOW), 1)
+    assert (run["kind"], run["phase"], run["ended_as"]) == ("run", "done", "done")
+    assert run["types"] == ["DMT", "RC", "SCP"]
+    assert run["stopped_by"] is run["take_up_until"] is None
+    folder = layout.run_dir(run["name"])
+    assert run["report"] == str(folder / "report.txt")
+    assert run["plan"] == str(folder / "plan.tsv")
+    assert run["log"] == str(folder / "run.log")
+    counts = {"DMT": 1, "RC": 2, "SCP": 4}
+    assert run["listed_of_type"] == found["last_done"]["listed_of_type"] == counts
+    assert found["configured_not_in_last_done"] == []
+    assert found["in_last_done_not_configured"] == []
+    assert found["runs_since_last_done"] == 0
+    lines = status.status_lines(found)
+    assert "State: the last run ended as done." in lines
+    assert (
+        f"Types: configured now DMT, RC, SCP; the last run that ended as done,"
+        f" {run['name']}, kept DMT, RC, SCP." in lines
+    )
+    assert f"Report: {folder / 'report.txt'}" in lines
+    assert not any(line.startswith("Why:") for line in lines)
+
+
+def test_a_typo_in_types_waits_for_a_person_and_shows_the_type_with_no_record(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("stopped-at-plan")
+
+    found = _read(workspace, config)
+
+    assert found["state"] == "waits_for_a_person"
+    assert found["needs_a_person"] is True
+    assert found["next_action"] == "take_it_up"
+    run = found["run"]
+    assert (run["phase"], run["ended_as"], run["stopped_by"]) == (
+        "plan",
+        None,
+        "SyncStop",
+    )
+    assert run["stop_words"].startswith(f"run {run['name']} stops at its plan")
+    # The JSON keeps the stop's words whole, the options they name included.
+    assert "--allow-large-plan" in run["stop_words"]
+    assert run["take_up_until"] == utc_text(NOW + model.TAKEN_UP_WITHIN)
+    assert run["listed_of_type"] == {"DMT": 1, "RC": 2, "SPC": 0}
+    assert found["last_done"]["listed_of_type"] == {"DMT": 1, "RC": 2, "SCP": 4}
+    assert found["configured_types"] == ["DMT", "RC", "SPC"]
+    assert found["configured_not_in_last_done"] == ["SPC"]
+    assert found["in_last_done_not_configured"] == ["SCP"]
+    assert found["runs_since_last_done"] == 1
+    lines = status.status_lines(found)
+    (why,) = [line for line in lines if line.startswith("Why:")]
+    assert why == (
+        f"Why: SyncStop: run {run['name']} stops at its plan, which trips 2"
+        " safeguards: records with files in the mirror that left the configured"
+        " types: 4, more than the limit of 0; no record of type SPC is listed;"
+        " the report gives the rest."
+    )
+    text = "\n".join(lines)
+    assert "SPC 0" in text
+    assert "SCP 4" in text
+    assert (
+        "A type with no record listed is almost always a typo in types, in"
+        " config.toml." in text
+    )
+    assert "Read: docs/tasks/recover-a-stopped-sync.md" in lines
+
+
+def test_a_run_interrupted_in_its_fetch_is_taken_up_by_itself(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("interrupted-in-fetch")
+
+    found = _read(workspace, config)
+
+    assert found["state"] == "next_run_takes_it_up"
+    assert found["needs_a_person"] is False
+    assert found["next_action"] == "take_it_up"
+    run = found["run"]
+    assert (run["phase"], run["stopped_by"]) == ("fetch", "KeyboardInterrupt")
+    assert run["stop_words"] == "made up: interrupted at the first file fetched"
+    # From its fetch on, a run is taken up whatever its age.
+    assert run["take_up_until"] is None
+    assert _read(workspace, config, now=NOW + 30 * 24 * HOUR)["next_action"] == (
+        "take_it_up"
+    )
+
+
+def test_ten_failures_in_a_row_are_taken_up_by_the_next_run(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    def down(site: Breaking) -> None:
+        site.down = "500"
+
+    workspace, config = _stopped_by_a_site(copy, down)
+    layout = _layout(workspace, config)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert found["state"] == "next_run_takes_it_up"
+    assert found["needs_a_person"] is False
+    assert found["next_action"] == "take_it_up"
+    assert found["run"]["stopped_by"] == "FailuresInARow"
+    assert "10 failures in a row" in found["run"]["stop_words"]
+    states.go_on(workspace, config, now=NOW + 2 * HOUR)
+    assert _runs(layout) == {1: ("done", ""), 2: ("done", "")}
+    assert _taken_up(layout, 2) == 1
+
+
+def test_the_key_refused_waits_for_a_person(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    def refusing(site: Breaking) -> None:
+        site.key_refused = True
+
+    workspace, config = _stopped_by_a_site(copy, refusing)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert found["state"] == "waits_for_a_person"
+    assert found["needs_a_person"] is True
+    assert found["next_action"] == "take_it_up"
+    assert (found["run"]["phase"], found["run"]["stopped_by"]) == ("list", "Refused")
+    # Its listing never reached its end: no count of it is given.
+    assert found["run"]["listed_of_type"] is None
+
+
+def test_a_run_interrupted_in_its_apply_is_half_applied(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("interrupted-in-apply")
+
+    found = _read(workspace, config)
+
+    assert found["state"] == "half_applied"
+    assert found["needs_a_person"] is False
+    assert found["next_action"] == "finish_it"
+    assert (found["run"]["phase"], found["run"]["stopped_by"]) == (
+        "apply",
+        "KeyboardInterrupt",
+    )
+    assert found["run"]["take_up_until"] is None
+
+
+def test_a_command_that_holds_the_lock_alone_is_working_and_status_does_not_wait(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    layout = _layout(workspace, config)
+    holder = f"gex sync run {workspace.root}"
+
+    with hold(layout.lock, shared=False, holder=holder):
+        began = time.monotonic()
+        found = _read(workspace, config)
+        took = time.monotonic() - began
+
+    assert took < 5
+    assert (found["state"], found["next_action"]) == ("working", "wait")
+    assert found["needs_a_person"] is False
+    assert found["working_now"] is True
+    # The store, which the command is writing, is not read.
+    assert found["run"]["name"] is found["runs_since_last_done"] is None
+    (held_by,) = found["held_by"]
+    assert held_by.startswith(f"{holder} (process {os.getpid()}, since ")
+    lines = status.status_lines(found)
+    assert any(line.startswith("State: a gex sync command works") for line in lines)
+    assert any(holder in line for line in lines)
+    # A reader such as gex extract holds the lock shared: no sync command works.
+    with hold(layout.lock, shared=True, holder="gex extract /made/up/workspace"):
+        found = _read(workspace, config)
+    assert (found["state"], found["working_now"], found["held_by"]) == (
+        "done",
+        False,
+        None,
+    )
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["read", "read-fails"])
+def test_a_command_that_takes_the_lock_while_the_store_is_read_is_working(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], fails: bool
+) -> None:
+    # The lock is free when status looks, and a run takes it as the store is
+    # read: what was read, or the error the read met, is not trusted.
+    workspace, config = copy("stopped-at-plan")
+    layout = _layout(workspace, config)
+    read_store = status._read_store
+
+    with contextlib.ExitStack() as later:
+
+        def a_run_begins(*arguments: Any) -> str | None:
+            later.enter_context(hold(layout.lock, shared=False, holder="gex sync run"))
+            if fails:
+                raise sqlite3.OperationalError(
+                    "made up: database disk image is malformed"
+                )
+            return read_store(*arguments)
+
+        with unittest.mock.patch.object(
+            status, "_read_store", side_effect=a_run_begins
+        ):
+            found = _read(workspace, config)
+
+    assert (found["state"], found["next_action"]) == ("working", "wait")
+    assert found["held_by"][0].startswith("gex sync run (process ")
+    assert found["run"]["name"] is None
+    assert _keys(found) == list(KEYS)
+
+
+def test_a_run_at_its_plan_24_hours_old_is_ended_by_the_next_run(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("stopped-at-plan")
+    layout = _layout(workspace, config)
+    late = NOW + model.TAKEN_UP_WITHIN
+
+    assert _read(workspace, config, now=late - 1)["next_action"] == "take_it_up"
+    found = _read(workspace, config, now=late)
+
+    assert found["next_action"] == "end_it_and_begin_a_new_run"
+    assert found["state"] == "waits_for_a_person"
+    assert "began 24 hours ago or more" in found["next"]
+    text = "\n".join(status.status_lines(found))
+    for option in DANGEROUS:
+        assert option not in text
+    with pytest.raises(SyncStop, match="stops at its plan"):
+        states.go_on(workspace, config, now=late)
+    assert _runs(layout) == {
+        1: ("done", ""),
+        2: ("stopped", "abandoned"),
+        3: ("plan", ""),
+    }
+    assert _read(workspace, config, now=late)["runs_since_last_done"] == 2
+
+
+@pytest.mark.parametrize(
+    ("state", "types", "hours", "expected"),
+    [
+        ("done", states.TYPES, 1, "begin_a_new_run"),
+        ("stopped-at-plan", states.MISTYPED, 1, "take_it_up"),
+        ("stopped-at-plan", states.TYPES, 1, "end_it_and_begin_a_new_run"),
+        ("stopped-at-plan", states.MISTYPED, 25, "end_it_and_begin_a_new_run"),
+        ("interrupted-in-fetch", states.TYPES, 1, "take_it_up"),
+        ("interrupted-in-fetch", states.TYPES, 25, "take_it_up"),
+        ("interrupted-in-fetch", states.MISTYPED, 1, "take_it_up"),
+        ("interrupted-in-apply", states.TYPES, 1, "finish_it"),
+        ("interrupted-in-apply", states.MISTYPED, 25, "finish_it"),
+    ],
+)
+def test_status_says_what_the_next_run_does(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    state: str,
+    types: tuple[str, ...],
+    hours: int,
+    expected: str,
+) -> None:
+    workspace, config = copy(state)
+    config = _with_types(config, types)
+    layout = _layout(workspace, config)
+    now = NOW + hours * HOUR
+    before = _runs(layout)
+    last = max(before)
+    taken_up = _taken_up(layout, last)
+
+    said = _read(workspace, config, now=now)["next_action"]
+    with contextlib.suppress(SyncStop):
+        states.go_on(workspace, config, now=now)
+
+    after = _runs(layout)
+    begun = sorted(set(after) - set(before))
+    was = before[last][0]
+    if was in model.ENDING_PHASES:
+        done = "begin_a_new_run" if begun else "nothing"
+    elif begun and after[last][0] == model.STOPPED:
+        done = "end_it_and_begin_a_new_run"
+    elif not begun and _taken_up(layout, last) == taken_up + 1:
+        finished = after[last][0] == model.DONE
+        if was in model.APPLYING_PHASES and finished:
+            done = "finish_it"
+        else:
+            done = "take_it_up"
+    else:
+        done = f"something else: {before} became {after}"
+    assert said == done == expected
+
+
+def test_an_unfinished_adoption_waits_for_a_person_and_no_run_goes_on(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    with Store(_layout(workspace, config).store) as store:
+        store.begin_run(
+            model.KIND_BASELINE, "1.2.3", utc_text(NOW + HOUR), types=states.TYPES
+        )
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["next_action"]) == ("waits_for_a_person", "none")
+    assert found["needs_a_person"] is True
+    assert model.adoption_left("1.2.3") in found["next"]
+    lines = status.status_lines(found)
+    assert lines[1].startswith("State: an adoption begun by an earlier version")
+    with pytest.raises(SyncStop, match="the baseline .* has not ended"):
+        states.go_on(workspace, config, now=NOW + 2 * HOUR)
+
+
+def test_an_unfinished_verify_is_named_and_changes_no_state(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    with Store(_layout(workspace, config).store) as store:
+        verify = store.begin_run(
+            model.KIND_VERIFY, "1.2.3", utc_text(NOW + HOUR), types=states.TYPES
+        )
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert found["state"] == "done"
+    assert found["unfinished_verify"] == {
+        "name": verify.name,
+        "started_at": utc_text(NOW + HOUR),
+        "types": ["DMT", "RC", "SCP"],
+    }
+
+
+def test_a_run_ended_as_planned_is_planned(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    states.go_on(workspace, config, now=NOW + HOUR, plan_only=True)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["next_action"]) == ("planned", "begin_a_new_run")
+    assert found["needs_a_person"] is False
+    assert found["run"]["ended_as"] == "planned"
+    assert found["runs_since_last_done"] == 1
+
+
+# Each class of stop, met on a real run, and what the next run makes of it.
+
+
+def test_every_stop_the_sync_defines_is_classified_once() -> None:
+    defined = {
+        name
+        for name, value in vars(errors).items()
+        if inspect.isclass(value)
+        and issubclass(value, BaseException)
+        and value.__module__ == errors.__name__
+    }
+    stops = {SyncStop, *_subclasses(SyncStop)}
+    named = defined | {each.__name__ for each in stops}
+
+    assert defined == {
+        "SyncStop",
+        "UnexpectedAnswer",
+        "FailuresInARow",
+        "ListingInDoubt",
+        "UnstorableName",
+    }
+    assert {"Refused", "ApplyStop"} <= named
+    for name in named:
+        assert (name in status.GOT_PAST_BY_ITSELF) != (
+            name in status.WAITS_FOR_A_PERSON
+        ), name
+    assert not set(status.GOT_PAST_BY_ITSELF) & set(status.WAITS_FOR_A_PERSON)
+
+
+def _subclasses(kind: type) -> set[type]:
+    found = set()
+    for each in kind.__subclasses__():
+        found |= {each, *_subclasses(each)}
+    return found
+
+
+def _slowed_down(how: str) -> Callable[[Breaking], None]:
+    def breaking(site: Breaking) -> None:
+        site.down = how
+
+    return breaking
+
+
+@pytest.mark.parametrize(
+    ("breaking", "stopped_by", "words", "by_itself"),
+    [
+        (_slowed_down("429 10"), "SyncStop", "slow down 3 times", True),
+        (_slowed_down("429 7200"), "SyncStop", "wait 7200 s", True),
+        (_slowed_down("no answer"), "FailuresInARow", "failures in a row", True),
+        (_slowed_down("unsendable"), "SyncStop", "cannot be sent", False),
+    ],
+    ids=["slow-down", "long-wait", "no-answer", "unsendable"],
+)
+def test_a_stop_of_the_site_is_got_past_by_the_next_run_or_waits_for_a_person(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    breaking: Callable[[Breaking], None],
+    stopped_by: str,
+    words: str,
+    by_itself: bool,
+) -> None:
+    workspace, config = _stopped_by_a_site(copy, breaking)
+    layout = _layout(workspace, config)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert found["run"]["phase"] == "fetch"
+    assert found["run"]["stopped_by"] == stopped_by
+    assert words in found["run"]["stop_words"]
+    assert found["needs_a_person"] is not by_itself
+    assert found["state"] == (
+        "next_run_takes_it_up" if by_itself else "waits_for_a_person"
+    )
+    if by_itself:
+        # On the site as it is now, the next run takes it up and ends it, its
+        # wait for the slow-down kept in the store and waited out by itself.
+        states.go_on(workspace, config, now=NOW + 2 * HOUR)
+        assert _runs(layout) == {1: ("done", ""), 2: ("done", "")}
+
+
+def test_an_answer_not_expected_waits_for_a_person(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    clock = FakeTime(NOW + HOUR)
+    site = states.now_site(clock)
+    site.nzgd.answer(1, 302)
+    with pytest.raises(errors.UnexpectedAnswer):
+        states.run_once(workspace, config, site, clock)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["needs_a_person"]) == ("waits_for_a_person", True)
+    assert found["run"]["stopped_by"] == "UnexpectedAnswer"
+
+
+@pytest.mark.parametrize(
+    ("where", "stop", "state", "by_itself"),
+    [
+        (fetch, SystemExit(143), "next_run_takes_it_up", True),
+        (
+            apply_run,
+            apply.ApplyStop("made up: a folder to mend"),
+            "half_applied",
+            False,
+        ),
+        (apply_run, SystemExit(129), "half_applied", True),
+        (fetch, KeyboardInterrupt(), "next_run_takes_it_up", True),
+    ],
+    ids=["terminated-in-fetch", "apply-stop", "hung-up-in-apply", "ctrl-c"],
+)
+def test_a_stop_in_the_fetch_or_the_apply_is_classified_by_its_class(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    where: object,
+    stop: BaseException,
+    state: str,
+    by_itself: bool,
+) -> None:
+    workspace, config = copy("done")
+    name = "fetch_all" if where is fetch else "apply_run"
+    with (
+        unittest.mock.patch.object(where, name, side_effect=stop),
+        pytest.raises(type(stop)),
+    ):
+        states.go_on(workspace, config, now=NOW + HOUR)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert found["state"] == state
+    assert found["needs_a_person"] is not by_itself
+    assert found["run"]["stopped_by"] == type(stop).__name__
+    lines = status.status_lines(found)
+    (why,) = [line for line in lines if line.startswith("Why:")]
+    if str(stop):
+        assert why == f"Why: {type(stop).__name__}: {stop}."
+    else:
+        assert why == f"Why: {type(stop).__name__}."
+    if state == "half_applied":
+        assert found["next_action"] == "finish_it"
+        person = "A person must look first" in lines[1]
+        assert person is not by_itself
+
+
+def test_a_run_ended_in_doubt_is_ended_stopped_and_waits_for_a_person(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    strict = RunConfig(
+        config.source,
+        {**config.source_options, "sync": {"max_records_gone": 0}},
+        config.parameters,
+        config.context,
+    )
+    clock = FakeTime(NOW + HOUR)
+    site = states.now_site(clock)
+    site.nzgd.records = [row for row in site.nzgd.records if row["Id"] != 6]
+    with pytest.raises(errors.ListingInDoubt):
+        states.run_once(workspace, strict, site, clock)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["next_action"]) == (
+        "ended_stopped",
+        "begin_a_new_run",
+    )
+    assert found["needs_a_person"] is True
+    assert found["run"]["stopped_by"] == "ListingInDoubt"
+    assert "the listing is in doubt" in found["run"]["note"]
+    lines = status.status_lines(found)
+    assert lines[1].endswith("A person should look before the next run.")
+
+
+def test_a_run_abandoned_by_hand_is_ended_stopped_and_needs_no_person(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("stopped-at-plan")
+    clock = FakeTime(NOW + HOUR)
+    states.run_once(workspace, config, states.now_site(clock), clock, abandon=True)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["next_action"]) == (
+        "ended_stopped",
+        "begin_a_new_run",
+    )
+    assert found["needs_a_person"] is False
+    assert found["run"]["note"] == "abandoned by hand"
+    assert found["run"]["stopped_by"] is None
+
+
+def test_a_run_cut_off_after_it_was_taken_up_is_taken_up_by_itself(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    # The run stopped for a person at its plan; the person mended nothing and
+    # it was taken up, then cut off (a kill) with no word: its last call
+    # noted no stop, so the stop at the plan is no longer the last.
+    workspace, config = copy("stopped-at-plan")
+    layout = _layout(workspace, config)
+    with Store(layout.store) as store:
+        store.add_event(2, "taken up", "at phase plan", now=utc_text(NOW + HOUR))
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert found["state"] == "next_run_takes_it_up"
+    assert found["needs_a_person"] is False
+    assert found["run"]["stopped_by"] is None
+    (why,) = [line for line in status.status_lines(found) if line.startswith("Why:")]
+    assert "cut off" in why
+
+
+# Status reads and never writes.
+
+
+def test_status_never_makes_migrates_or_writes_the_store(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    for state in states.STATES:
+        workspace, config = copy(state)
+        folder = workspace.root.parent
+        before = _tree(folder)
+
+        _read(workspace, config)
+        for extra in ([], ["--json"]):
+            result = runner.invoke(app, ["sync", "status", str(workspace.root), *extra])
+            assert result.exit_code == 0, result.output
+
+        assert _tree(folder) == before, state
+
+    # A store of an earlier schema version is not brought on, nor one of a
+    # later version touched: each is refused in one line.
+    for version, words in (
+        (1, "next gex sync run brings it"),
+        (99, "does not know"),
+    ):
+        workspace, config = copy("done")
+        _set_version(_layout(workspace, config).store, version)
+        before = _tree(workspace.root.parent)
+
+        result = runner.invoke(app, ["sync", "status", str(workspace.root), "--json"])
+
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        (line,) = result.stderr.splitlines()
+        assert line.startswith("Error: the sync's store ")
+        assert f"schema version {version}" in line
+        assert words in line
+        assert _tree(workspace.root.parent) == before
+
+
+def _set_version(store: Path, version: int) -> None:
+    """Write another schema version into a store, as an earlier or later gex would."""
+    with contextlib.closing(sqlite3.connect(store)) as connection, connection:
+        connection.execute("UPDATE store_info SET schema_version = ?", (version,))
+
+
+@pytest.mark.parametrize(
+    ("made", "words"),
+    [
+        (b"made up: not a database\n" * 200, "cannot be read (file is not a database)"),
+        (None, "is not a sync store: it has no table store_info"),
+    ],
+    ids=["not-a-database", "not-a-sync-store"],
+)
+def test_a_file_that_is_not_a_sync_store_is_refused_in_one_line(
+    tmp_path: Path, made: bytes | None, words: str
+) -> None:
+    workspace, config = states.make_workspace(tmp_path, states.TYPES)
+    store = _layout(workspace, config).store
+    store.parent.mkdir(parents=True)
+    if made is None:
+        with contextlib.closing(sqlite3.connect(store)) as connection, connection:
+            connection.execute("CREATE TABLE made_up (n INTEGER)")
+    else:
+        store.write_bytes(made)
+    before = _tree(tmp_path)
+
+    result = runner.invoke(app, ["sync", "status", str(workspace.root)])
+
+    assert result.exit_code == 1
+    (line,) = result.stderr.splitlines()
+    assert words in line
+    assert _tree(tmp_path) == before
+
+
+def test_a_store_with_no_run_yet_is_no_run_yet(tmp_path: Path) -> None:
+    # A store a refused command made, before any run began.
+    workspace, config = states.make_workspace(tmp_path, states.TYPES)
+    layout = _layout(workspace, config)
+    layout.state.mkdir(parents=True)
+    Store(layout.store).close()
+
+    found = _read(workspace, config)
+
+    assert (found["state"], found["next_action"]) == ("no_run_yet", "begin_a_new_run")
+    assert found["run"]["name"] is found["last_done"]["name"] is None
+    assert found["runs_since_last_done"] == 0
+    assert found["configured_not_in_last_done"] is None
+
+
+def test_why_names_no_option_even_in_the_first_sentence_of_a_stop(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("stopped-at-plan")
+    found = _read(workspace, config)
+    for option in DANGEROUS:
+        found["run"]["stop_words"] = f"made up: give gex sync run {option} to go on"
+
+        (why,) = [
+            line for line in status.status_lines(found) if line.startswith("Why:")
+        ]
+
+        assert why == (
+            "Why: SyncStop: made up: give gex sync run; the report gives the rest."
+        )
+
+
+@needs_permissions
+def test_status_reads_a_folder_it_cannot_write_as_one_it_can(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    for state in states.STATES:
+        workspace, config = copy(state)
+        folder = workspace.root.parent
+        before = _tree(folder)
+        writable = _read(workspace, config)
+
+        with _read_only(folder):
+            unwritable = _read(workspace, config)
+            result = runner.invoke(app, ["sync", "status", str(workspace.root)])
+            assert result.exit_code == 0, result.output
+
+        assert unwritable == writable, state
+        assert _tree(folder) == before, state
+
+
+CUT_OFF = """
+import os
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1], isolation_level=None)
+connection.execute("PRAGMA wal_autocheckpoint = 0")
+connection.execute("UPDATE run SET note = 'written by a command cut off'")
+os._exit(0)
+"""
+"""A command that writes the store and is cut off before it closes it: the
+write is in the store's log (``sync.sqlite-wal``), not yet in the store."""
+
+
+@needs_permissions
+def test_a_log_left_by_a_command_cut_off_is_read_or_refused_in_one_line(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    store = _layout(workspace, config).store
+    subprocess.run([sys.executable, "-I", "-c", CUT_OFF, str(store)], check=True)
+    log = store.with_name("sync.sqlite-wal")
+    index = store.with_name("sync.sqlite-shm")
+    assert log.stat().st_size > 0
+    folder = workspace.root.parent
+    names = set(_tree(folder))
+
+    # Read through the log, where the caller can write and where it cannot.
+    assert _read(workspace, config)["run"]["note"] == "written by a command cut off"
+    with _read_only(folder):
+        found = _read(workspace, config)
+    assert found["run"]["note"] == "written by a command cut off"
+    assert set(_tree(folder)) == names
+
+    # Without the log's index, a reader must write one beside the store.
+    index.unlink()
+    before = _tree(folder)
+    with _read_only(folder):
+        result = runner.invoke(app, ["sync", "status", str(workspace.root)])
+    assert result.exit_code == 1
+    (line,) = result.stderr.splitlines()
+    owner = pwd.getpwuid(os.getuid()).pw_name
+    assert line.startswith(f"Error: the sync's store {store} cannot be read")
+    assert f"owned by {owner}" in line
+    assert _tree(folder) == before
+
+
+# The JSON, and the command.
+
+
+def _in_state(
+    state: str, copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> dict[str, Any]:
+    """Read status in a state of ``status.STATES``, made by real runs."""
+    if state == "no_run_yet":
+        workspace, config = states.make_workspace(tmp_path / "none", states.TYPES)
+        return _read(workspace, config)
+    built = {
+        "done": "done",
+        "waits_for_a_person": "stopped-at-plan",
+        "next_run_takes_it_up": "interrupted-in-fetch",
+        "half_applied": "interrupted-in-apply",
+        "working": "done",
+        "planned": "done",
+        "ended_stopped": "stopped-at-plan",
+    }
+    workspace, config = copy(built[state])
+    clock = FakeTime(NOW + HOUR)
+    if state == "planned":
+        states.go_on(workspace, config, now=NOW + HOUR, plan_only=True)
+    if state == "ended_stopped":
+        states.run_once(workspace, config, states.now_site(clock), clock, abandon=True)
+    if state == "working":
+        lock = _layout(workspace, config).lock
+        with hold(lock, shared=False, holder="gex sync run made-up"):
+            return _read(workspace, config)
+    return _read(workspace, config)
+
+
+@pytest.mark.parametrize("state", status.STATES)
+def test_the_json_has_every_key_in_every_state(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path, state: str
+) -> None:
+    found = _in_state(state, copy, tmp_path)
+
+    assert found["state"] == state
+    assert found["format"] == status.FORMAT
+    assert found["next_action"] in status.NEXT_ACTIONS
+    assert _keys(found) == list(KEYS)
+    assert json.loads(json.dumps(found)) == found
+
+
+@pytest.mark.parametrize("state", status.STATES)
+def test_status_names_no_option_that_carries_out_or_ends_a_run(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path, state: str
+) -> None:
+    found = _in_state(state, copy, tmp_path)
+
+    text = "\n".join(status.status_lines(found))
+    for option in DANGEROUS:
+        assert option not in text
+        assert option not in found["next"]
+
+
+def test_gex_sync_status_exits_0_on_a_read_and_1_on_a_failure(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    workspace, _ = copy("stopped-at-plan")
+
+    result = runner.invoke(app, ["sync", "status", str(workspace.root), "--json"])
+
+    assert result.exit_code == 0, result.output
+    found = json.loads(result.stdout)
+    assert found["state"] == "waits_for_a_person"
+    assert _keys(found) == list(KEYS)
+    result = runner.invoke(app, ["sync", "status", str(workspace.root)])
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[0].startswith("Data folder: ")
+    assert lines[1].startswith("State: ")
+    for start in ("Run: ", "Why: ", "Types: ", "Next: ", "Report: ", "Plan: ", "Log: "):
+        assert any(line.startswith(start) for line in lines), start
+
+    nothing = runner.invoke(app, ["sync", "status", str(tmp_path / "nowhere")])
+    assert nothing.exit_code == 1
+    (line,) = nothing.stderr.splitlines()
+    assert line.startswith("Error: configuration file not found")
+
+
+def test_the_help_of_gex_sync_status_says_what_it_reads_and_its_exit_status() -> None:
+    result = runner.invoke(app, ["sync", "status", "--help"])
+
+    assert result.exit_code == 0
+    words = " ".join(result.output.replace("│", " ").split())
+    assert "without asking NZGD anything and without the key" in words
+    assert "Exit status 0 when the state was read, whatever it is" in words
+    assert "--json" in words
+    for option in DANGEROUS:
+        assert option not in words
