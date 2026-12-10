@@ -32,7 +32,9 @@ NZGD: its API (the list of records) and its file store (the files)
    |
    |  gex build-db
    v
-<workspace>/databases/  as_extracted.db and site_context.db; and the registry of ids
+<workspace>/databases/  as_extracted.db and site_context.db
+                        (and new ids in the registry of ids, in state/ of the
+                        workspace, or in <root>/nzgd/state/)
    |
    |  gex curate
    v
@@ -50,7 +52,10 @@ The data live in two places:
   `[source]` in `config.toml`.
 - **A workspace**, a folder you choose. It holds the configuration, the
   results, the databases and the reports of a build. When you run a step
-  again, it replaces what it wrote before in that workspace.
+  again, it replaces what it wrote before in that workspace. Not so for
+  three things. `gex combine` refuses to write over a combined file: move
+  the old one away first. `location_assignments.csv.gz` and the registry
+  of ids are kept, and only added to.
 
 A workspace does not need the sync. The practice workspace that
 `tests/synthetic_workspace.py` makes has no sync: its `[source]` names a

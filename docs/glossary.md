@@ -710,9 +710,13 @@ A second reading of one test in the same record, such as one sounding in
 two sheets, or the AGS file and the PDF log of one borehole. It is folded
 into the test that stands.
 
-Also written as: the table `merged_test`, with its `rule`;
-`folded_copies` in the `evidence` of `merged_record`; "folded" in the
-output of `gex curate`. `reports/curation/borehole_readings_apart.csv`
+Also written as: the rows of the table `merged_test` whose `rule` is
+`same sounding in one record`, `AGS and PDF of one borehole`,
+`same profile in one record` or `same dilatometer test in one record` (a
+row of the rule `same test in a merged record` is a test of a
+[merged record](#merged-record), not a folded copy); `folded_copies` in the
+`evidence` of a `merged_record`, where a folded copy shows that two
+records hold one sounding; "folded" in the output of `gex curate`. `reports/curation/borehole_readings_apart.csv`
 lists the boreholes whose two readings put their tests more than 0.5 m
 apart.
 
