@@ -22,11 +22,27 @@ and `--first-build`.
 When a step refuses, do not read [If it refuses](#if-it-refuses) through:
 search it for the first words of the message.
 
-Each command begins with `gex`. If your terminal does not find it, put
-"uv run" before it, in the folder of the repository. A build is the steps
-from `gex index` to `gex curate`: the databases of one build share one
-build id. The words of the package are explained in the
-[glossary](../glossary.md).
+**Where you work.** The commands of this page name each folder by a name
+that you set in your terminal, such as `$NEW`, so you can give them in any
+folder. Save the scripts of the checks in a folder of your own, outside
+the folder of the repository, so that they do not land in the repository.
+The one step that must run in the folder of the repository, in [Practise
+first](#practise-first), says so. The commands `gex` and python on this
+page are those of the environment where the package is installed. If you
+work from a clone of the repository, activate its environment in each new
+terminal:
+
+```bash
+source /path/to/the/clone/.venv/bin/activate
+```
+
+In most shells your prompt then begins with (geotech-extract). Then `gex`
+and python are found in any folder, and `gex --version` prints the version
+of the package.
+
+A build is the steps from `gex index` to `gex curate`: the databases of
+one build share one build id. The words of the package are explained in
+the [glossary](../glossary.md).
 
 > **Read this before step 1.**
 >
@@ -513,8 +529,8 @@ ls "$NEW/databases"
    files of steps 13 and 14 if you made them.
 
 3. Count the records and tests of the new build and of the last build.
-   Save these lines as a file `counts.py`, put your two folders in it, and
-   run it in the folder of the repository with `uv run python counts.py`.
+   Save these lines as a file `counts.py` in a folder of your own, put
+   your two folders in it, and run it there with python counts.py.
 
 ```python
 from geotech_extract import read

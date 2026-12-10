@@ -9,9 +9,22 @@
   `config.toml` names `root` and `types`) and its folder `<root>/nzgd/`.
   Sections 1 and 2 need no network and no API key.
 
-Each command begins with `gex`. If your terminal does not find it, put
-"uv run" before it, in the folder of the repository. The words of the
-package are explained in the [glossary](../glossary.md). The times in the
+**Where you work.** The commands of this page name the workspace of the
+sync `$SYNC`, which you set in section 1, so you can give them in any
+folder. The commands `gex` and python on this page are those of the
+environment where the package is installed. If you work from a clone of
+the repository, activate its environment in each new terminal:
+
+```bash
+source /path/to/the/clone/.venv/bin/activate
+```
+
+In most shells your prompt then begins with (geotech-extract). Then `gex`
+and python are found in any folder, and `gex --version` prints the version
+of the package.
+
+The words of the package are explained in the
+[glossary](../glossary.md). The times in the
 names of runs and in the messages are in UTC (they end with `Z`). New
 Zealand summer time is UTC+13.
 
@@ -135,11 +148,11 @@ Read: docs/tasks/recover-a-stopped-sync.md
 
    To see every code that NZGD has, with NZGD's name of it and its number
    of records, read the sync's catalog. Set `DATA` to the folder that the
-   line `Data folder:` names, then, in the folder of the repository:
+   line `Data folder:` names, then:
 
 ```bash
 DATA=/path/printed/after/Data/folder
-uv run python -c 'import pandas as pd, sys; print(pd.read_csv(sys.argv[1], usecols=["Type", "TypeDisplay"]).value_counts().to_string())' "$DATA/state/investigation_catalog.csv.gz"
+python -c 'import pandas as pd, sys; print(pd.read_csv(sys.argv[1], usecols=["Type", "TypeDisplay"]).value_counts().to_string())' "$DATA/state/investigation_catalog.csv.gz"
 ```
 
    In December 2026 its first lines were:

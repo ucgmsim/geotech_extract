@@ -15,10 +15,22 @@
   [run](../glossary.md#run). You can do steps 1, 2 and 4 to 6 without the
   API key and without the network.
 
-**The commands on this page.** Run each command in the folder of your
-clone of the repository. There, write `uv run gex` in place of `gex`, and
-"uv run python" in place of "python", and give the workspace by its full
-path.
+**Where you work.** Run each command of this page in the folder of your
+clone of the repository: its steps change the code and run its tests.
+There, give the workspace by its full path in place of `my-workspace`: a
+short path starts at the folder where you run the command. Save the script
+of step 3 outside the clone, as step 3 says. The commands `gex` and python
+on this page are those of the environment where the package is installed.
+If you work from a clone of the repository, activate its environment in
+each new terminal:
+
+```bash
+source /path/to/the/clone/.venv/bin/activate
+```
+
+In most shells your prompt then begins with (geotech-extract). Then `gex`
+and python are found in any folder, and `gex --version` prints the version
+of the package.
 
 The sync stops on purpose at most answers of another shape. It does not
 guess, and it does not store a value that it cannot read. The words of
