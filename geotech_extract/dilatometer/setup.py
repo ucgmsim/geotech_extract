@@ -88,8 +88,8 @@ _COLLAPSED = "hole collapse"
 _UNKNOWN = "unknown"
 
 KPA_OF = {"kpa": 1.0, "bar": 100.0}
-"""The units a dilatometer file states its pressures in, by name in lower case,
-each with how many kPa one of it is."""
+"""The units of pressure that are read in a dilatometer file, by name in lower
+case, each with how many kPa one of it is."""
 
 
 @dataclass(frozen=True)
