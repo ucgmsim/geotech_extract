@@ -9,7 +9,10 @@
   a field of another kind, or is not the object or list the sync expects.
   Or a run ended, but its report lists many records under
   `links not had`, with words that begin with a request that ends in
-  `/Files`, then `200, but`.
+  `/Files`, then `200, but`. Or a run stopped at its plan, because it
+  would archive and fetch again nearly every file that the mirror holds:
+  NZGD may have renamed a field of a file that the sync reads without a
+  stop (step 3).
 - **Before you start:** a clone of the repository with its environment
   (`uv sync --all-extras --dev`), and the folder of the
   [run](../glossary.md#run). You can do steps 1, 2 and 4 to 6 without the
@@ -36,7 +39,9 @@ The sync stops on purpose at most answers of another shape. It does not
 guess, and it does not store a value that it cannot read. The words of
 the stop name what was expected and where, and nothing else of the
 answer. One answer does not stop a run: the answer with the links to the
-files of a record. Step 1 says how you see a change there.
+files of a record. Step 1 says how you see a change there. And six fields
+of an entry of the files of a record do not stop a run when they are
+missing: step 3 says what each does then.
 
 The example on this page is made up: the records of the listing give
 their end date as `InvestigationEndDate` in place of `EndDate`.
@@ -104,11 +109,13 @@ one place. Find the start of your words in this list:
   the files of a record of the listing. Read by
   `geotech_extract/sync/listing.py::_parse_file`.
 - `the page after record <id> is not in order: ...`: the order of the
-  pages. Read by `geotech_extract/sync/listing.py::list_all`.
+  pages. Read by `geotech_extract/sync/listing.py::_check_order`, which
+  `list_all` calls.
 - a request such as `GET .../Investigation/$count`, then
   `200, but the body is not ...`: the count, a page, or one record asked
   for directly. Read by `geotech_extract/sync/client.py::NzgdApi`, in its methods
-  `count`, `page` and `record_exists`.
+  `count`, `page` and `record_exists`. A page must be an object whose
+  field `value` holds the list of its records.
 - a request that ends in `/Files`, then
   `200, but the files of record <id> ...` or
   `200, but entry <n> of record <id>'s files ...`: the links
@@ -116,6 +123,15 @@ one place. Find the start of your words in this list:
   never a stop. Read by `geotech_extract/sync/links.py::parse_linked_files`,
   which `geotech_extract/sync/record_links.py::Links` calls in the fetch
   of a run and in `gex sync verify my-workspace`.
+- `GET <host>: ...` or `HEAD <host>: ...`, with a host and no path, and
+  then a status or what failed, such as `200 without etag`: the answer of
+  NZGD's [file store](../glossary.md#file-store-and-blob) about one file,
+  under `Not fetched`. The file is not fetched, and the run goes on. The
+  same words for many files are a change of the file store. Read by
+  `geotech_extract/sync/blobs.py::_Call.length_and_etag` (the length and
+  the ETag of an answer), `geotech_extract/sync/blobs.py::_Call.take_another_status`
+  (a status that is not the blob) and
+  `geotech_extract/sync/blobs.py::Blobs._begin` (the start of a download).
 
 A record of the listing must give the 26 fields of
 `geotech_extract/catalog_columns.py::CATALOG_FIELDS`, and `Files` as a
@@ -199,6 +215,12 @@ else:
     names = sorted(key for key in in_every_file if NAME.fullmatch(key))
     print("The fields of a file of a record:", names)
     print("Keys of the files not printed:", len(set().union(*entries)) - len(names))
+    # The fields of a file that the sync reads (sync/listing.py, _parse_file).
+    # Only a missing FileId or FileName stops a run; the other six do not.
+    read = ["FileId", "FileName", "Id", "FileSize", "IsDeleted"]
+    read += ["OriginalFileName", "CreatedOn", "LastModifiedOn"]
+    lacked = [name for name in read if name not in names]
+    print("Fields that the sync reads and a file lacks:", lacked)
 ```
 
 Before you run it:
@@ -235,12 +257,39 @@ Fields of the catalog that it lacks: ['EndDate']
 Its fields that the catalog does not keep: ['Files', 'InvestigationEndDate', 'MadeUpExtra']
 The fields of a file of a record: ['CreatedOn', 'EntityKey', ..., 'OriginalFileName']
 Keys of the files not printed: 0
+Fields that the sync reads and a file lacks: []
 ```
 
 A count of keys not printed above 0, or the line "Files is not a list of
 objects", is a change of the answer too. The script then prints only the
 kind of the thing ("dict" for an object, "str" for a text), never the
 thing.
+
+The last line names each field of a file that the sync reads and that a
+file of the page lacks. If `FileId` or `FileName` is among them, a run
+stops (step 2). The other six do not stop a run: the sync reads a missing
+field as empty, for every file, and says nothing. If one of them is in
+that line, NZGD has renamed it or taken it away. On the made-up API, with
+`LastModifiedOn` renamed, the line is:
+
+```text
+Fields that the sync reads and a file lacks: ['LastModifiedOn']
+```
+
+What each of the six does when it is missing:
+
+- `LastModifiedOn` or `FileSize`: every file that the mirror holds looks
+  changed at the source. The plan archives and fetches every one of them,
+  and the safeguard `max_archived_files` stops the run at its plan. Do not
+  carry that plan out.
+- `IsDeleted`: a file that NZGD flags as deleted looks kept. The sync
+  keeps it in the mirror, or fetches it.
+- `Id`, `OriginalFileName` or `CreatedOn`: the store keeps null, an empty
+  value, in place of the field's value, with no warning.
+
+These six fields are read in
+`geotech_extract/sync/listing.py::_parse_file`. To read one under its new
+name, change its name there, where it is read.
 
 If the script stops, its last line says why:
 
@@ -292,16 +341,18 @@ rename one:
 So change the code that reads the answer. Let it read the new shape, and
 keep the catalog's name for what it reads. For the example, make two
 changes in `geotech_extract/sync/listing.py`. First, add a table of the
-renamed fields. Put it just after the two lines that set `EVENT_LISTED`
-and say what it is, near the top of the file. Second, read each field
-through that table in the function `parse_record`. In the two blocks
-below, a line that begins with `+` is added, a line that begins with `-`
-is taken out, and the other lines stay as they are:
+renamed fields, near the top of the file: put its three lines just above
+the line that begins `_LONE_SURROGATE =`. Second, read each field through
+that table in the function `parse_record`. In the two blocks below, a
+line that begins with `+` is added, a line that begins with `-` is taken
+out, and the other lines stay as they are:
 
 ```diff
+ """The kind of the event of a listing that reached its end."""
 +RENAMED_FIELDS = {"EndDate": "InvestigationEndDate"}
 +"""Fields of the catalog that NZGD's API now gives under another name: the
 +catalog's name, then the API's. The catalog keeps its own name."""
+ _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 ```
 
 ```diff
@@ -326,6 +377,16 @@ should. Its words still say `it has no field EndDate`: the catalog's
 name, not NZGD's. Do not make the sync ignore a missing field without a
 word: then it would store no value, and it would not stop at the next
 change either.
+
+The table reaches only that loop. `Id`, `Type` and `Files` are read by
+name above it, in `parse_record`: for a rename of one of them, change the
+line that reads it too. `Id` and `Files` are also named in the request
+for a page (`geotech_extract/sync/client.py::NzgdApi.page`: its
+parameters `$orderby`, `$filter` and `$expand`), in
+`geotech_extract/sync/client.py::NzgdApi.record_exists`, and in the fake
+API of the tests (`tests/sync/fake_api.py::FakeNzgd._page`). A rename of
+`Id` or `Files` must change each of these places; see "A new parameter
+that the API needs" in [Where this page ends](#where-this-page-ends).
 
 If a field is gone and no other field gives the same thing, there is no
 right value to read. Stop there, and decide with the people who use the
@@ -526,7 +587,8 @@ gex sync run my-workspace --abandon
 ## Where this page ends
 
 This page covers a field of the listing, or of an entry of the files of
-a record, that NZGD renamed or gives as another kind of value. It covers
+a record, that NZGD renamed or gives as another kind of value; also one
+of the six fields of a file that do not stop a run (step 3). It covers
 the links answer too: its reader is
 `geotech_extract/sync/links.py::parse_linked_files`, and its test file is
 `tests/sync/test_links.py`. It does not cover these changes:
@@ -540,6 +602,11 @@ the links answer too: its reader is
 - **A new parameter that the API needs.** You see
   `UnexpectedAnswer: GET ...: 400, an answer this client does not expect`.
   The requests are made in `geotech_extract/sync/client.py::NzgdApi`.
+  Teach the fake API of the tests the same parameter or path:
+  `tests/sync/fake_api.py::FakeNzgd._page` checks the exact set of the
+  parameters of a page, and `tests/sync/fake_api.py::FakeNzgd._answer`
+  the paths. Until then, every test that asks for a page fails with a bare
+  `AssertionError`.
 - **A moved API.** You see a 301, 302, 307 or 308 in place of the 400
   above: the sync never follows a redirect. The address is
   `geotech_extract/sync/transport.py::BASE_URL`.
@@ -583,7 +650,9 @@ NZGD's API, and give them the words of the report.
 - `geotech_extract/sync/listing.py::_parse_file`: reads an entry of the
   files of a record.
 - `geotech_extract/sync/listing.py::list_all`: asks for the pages of the
-  listing, and checks their order and their count.
+  listing, and checks their count.
+- `geotech_extract/sync/listing.py::_check_order`: checks the order of the
+  records of a page.
 - `geotech_extract/sync/client.py::NzgdApi`: asks the API, and checks the
   count, a page and a record asked for directly.
 - `geotech_extract/sync/links.py::parse_linked_files`: reads the links to
