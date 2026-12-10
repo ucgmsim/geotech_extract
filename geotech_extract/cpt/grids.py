@@ -255,12 +255,13 @@ def read_sheets(path: Path) -> list[Sheet]:
     named: dict[str, list[str]] = {}
     for name in grids:
         named.setdefault(stored_sheet_name(name), []).append(name)
-    return [
-        _sheet(stored, _with_decimal_points(grids[written[0]]))
-        if len(written) == 1
-        else Sheet(stored, [], refusal=_one_name(written))
-        for stored, written in named.items()
-    ]
+    read = []
+    for stored, written in named.items():
+        if len(written) == 1:
+            read.append(_sheet(stored, _with_decimal_points(grids[written[0]])))
+        else:
+            read.append(Sheet(stored, [], refusal=_one_name(written)))
+    return read
 
 
 def _one_name(written: list[str]) -> str:
