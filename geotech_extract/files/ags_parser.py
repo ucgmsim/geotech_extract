@@ -1,3 +1,37 @@
+"""Read an AGS file into its groups, for the stages that read AGS files.
+
+An AGS file holds groups (``ISPT``, ``GEOL``, ``LOCA`` and others), each
+with its headings and its rows. :func:`load_ags_tables` gives each group as
+a pandas DataFrame: a column ``HEADING`` that says what each row is
+(``UNIT``, ``TYPE`` or ``DATA``), then one column for each heading. It tries
+the standard reader (python_ags4) first. Where that one gives nothing or
+fails, it reads the file with the tolerant reader of this module
+(:func:`_parse_nonstandard_ags`), which reads files of AGS 4, of AGS 3, and
+AGS-like files without the ``GROUP`` or ``HEADING`` rows.
+
+Where it sits in a run: the borehole stage
+(:mod:`geotech_extract.borehole.ags_miner`) calls it, and so do the
+dilatometer and velocity stages, through
+:mod:`geotech_extract.dilatometer.ags`. :mod:`geotech_extract.files.ags`
+reads the groups that it gives (the keys ``NOT_READ`` and
+``UNITS_AS_WRITTEN`` below). The CPT stage does not call it: it reads the
+table of a sounding with python_ags4 itself
+(:func:`geotech_extract.cpt.grids._ags_grid`).
+
+When you would change it: when a whole AGS file, or its groups, rows or
+cells, are read wrongly. Not when a heading is not known: this module knows
+no heading names. A heading is taught in the stage that reads it (for the
+borehole stage, see the map at the top of
+:mod:`geotech_extract.borehole.ags_miner`).
+
+Be careful: three stages read through this module, so a change here can
+change the results of all three. Keep the standard reader first. Run the
+tests of ``tests/files``, ``tests/borehole``, ``tests/dilatometer`` and
+``tests/velocity``, then extract the three stages and compare their results.
+The logger keeps the name it had before the module moved, so its lines keep
+their name too.
+"""
+
 from __future__ import annotations
 
 import csv
@@ -31,9 +65,11 @@ the groups themselves leave it out with a warning that says why."""
 def load_ags_tables(
     filepath: Path, data: bytes | None = None
 ) -> dict[str, pd.DataFrame]:
-    """Load AGS tables into pandas DataFrames.
+    """Read the groups of an AGS file, each as a pandas DataFrame.
 
-    Attempts to use the official `AGS4.AGS4_to_dataframe` implementation first.
+    The name of the function says "tables": each table is a group of the
+    file, keyed by the name of the group. It tries the official
+    `AGS4.AGS4_to_dataframe` implementation first.
     If that returns empty results (common when GROUP headers are missing) or
     raises an error, a more tolerant parser is used that can handle AGS-like
     files that omit the ``GROUP``/``HEADING`` rows, such as
@@ -101,6 +137,28 @@ def load_ags_tables(
 def _parse_nonstandard_ags(
     filepath: Path, data: bytes | None = None
 ) -> dict[str, pd.DataFrame]:
+    """Read an AGS file with the tolerant reader, line by line.
+
+    Each line of the file is one of three kinds: a line that starts a group
+    (``**ISPT`` or ``"GROUP","ISPT"``), a line of headings (``*ISPT_TOP``
+    or ``"HEADING",...``), or a row (of units, of types, of data, or a
+    continuation line of AGS 3). The group being read is kept until the
+    next group starts or the file ends; it is then given as a frame, or as
+    a group that is not read (see :func:`load_ags_tables`).
+
+    Parameters
+    ----------
+    filepath : Path
+        The file, read if ``data`` is None, and named in the log.
+    data : bytes or None
+        The content of the file, where the caller has read it.
+
+    Returns
+    -------
+    dict[str, pd.DataFrame]
+        Each group by its name, as :func:`load_ags_tables` gives it; empty
+        if the file holds no group with headings and rows.
+    """
     detected_encoding = _detect_encoding(filepath, data)
     tables: dict[str, pd.DataFrame] = {}
 
@@ -397,6 +455,27 @@ def _holds_a_value(group: pd.DataFrame, heading: str) -> bool:
 def _extract_row_heading_and_values(
     row: list[str], marks_in_place: bool
 ) -> tuple[str, list[str]]:
+    """Say what kind of row a row of a group is, and give its cells.
+
+    Parameters
+    ----------
+    row : list[str]
+        The cells of the row as the csv module splits it.
+    marks_in_place : bool
+        Whether the group's headings are of AGS 3 (each marked ``*``).
+
+    Returns
+    -------
+    tuple[str, list[str]]
+        The kind of the row and its cells under the headings. A row of AGS
+        3 may begin with a mark such as ``<UNITS>`` or ``<CONT>``: the kind
+        is the mark in capitals without its brackets and without an ``S``
+        at its end (``UNIT``, ``CONT``); in a group whose headings are of
+        AGS 3 the mark stands in the place of the cell of the first
+        heading, which is then empty. A row of AGS 4 begins with its kind
+        (``HEADING``, ``UNIT``, ``TYPE`` or ``DATA``). Any other row is a
+        row of data, all its cells under the headings.
+    """
     first_cell = row[0].strip()
     if first_cell.startswith("<") and first_cell.endswith(">"):
         tag = first_cell.strip("<>").strip().upper()
@@ -419,6 +498,7 @@ def _fit(row: list[str], length: int) -> list[str]:
 
 
 def _strip_trailing_blanks(row: Iterable[str]) -> list[str]:
+    """Give the cells of a row without the empty ones at its end."""
     trimmed = list(row)
     while trimmed and trimmed[-1] == "":
         trimmed.pop()
@@ -426,6 +506,11 @@ def _strip_trailing_blanks(row: Iterable[str]) -> list[str]:
 
 
 def _detect_encoding(filepath: Path, data: bytes | None = None) -> str:
+    """Guess the encoding of an AGS file with chardet; UTF-8 if it cannot tell.
+
+    The file is read only where ``data`` is None; a file that cannot be read
+    is UTF-8 here, and the tolerant reader then fails on it.
+    """
     if data is not None:
         raw = data
     else:
