@@ -34,6 +34,9 @@ its reader. The tests here check, in every document:
   (``<root>/``) is a path of the practice build or of the layouts of the
   package. ``read.<name>`` is in ``read``. The names and words of the note
   on the old database are not checked: they are those of that database;
+- the Python example of ``docs/getting-started.md`` makes the practice
+  workspace, each ``gex`` command of that page runs on it, and each line
+  the page shows of what a command prints is in what it printed;
 - the map, ``docs/README.md``, links every other document.
 
 What the tests do not check: a piece of code that is none of these forms,
@@ -49,6 +52,7 @@ import ast
 import functools
 import inspect
 import json
+import os
 import re
 import shlex
 import shutil
@@ -80,6 +84,7 @@ pytestmark = pytest.mark.filterwarnings(
 ROOT = Path(__file__).resolve().parent.parent
 NOTE = ROOT / "docs" / "migrating-from-the-old-shape.md"
 MAP = ROOT / "docs" / "README.md"
+GETTING_STARTED = ROOT / "docs" / "getting-started.md"
 DOCUMENTS = [
     ROOT / "README.md",
     *sorted(
@@ -132,7 +137,7 @@ _SECTION = re.compile(r"\[([a-z_][a-z0-9_.]*)\]")
 _NAME = re.compile(r"[a-z_][a-z0-9_]*(?:\.[a-z0-9_]+)*")
 # Words in lower case, as the vocabulary of the databases has many of them:
 # not given, same sounding in one record, near-identical readings.
-_PHRASE = re.compile(r"[a-z][a-z0-9-]*(?: [a-z0-9-]+)+")
+_PHRASE = re.compile(r"[a-z][a-z0-9-]*(?: [a-z][a-z0-9-]*)+")
 _SHELL_LANGUAGES = {"bash", "shell", "sh", "console"}
 _SHELL_JOINS = {"|", "||", "&&", ";", "&"}
 
@@ -307,26 +312,35 @@ def _defines(file: Path, name: str) -> bool:
     return True
 
 
-def _shell_lines(document: Path) -> list[tuple[int, str]]:
-    """Give each line of the fenced shell blocks of a document, with its line.
+def _command_lines(block: Block) -> list[tuple[int, str]]:
+    """Give each command line of a fenced shell block, with its line.
 
-    A shell block is marked ``bash``, ``shell``, ``sh`` or ``console``. A line
-    that ends with a backslash goes on in the next line: the two are given as
-    one line, at the number of the first.
+    A line that ends with a backslash goes on in the next line: the two are
+    given as one line, at the number of the first.
     """
     found = []
-    for block in _fenced_blocks(document):
-        if block.language not in _SHELL_LANGUAGES:
-            continue
-        joined = ""
-        for number, line in enumerate(block.text.splitlines(), start=block.line):
-            if not joined:
-                start = number
-            joined += line.removesuffix("\\")
-            if not line.endswith("\\"):
-                found.append((start, joined.strip()))
-                joined = ""
+    joined = ""
+    for number, line in enumerate(block.text.splitlines(), start=block.line):
+        if not joined:
+            start = number
+        joined += line.removesuffix("\\")
+        if not line.endswith("\\"):
+            found.append((start, joined.strip()))
+            joined = ""
     return found
+
+
+def _shell_lines(document: Path) -> list[tuple[int, str]]:
+    """Give each command line of the fenced shell blocks of a document.
+
+    A shell block is marked ``bash``, ``shell``, ``sh`` or ``console``.
+    """
+    return [
+        found
+        for block in _fenced_blocks(document)
+        if block.language in _SHELL_LANGUAGES
+        for found in _command_lines(block)
+    ]
 
 
 def _gex_words(command: str) -> list[str] | None:
@@ -518,7 +532,9 @@ def _kind(code: str) -> str:
         folder of a workspace or of the sync's folder, or with a placeholder),
         ``name`` (as _NAME), ``phrase`` (as _PHRASE), or ``text``: anything
         else, such as a word with capitals, a number or a label as a file
-        writes it, which is not checked.
+        writes it, which is not checked. A command of another program in a
+        sentence, such as uv run python, has the form of a phrase: write it
+        in a fenced shell block instead.
     """
     if _gex_words(code) is not None:
         return "command"
@@ -843,6 +859,46 @@ def test_a_name_of_a_guide_is_one_the_package_has(practice: SimpleNamespace) -> 
             problem = _unknown(kind, code, practice)
             if problem is not None:
                 problems.append(f"{_name(document)}, line {line}: `{code}`: {problem}")
+    assert not problems, "\n".join(problems)
+
+
+def test_getting_started_makes_the_practice_workspace_and_its_first_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The steps of docs/getting-started.md run, and print what the page shows.
+
+    The Python example of the page makes the practice workspace in the home
+    folder, here a folder of the test. Each gex command of the page then
+    runs on it and succeeds, and each line of a ``text`` block that follows
+    a command is in what the command printed: ``...`` in such a line
+    stands for any text.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    blocks = _fenced_blocks(GETTING_STARTED)
+    for block in blocks:
+        if block.language == "python":
+            # The page's own example, run as a reader runs it.
+            exec(compile(block.text, str(GETTING_STARTED), "exec"), {})  # noqa: S102
+    printed = None
+    problems = []
+    for block in blocks:
+        if block.language in _SHELL_LANGUAGES:
+            for line, command in _command_lines(block):
+                words = _gex_words(command)
+                if words is None:
+                    continue
+                words = [os.path.expanduser(word) for word in words]
+                result = CliRunner().invoke(app, words)
+                assert result.exit_code == 0, f"line {line}: {command}\n{result.output}"
+                printed = result.output
+        elif block.language == "text" and printed is not None:
+            for shown in block.text.splitlines():
+                pattern = ".*".join(re.escape(part) for part in shown.split("..."))
+                if not re.search(pattern, printed):
+                    problems.append(
+                        f"line {block.line}: {command} does not print {shown!r}"
+                    )
+            printed = None
     assert not problems, "\n".join(problems)
 
 

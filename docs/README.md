@@ -10,6 +10,7 @@
 
 | I want to ... | Read |
 | --- | --- |
+| install the package, and try a build on made-up records | [Getting started](getting-started.md) |
 | know where a value in a database came from (a value looks wrong) | [Trace a value](tasks/trace-a-value.md) |
 | teach the package a new column name or file layout (a sheet gave no trace, a workbook is refused) | [Add a column name or a layout](tasks/add-a-column-name-or-layout.md) |
 | update the data: run the sync and a build, and hand the databases over | [Run a sync and a build](tasks/run-a-sync-and-a-build.md) |
@@ -24,6 +25,9 @@
 
 ## All the pages
 
+- [Getting started](getting-started.md): install the package, make the
+  practice workspace, run a first build on it, and the files you must
+  never delete.
 - [How the package works](how-it-works.md): the path of the data from NZGD
   to the databases, step by step, and where each thing is kept.
 - [Glossary](glossary.md): the words of the package, and the other names
@@ -47,6 +51,29 @@ Each guide opens with three lines: what it is for, when you need it, and
 what you need before you start. A pointer to code is a file of the
 package, two colons and a name in that file, such as
 `geotech_extract/pipeline.py::build_index`: open the file and search for
-the name. The tests in `tests/test_docs.py` check that every pointer to
-code, path, link and `gex` command line of the guides exists. If you
-rename a function that a guide names, a test fails: change the guide too.
+the name.
+
+The tests in `tests/test_docs.py` read the guides and the README. They
+check:
+
+- each pointer to code, wherever it stands in a piece of code;
+- each path that begins `geotech_extract/`, `tests/` or `docs/`;
+- each link, and the heading its anchor names;
+- each `gex` command, in a shell block or in a sentence: its command, its
+  options and their values; and each option written alone;
+- each name or phrase in lower case written in backticks, such as
+  `merged_test` or `not given`: it must be a table, a column, a word of the
+  vocabulary, a setting, a file, a column of a result file, or words the
+  code writes. The note on the old database is left out here, as it names
+  that database;
+- each section of `config.toml` written in backticks, such as `[source]`,
+  each path of a workspace or of the sync's folder, such as
+  `results/cpt_sheets.csv`, and each name of the module
+  `geotech_extract/read.py`, such as `read.place_names`: it must exist;
+- the queries of the SQL blocks, which run on a practice build;
+- the steps of [Getting started](getting-started.md), which run.
+
+They do not check a word with capitals, a number, or a label as a file
+writes it, nor that a name is the right one where it stands, nor whether
+a sentence is true. If you rename a function, a table or an option that a
+guide names, a test fails: change the guide too.
