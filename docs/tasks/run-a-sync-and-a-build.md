@@ -57,13 +57,22 @@ build id. The words of the package are explained in the
 ## Practise first
 
 The practice workspace holds nine made-up records, and its steps take
-seconds. Make it as the page [Getting started](../getting-started.md)
-shows. Then set `NEW` to its workspace, the folder that holds its
-`config.toml`:
+seconds. Make a new one for this page, as section 2 of
+[Getting started](../getting-started.md#2-make-the-practice-workspace)
+shows, but do not build it there: the steps below build it. A practice
+workspace that Getting started built already has location assignments
+and a registry of ids, so steps 1 and 3 refuse on it. In the folder of
+the repository:
 
 ```bash
-NEW=/path/to/the/practice/workspace
+uv run python -m tests.synthetic_workspace ~/gex-practice-run
+NEW=~/gex-practice-run/workspace
 ```
+
+The second line sets `NEW` to its workspace, the folder that holds its
+`config.toml`. If the folder gex-practice-run is there from an earlier
+try, the first line refuses: it is your own practice copy, so delete it
+and run the line again.
 
 The practice workspace has no earlier build. So it has no location
 assignments to copy and no registry of ids to read: its first build makes
@@ -121,7 +130,8 @@ site_context.db: {'record_place_name': 6, 'model': 5, 'record_model_value': 35}
 
 4. Then do steps 12 to 14, and [How to check the result](#how-to-check-the-result).
    The practice workspace has no last build: in the checks, give its
-   folder as both the last build and the new one.
+   folder as both the last build and the new one. In the scripts of the
+   checks, write its full path, which `echo "$NEW"` prints.
 
 ## Long steps and a closed terminal
 
