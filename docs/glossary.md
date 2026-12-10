@@ -216,8 +216,9 @@ Also written as: the table `cpt`; `cpt_id`; `test_kind` `cpt`; the stage
 ### push
 
 One push of the cone, or of the dilatometer blade, down one hole. A hole
-can have several pushes, one below the other. The values beside a trace
-belong to one push.
+can have several pushes, one below the other. The
+[supplemental values](#supplemental-value) of a sounding belong to one
+push.
 
 Also written as: `push` (table `dilatometer`, files of
 `results/dilatometer/`).
@@ -409,18 +410,22 @@ Also written as: `sounding_match` (tables `velocity_profile` and
 `dilatometer`, and the files of `results/velocity/` and
 `results/dilatometer/`).
 
-## Values beside a test
+## Supplemental values
 
 ### supplemental value
 
-A value that a CPT file states beside its trace: the groundwater level,
-the assumed groundwater level, the collapse depth, the predrill depth, the
-cone area ratio and the termination reason. The README calls them "the
-values beside the trace".
+A value that a file gives beside the readings of a test, and not as one of
+them. A sounding has six: the groundwater level, the assumed groundwater
+level, the collapse depth, the predrill depth, the cone area ratio and the
+termination reason. A dilatometer test has the first four. A borehole has
+its groundwater level and its hammer efficiency.
 
-Also written as: the folder `results/supplemental_values/`; the columns of
-these values in the table `cpt`. The labels the package knows are listed
-in `geotech_extract/cpt/supplemental_labels.py`.
+Also called: the values beside the trace (in the README).
+
+Also written as: the folder `results/supplemental_values/` (those of
+soundings); the columns of these values in the tables `cpt`,
+`dilatometer` and `borehole`. The labels the package knows are listed in
+`geotech_extract/cpt/supplemental_labels.py`.
 
 ### groundwater level
 
@@ -510,9 +515,10 @@ and `dilatometer`); `kind` (table `finding`, files of findings);
 
 ### value source
 
-The table that says which finding gave each value beside a test: a
-groundwater level, a collapse depth, a predrill depth, a cone area ratio, a
-termination reason or a hammer efficiency. A row names the test by
+The table that says which finding gave each
+[supplemental value](#supplemental-value) of a test: a groundwater level, a
+collapse depth, a predrill depth, a cone area ratio, a termination reason or
+a hammer efficiency. A row names the test by
 `test_kind` and `test_id`, the quantity, and the `finding_id`. The
 groundwater level and the assumed groundwater level both have the quantity
 `groundwater level`: the kind of the finding tells them apart.
@@ -557,9 +563,10 @@ statement.
 
 ### step
 
-One command of a build: `gex index`, `gex extract`, `gex build-db`,
-`gex curate`, and the optional `gex combine`, `gex summary` and `gex vs30`.
-Each step reads what the step before it wrote.
+One command of a [build](#build): `gex index`, `gex extract`,
+`gex build-db` or `gex curate`. The optional `gex combine`, `gex summary`
+and `gex vs30` are steps after a build. Each step reads what the step
+before it wrote.
 
 ### record index
 
@@ -567,7 +574,7 @@ The table of every record of the catalog, with the place names and model
 values of each. `gex index` makes it, and every later step reads it.
 
 Also written as: `results/record_index.csv.gz`; `build_info.catalog` (the
-name and SHA-256 of the record index the build read).
+name and SHA-256 of the record index that `gex build-db` read).
 
 ### location assignments
 
@@ -629,7 +636,7 @@ help of `gex extract`); `results/statements/<stage>.json`.
 ### results
 
 The files that `gex index` and `gex extract` write under `results/` in the
-workspace. The build reads them. Do not hand them over as the data: hand
+workspace. `gex build-db` reads them. Do not hand them over as the data: hand
 over the databases. [How the package works](how-it-works.md#4-the-results-gex-extract)
 lists the files.
 
@@ -646,8 +653,9 @@ Also written as: `results/statements/index.json`, `cpt.json`, `spt.json`,
 
 ### build
 
-One `gex build-db` and the `gex curate` after it. The databases of one
-build share one build id.
+The steps from `gex index` to `gex curate`, in one workspace: `gex index`,
+`gex extract`, `gex build-db` and `gex curate`. The databases of one build
+share one build id.
 
 Also written as: `build_info.build_id`, made of the time of the build and
 the first seven characters of the commit (for example
@@ -975,7 +983,7 @@ beside the registry of ids; `.lock` in a workspace.
 ## One quantity, many names
 
 The same value has a different name in each place. The rows of this
-table are the values beside a test. Each cell gives the name in one
+table are the supplemental values. Each cell gives the name in one
 place.
 
 | Quantity | Database (`cpt`, summary) | `finding.quantity`, `value_source.quantity` | `supplemental_findings.csv`, column `quantity` | `cpt_supplemental_values.csv` | `supplemental_values.csv` | As a file may write it |

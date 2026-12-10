@@ -57,7 +57,10 @@ A workspace does not need the sync. The practice workspace that
 catalog file (`investigation_catalog`), and its files are in the
 workspace's own `files/` folder, one folder for each record.
 
-The README lists the commands in order, in its section
+The steps from `gex index` to `gex curate` make one
+[build](glossary.md#build): the databases of one build share one build id.
+`gex combine`, `gex summary` and `gex vs30` are optional steps after a
+build. The README lists the commands in order, in its section
 [Usage](../README.md#usage).
 
 ## 1. The sync copies NZGD: `gex sync run`
@@ -139,7 +142,7 @@ stay in the index, with the place names `unclassified`.
 
 | Stage | Records it reads | What it writes under `results/` | Code: start here |
 | --- | --- | --- | --- |
-| `cpt` | records of type `SCP`: their workbooks and text files, and their AGS files where no other file gives a trace | `cpt_trace/` (one file of traces for each record), `failed_cpt_trace/`, `cpt_sheets.csv` (each sheet, and what it gave), `supplemental_values/` (four files of the values beside a trace) | `geotech_extract/cpt/run.py::extract_cpt_soundings` |
+| `cpt` | records of type `SCP`: their workbooks and text files, and their AGS files where no other file gives a trace | `cpt_trace/` (one file of traces for each record), `failed_cpt_trace/`, `cpt_sheets.csv` (each sheet, and what it gave), `supplemental_values/` (four files of the supplemental values) | `geotech_extract/cpt/run.py::extract_cpt_soundings` |
 | `spt` | records whose `TypeDisplay` is listed in `record_types` under `[parameters.borehole]`: one AGS file and every PDF log | `spt/records/` (one file for each report of a record), `spt/ags_groundwater_readings.csv`, `spt/ags_spt_increments.csv`, `spt/pdf_pages.csv`, `spt/ags_log.csv`, `spt/ags_warnings/` | `geotech_extract/borehole/run.py::mine_boreholes` |
 | `velocity` | the spreadsheets of every record, and the AGS file of a dilatometer record whose spreadsheets give no profile | `velocity/velocity_columns.csv` (each velocity column, and the decision), `velocity/velocity_measurements.csv` | `geotech_extract/velocity/run.py::extract_velocity_profiles` |
 | `dilatometer` | records of type `DMT`: their workbooks, and their AGS file where no workbook gives a test | `dilatometer/` (the tests, their readings, their findings, what the tables report, and each sheet looked at) | `geotech_extract/dilatometer/run.py::extract_dilatometer_tests` |
@@ -163,9 +166,9 @@ reads its files, in its section [Usage](../README.md#usage).
   table and column of the databases is declared once, in
   `geotech_extract/db/shape.py`.
 
-The build is refused if the results were not made together: for example,
-a stage that stopped and left no statement. The words of the refusal name
-the command to run.
+`gex build-db` is refused if the results do not all come from the same
+record index, source files and settings: for example, a stage that stopped
+and left no statement. The words of the refusal name the command to run.
 
 The registry of ids is in one of three places: the file that `id_registry`
 under `[source]` names; or `<root>/nzgd/state/id_registry.db` when
@@ -185,7 +188,7 @@ Every build needs the registry of the build before it. Read
   `geotech_extract/curate/run.py::curate`. The text at the top of
   `geotech_extract/curate/run.py` lists the passes in order. Which record
   stands is chosen by `geotech_extract/curate/survivor.py::choose`. The
-  values beside a sounding are chosen again in
+  supplemental values of a sounding are chosen again in
   `geotech_extract/curate/values.py`.
 
 `as_extracted.db` is not changed. The README lists what curation decides,
@@ -246,12 +249,12 @@ Which of these to hand to a researcher is in
 | `geotech_extract/pipeline.py` | The steps of a build, and where each step puts its files. |
 | `geotech_extract/sync/` | The sync: `gex sync run` and `gex sync verify`. |
 | `geotech_extract/context/` | The record index: place names and model values. |
-| `geotech_extract/cpt/` | The `cpt` stage: traces and the values beside them. |
+| `geotech_extract/cpt/` | The `cpt` stage: traces and their supplemental values. |
 | `geotech_extract/borehole/` | The `spt` stage: boreholes from AGS files and PDF logs. |
 | `geotech_extract/velocity/` | The `velocity` stage. |
 | `geotech_extract/dilatometer/` | The `dilatometer` stage. |
 | `geotech_extract/files/` | Reading the files that several stages read: sheets and AGS files. |
-| `geotech_extract/db/` | The tables of the databases, the build and the registry of ids. |
+| `geotech_extract/db/` | The tables of the databases, `gex build-db` and the registry of ids. |
 | `geotech_extract/curate/` | Curation, and `gex combine`. |
 | `geotech_extract/vs30/` | The Vs30 estimates. |
 | `geotech_extract/read.py` | Reading the databases from Python. |
@@ -266,10 +269,10 @@ Which of these to hand to a researcher is in
 | --- | --- |
 | Why did a sheet give no trace? | `results/cpt_sheets.csv`, column `reason`. Code: `geotech_extract/cpt/tables.py::find_table`. |
 | Which headers of a CPT table are known? | `column_name_combinations` in `geotech_extract/resources/defaults.toml`. |
-| Which labels of a value beside a trace are known? | `geotech_extract/cpt/supplemental_labels.py::LABELS`. |
-| How is a value beside a trace read? | `geotech_extract/cpt/supplemental.py::read_sheet`. |
+| Which labels of a supplemental value are known? | `geotech_extract/cpt/supplemental_labels.py::LABELS`. |
+| How is a supplemental value of a sounding read? | `geotech_extract/cpt/supplemental.py::read_sheet`. |
 | How is one value chosen among the findings of a record? | `geotech_extract/cpt/supplemental_choice.py::choose`. |
-| Where did a value beside a test come from (a groundwater level, a predrill depth, a hammer efficiency)? | The tables `value_source` and `finding` of the database. |
+| Where did a supplemental value come from (a groundwater level, a predrill depth, a hammer efficiency)? | The tables `value_source` and `finding` of the database. |
 | Where did the readings of a trace come from? | `cpt.source_file`, `cpt.source_sheet` and the table `cpt_trace_source`. |
 | Where did the SPT tests of a borehole, or a velocity profile, come from? | `borehole.spt_source_file`; `velocity_profile.source_file` and `velocity_profile.source_column`. |
 | How is a borehole's groundwater level chosen? | `results/spt/ags_groundwater_readings.csv`. Code: `geotech_extract/borehole/groundwater.py::groundwater_level`. |
