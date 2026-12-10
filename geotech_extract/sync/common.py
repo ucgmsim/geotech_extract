@@ -528,16 +528,15 @@ def note_stop(
     """
     words = f"in phase {phase}, {stop_words(error)}"
     in_doubt = isinstance(error, ListingInDoubt)
-    _log.warning(
-        "%s %s stopped %s; %s",
-        current.kind,
-        current.name,
-        words,
+    then = (
         f"it is ended, since its listing is in doubt, and the next {command}"
         " lists the source again"
         if in_doubt
-        else f"it is left unfinished, and the next {command} takes it up",
+        else f"it is left unfinished, and the next {command} takes it up"
     )
+    # Words that end with a full stop are followed by a sentence of its own.
+    joined = f" {then[0].upper()}{then[1:]}" if words.endswith(".") else f"; {then}"
+    _log.warning("%s %s stopped %s%s", current.kind, current.name, words, joined)
     # The traceback goes to the run's log alone: this logger does not
     # propagate, so standard error keeps the one line above.
     _traceback_log.error("traceback of the stop", exc_info=error)

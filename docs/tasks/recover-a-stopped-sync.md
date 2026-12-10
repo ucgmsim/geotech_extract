@@ -357,9 +357,9 @@ again.
 
 The message of `gex sync run` then says what to read and which two
 settings to check, `types` and `root`. Last, it names three options:
-`--abandon`, `--plan-only`, and `--allow-large-plan`, with the one case it
-is right for. Do not give any of them before you have read the box at the
-top of this page.
+`--abandon`, with when it is right, `--plan-only`, and last of all
+`--allow-large-plan`, with the one case it is right for. Do not give any
+of them before you have read the box at the top of this page.
 
 #### `no record of type <type> is listed`
 

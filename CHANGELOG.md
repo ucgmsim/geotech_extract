@@ -139,10 +139,16 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     its report, with section 2 of the recover recipe; check `types` in
     `config.toml` against the lines under `Types:` of `gex sync status`,
     and `root`, and do not carry the plan out if either is
-    wrong; the other ways on (`--abandon`, `--plan-only`); and last,
+    wrong; the other ways on: `--abandon`, with `it is right when the
+    listing may be wrong`, and that it is not needed once `types` is fixed,
+    and `--plan-only`, after which `--allow-large-plan would no longer be
+    taken`; and last,
     `Only if every action of the plan is right, give gex sync run
     --allow-large-plan until <time> ...`. Its first sentence, which
-    `gex sync status` shows after `Why:`, is the same.
+    `gex sync status` shows after `Why:`, is the same. In the warning of a
+    stop on standard error and in `run.log`, words that end with a full
+    stop are now followed by `It is left unfinished, ...`, not by
+    `.; it is left unfinished, ...`.
   - The head of a run's `report.txt` no longer breaks `ended as done`,
     `is under way at phase <phase>` or `stopped in phase <phase>` over two
     lines, so that a search for them, as the recover recipe asks, finds

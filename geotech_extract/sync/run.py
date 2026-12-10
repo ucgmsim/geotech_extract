@@ -848,11 +848,31 @@ class _Running:
             f" {take_up.deadline(self.run)} ({take_up.HOURS} hours after the run"
             " began)"
         )
-        ways = (
-            f"{take_up.ABANDON_COMMAND} drops the run; {model.RUN_COMMAND}"
-            " --plan-only would end it as planned, and the flag would no longer be"
-            " taken"
-        )
+
+        def ways(page: str) -> str:
+            """Name the other ways on, --abandon with the case it is right for.
+
+            So that --abandon does not read as the easy way out.
+
+            Parameters
+            ----------
+            page : str
+                How the words name the recover recipe.
+
+            Returns
+            -------
+            str
+                The words.
+            """
+            return (
+                f"{take_up.ABANDON_COMMAND} drops the run, and the next run lists"
+                " the source again: it is right when the listing may be wrong, as"
+                f" the box at the top of {page} says, and once types is fixed it is"
+                f" not needed, as the next {model.RUN_COMMAND} ends this run itself;"
+                f" {model.RUN_COMMAND} --plan-only would end it as planned, and"
+                " --allow-large-plan would no longer be taken"
+            )
+
         trips = f"{common.counted(len(found), 'safeguard')}: {'; '.join(found)}"
         if self.allow_large_plan and not read:
             raise SyncStop(
@@ -861,7 +881,8 @@ class _Running:
                 " or no plan was written): it is written now in its place, with"
                 f" its report, and nothing was fetched or moved"
                 + (f"; it trips {trips}" if found else "")
-                + f". Read {where}; to carry it out, give {flag} again. {ways}"
+                + f". Read {where}; to carry it out, give {flag} again."
+                f" {ways(_RECOVER)}"
             )
         if self.allow_large_plan:
             for finding in found:
@@ -882,12 +903,13 @@ class _Running:
                 f" {_RECOVER}. Check types in config.toml against the lines under"
                 " Types: of gex sync status (section 1, step 4 of that page): a"
                 " typo there makes the plan archive every file of a type. Check"
-                " root in config.toml: the line Data folder: of gex sync status must show"
-                " the folder of the real mirror. If either is wrong, fix it, and do"
-                f" not carry this plan out. Other ways on: {ways}. Only if every"
-                f" action of the plan is right, give {flag}: it takes the run up,"
-                " makes the plan again from the same listing, and carries it out"
-                " only if it is this plan (section 3 of that page)."
+                " root in config.toml: the line Data folder: of gex sync status"
+                " must show the folder of the real mirror. If either is wrong, fix"
+                " it, and do not carry this plan out. Other ways on:"
+                f" {ways('that page')}. Only if every action of the plan is right,"
+                f" give {flag}: it takes the run up, makes the plan again from the"
+                " same listing, and carries it out only if it is this plan"
+                " (section 3 of that page)."
             )
 
 

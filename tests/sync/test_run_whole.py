@@ -933,9 +933,13 @@ def test_a_plan_that_trips_a_safeguard_stops_at_its_plan_and_is_let_through(
         "root in "
         "config.toml: the line Data folder: of gex sync status must show the "
         "folder of the real mirror. If either is wrong, fix it, and do not carry "
-        "this plan out. Other ways on: gex sync run --abandon drops the run; gex "
-        "sync run --plan-only would end it as planned, and the flag would no "
-        "longer be taken. Only if every action of the plan is right, give gex "
+        "this plan out. Other ways on: gex sync run --abandon drops the run, and "
+        "the next run lists the source again: it is right when the listing may be "
+        "wrong, as the box at the top of that page says, and once types is fixed "
+        "it is not needed, as the next gex sync run ends this run itself; gex "
+        "sync run --plan-only would end it as planned, and --allow-large-plan "
+        "would no longer be taken. Only if every action of the plan is right, "
+        "give gex "
         f"sync run --allow-large-plan until {_deadline(site, 1)} (24 hours after "
         "the run began): it takes the run up, makes the plan again from the same "
         "listing, and carries it out only if it is this plan (section 3 of that "
@@ -945,6 +949,13 @@ def test_a_plan_that_trips_a_safeguard_stops_at_its_plan_and_is_let_through(
     assert len(site.plan()) == len(site.actions()) == 103
     report = _flat(site.report())
     assert f"stopped in phase plan: SyncStop: {_flat(words)}" in report
+    # Words that end with a full stop are followed by a sentence in the log.
+    log = (site.run_dir() / "run.log").read_text(encoding="utf-8")
+    assert (
+        "(section 3 of that page). It is left unfinished, and the next gex sync "
+        "run takes it up" in log
+    )
+    assert ".;" not in log
     assert site.files.requests == []
     assert _tree(site.layout.mirror) == held
     asked = len(site.nzgd.requests)
