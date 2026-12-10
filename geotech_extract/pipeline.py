@@ -902,12 +902,9 @@ def extract(
         )
     layout = Layout(workspace)
     source_dir = source_files_dir(workspace, config)
-    cpt = parameters.cpt_parameters(config.parameters)
-    borehole = parameters.borehole_parameters(config.parameters)
-    velocity = parameters.velocity_parameters(config.parameters)
+    parameters_of = _stage_parameters(config)
     _require(layout.record_index, "the record index", "gex index")
     _require_source_files(layout.record_index, source_dir)
-    worker_option = {} if workers is None else {"workers": workers}
     syncs = statements.syncs_of_the_files(workspace, config)
     # What the build would refuse of the index, hours later, before any kind
     # clears anything: no run of a sync read can end while the extraction
@@ -928,69 +925,128 @@ def extract(
     # Each kind runs inside _stating, which first removes the kind's earlier
     # results and what a killed run of it left (_clear), and states what the
     # new results were made from when the kind ends.
-    if "cpt" in wanted:
+    for kind in EXTRACT_KINDS:
+        if kind in wanted:
+            with _stating(layout, config, syncs, kind):
+                _extract_kind(layout, source_dir, kind, parameters_of, workers)
+
+
+def _stage_parameters(config: RunConfig) -> dict[str, Any]:
+    """Read the parameters of the kinds of extraction that take some.
+
+    They are read before anything is cleared, so that a parameter that is
+    missing or unknown stops the extraction before it removes any result.
+
+    Parameters
+    ----------
+    config : RunConfig
+        The configuration.
+
+    Returns
+    -------
+    dict[str, Any]
+        The parameters of each kind that takes some, by its kind: ``cpt``,
+        ``spt`` and ``velocity``. The dilatometer stage takes none.
+
+    Raises
+    ------
+    ConfigError
+        If a parameter is missing or unknown.
+    """
+    return {
+        "cpt": parameters.cpt_parameters(config.parameters),
+        "spt": parameters.borehole_parameters(config.parameters),
+        "velocity": parameters.velocity_parameters(config.parameters),
+    }
+
+
+def _extract_kind(
+    layout: Layout,
+    source_dir: Path,
+    kind: str,
+    parameters_of: Mapping[str, Any],
+    workers: int | None,
+) -> None:
+    """Run one kind of extraction: its stage, with the places of the layout.
+
+    It neither clears what an earlier run left nor states what the results
+    were made from: the caller does both (:func:`_stating`).
+
+    Parameters
+    ----------
+    layout : Layout
+        The places of the files: the record index that is read, and where
+        the results go.
+    source_dir : Path
+        The folder of source files, one sub-folder for each record.
+    kind : str
+        The kind of extraction, one of ``EXTRACT_KINDS``.
+    parameters_of : Mapping[str, Any]
+        The parameters of each kind, as :func:`_stage_parameters` gives them.
+    workers : int or None
+        The number of worker processes. None leaves the stage its own
+        default.
+    """
+    worker_option = {} if workers is None else {"workers": workers}
+    if kind == "cpt":
         from geotech_extract.cpt.run import extract_cpt_soundings
 
-        with _stating(layout, config, syncs, "cpt"):
-            extract_cpt_soundings(
-                layout.record_index,
-                source_dir,
-                layout.cpt_trace_dir,
-                layout.failed_cpt_trace_dir,
-                layout.cpt_sheets,
-                layout.supplemental_values,
-                layout.supplemental_findings,
-                layout.supplemental_record_values,
-                layout.supplemental_unread,
-                cpt,
-                **worker_option,
-            )
+        extract_cpt_soundings(
+            layout.record_index,
+            source_dir,
+            layout.cpt_trace_dir,
+            layout.failed_cpt_trace_dir,
+            layout.cpt_sheets,
+            layout.supplemental_values,
+            layout.supplemental_findings,
+            layout.supplemental_record_values,
+            layout.supplemental_unread,
+            parameters_of["cpt"],
+            **worker_option,
+        )
 
-    if "spt" in wanted:
+    elif kind == "spt":
         from geotech_extract.borehole.run import mine_boreholes
 
-        with _stating(layout, config, syncs, "spt"):
-            mine_boreholes(
-                layout.record_index,
-                source_dir,
-                layout.spt_results_dir,
-                layout.spt_ags_log,
-                layout.spt_ags_warnings_dir,
-                layout.spt_ags_groundwater,
-                layout.spt_ags_increments,
-                layout.spt_pdf_pages,
-                borehole,
-                **worker_option,
-            )
-            layout.spt_results_complete.write_text("the borehole stage ended\n")
+        mine_boreholes(
+            layout.record_index,
+            source_dir,
+            layout.spt_results_dir,
+            layout.spt_ags_log,
+            layout.spt_ags_warnings_dir,
+            layout.spt_ags_groundwater,
+            layout.spt_ags_increments,
+            layout.spt_pdf_pages,
+            parameters_of["spt"],
+            **worker_option,
+        )
+        layout.spt_results_complete.write_text("the borehole stage ended\n")
 
-    if "velocity" in wanted:
+    elif kind == "velocity":
         from geotech_extract.velocity.run import extract_velocity_profiles
 
-        with _stating(layout, config, syncs, "velocity"):
-            extract_velocity_profiles(
-                layout.record_index,
-                source_dir,
-                layout.velocity_columns,
-                layout.velocity_measurements,
-                velocity,
-                **worker_option,
-            )
+        extract_velocity_profiles(
+            layout.record_index,
+            source_dir,
+            layout.velocity_columns,
+            layout.velocity_measurements,
+            parameters_of["velocity"],
+            **worker_option,
+        )
 
-    if "dilatometer" in wanted:
+    elif kind == "dilatometer":
         from geotech_extract.dilatometer import run as dilatometer
 
-        with _stating(layout, config, syncs, "dilatometer"):
-            dilatometer.extract_dilatometer_tests(
-                layout.record_index,
-                source_dir,
-                layout.dilatometer_tests,
-                layout.dilatometer_readings,
-                layout.dilatometer_findings,
-                layout.dilatometer_as_reported,
-                layout.dilatometer_sheets,
-                **worker_option,
-            )
+        dilatometer.extract_dilatometer_tests(
+            layout.record_index,
+            source_dir,
+            layout.dilatometer_tests,
+            layout.dilatometer_readings,
+            layout.dilatometer_findings,
+            layout.dilatometer_as_reported,
+            layout.dilatometer_sheets,
+            **worker_option,
+        )
 
 
 @contextlib.contextmanager

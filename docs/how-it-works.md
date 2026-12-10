@@ -178,7 +178,8 @@ stay in the index, with the place names `unclassified`.
 - **Writes:** the files below under `results/`, and a statement for each
   stage in `results/statements/<stage>.json`.
 - **Code:** `geotech_extract/pipeline.py::extract`, which runs the four
-  stages in order.
+  stages in order. `geotech_extract/pipeline.py::_extract_kind` calls
+  each stage with the places of its files.
 
 | Stage | Records it reads | What it writes under `results/` | Code: start here |
 | --- | --- | --- | --- |
