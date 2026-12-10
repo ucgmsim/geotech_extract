@@ -17,8 +17,10 @@ through ``store.Store``, which makes a missing store and brings an old one
 to this version: ``immutable``, so that nothing beside the store is read or
 made, but where a command cut off left a log with changes in it; then SQLite
 must read the log, and, where the caller may write, it writes the log's
-index, ``sync.sqlite-shm``, as any reader does (:func:`_open_store`). So an
-account that may read the data folder but not write in it can ask.
+index, ``sync.sqlite-shm``, as any reader does. The steps that read a
+sync's mirror or catalog open the store by the same function
+(``sql.connect_writing_nothing``). So an account that may read the data
+folder but not write in it can ask.
 
 Change this file when the sync gains a phase, a kind of run or a class of
 stop: what the next run does with each must then be said here, and
@@ -39,7 +41,7 @@ from typing import Any
 from geotech_extract.config import RunConfig
 from geotech_extract.fileio import sha256_file
 from geotech_extract.locks import Note, held_alone, noted_holders
-from geotech_extract.sql import read_only_uri
+from geotech_extract.sql import cannot_be_read_without_writing, connect_writing_nothing
 from geotech_extract.statements import last_run_that_moved
 from geotech_extract.sync import common, model, take_up
 from geotech_extract.sync.backoff import MOST_FAILURES
@@ -350,7 +352,10 @@ def status_or_error(
         return status
     adoption, by_itself = None, True
     try:
-        with contextlib.closing(_open_store(layout.store)) as store:
+        # timeout=0: a store that is busy is not waited for.
+        with contextlib.closing(
+            connect_writing_nothing(layout.store, timeout=0)
+        ) as store:
             refused = _refusal(store, layout.store.resolve())
             if refused is None:
                 adoption, by_itself = _read_store(store, layout, status)
@@ -532,62 +537,6 @@ def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
     }
 
 
-def _open_store(path: Path) -> sqlite3.Connection:
-    """Open the store read-only, writing nothing, where SQLite can.
-
-    The store keeps a log of its latest changes beside it
-    (``sync.sqlite-wal``) while a command has it open; the command writes
-    them into the store and removes the log when it closes it. So a store
-    with no log, or an empty one, holds every change, and is opened
-    ``immutable``: nothing beside it is read or made, and it opens in a
-    folder this account may not write in. A log with changes in it, or a
-    journal (``sync.sqlite-journal``), was left by a command cut off: SQLite
-    must read it too, and to do so it may need to write beside the store.
-
-    Parameters
-    ----------
-    path : Path
-        The store.
-
-    Returns
-    -------
-    sqlite3.Connection
-        A connection that cannot write; the caller closes it.
-
-    Raises
-    ------
-    sqlite3.Error
-        If the file cannot be opened.
-    """
-    uri = read_only_uri(path)
-    if not _left_by_a_command_cut_off(path):
-        uri += "&immutable=1"
-    # timeout=0: a store that is busy is not waited for.
-    return sqlite3.connect(uri, uri=True, timeout=0)
-
-
-def _left_by_a_command_cut_off(path: Path) -> bool:
-    """Tell whether a log or a journal with something in it is beside the store.
-
-    Parameters
-    ----------
-    path : Path
-        The store.
-
-    Returns
-    -------
-    bool
-        True if ``<store>-wal`` or ``<store>-journal`` holds a byte.
-    """
-    real = path.resolve()
-    for suffix in ("-wal", "-journal"):
-        beside = real.with_name(real.name + suffix)
-        with contextlib.suppress(FileNotFoundError):
-            if beside.stat().st_size > 0:
-                return True
-    return False
-
-
 def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> tuple[str, str]:
     """Say why the store cannot be read, and what to do.
 
@@ -603,10 +552,8 @@ def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> tuple[str, str]:
     tuple[str, str]
         The kind of the refusal (:data:`ERROR_KINDS`) and its words.
     """
-    name = getattr(error, "sqlite_errorname", "") or ""
     store, state = layout.store.resolve(), layout.state.resolve()
-    needs_writing = name.startswith("SQLITE_READONLY") or name == "SQLITE_CANTOPEN"
-    if needs_writing and _left_by_a_command_cut_off(layout.store):
+    if cannot_be_read_without_writing(layout.store, error):
         # Another account is named only where it is not the caller's own: the
         # owner may also be refused, by a folder it may not write in, or by a
         # journal that a store open read-only cannot take in.

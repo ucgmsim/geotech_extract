@@ -19,6 +19,11 @@ in) and its catalog old, until the run is finished (a baseline, by the
 earlier version that began it: this one has no ``gex sync baseline``). The
 store is only read for that: never made, nor brought to this version's
 schema.
+
+A reader under another account than the one that owns the sync's folder
+may read the folder and not write in it. Such a reader holds the lock
+shared all the same (``locks.hold`` needs no write access for that), and
+reads the store without writing beside it (``sql.connect_writing_nothing``).
 """
 
 import contextlib
@@ -30,7 +35,7 @@ from typing import NoReturn
 from geotech_extract.config import RunConfig
 from geotech_extract.locks import hold
 from geotech_extract.source_places import reads_the_mirror, source_files_dir
-from geotech_extract.sql import connect_read_only
+from geotech_extract.sql import cannot_be_read_without_writing, connect_writing_nothing
 from geotech_extract.sync import model
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout, source_layout
@@ -85,11 +90,43 @@ def syncs_read(files: Path, by_root: SourceLayout | None) -> list[SourceLayout]:
     return found
 
 
+def cut_off_words(store: Path, error: sqlite3.Error) -> str:
+    """Say that a step cannot read a sync's store without writing, and what mends it.
+
+    For a store that ``sql.cannot_be_read_without_writing`` says so of: a
+    command cut off left changes beside it, and this account cannot write in
+    its folder, as a reader under another account than the owner's cannot.
+
+    Parameters
+    ----------
+    store : Path
+        The sync's store.
+    error : sqlite3.Error
+        What SQLite said.
+
+    Returns
+    -------
+    str
+        One line: the store, what SQLite said, and that the owner's next
+        ``gex sync run`` takes the changes in.
+    """
+    real = store.resolve()
+    return (
+        f"the sync's store {real} cannot be read without writing ({error}): a"
+        " command that was cut off left changes beside it, which SQLite can take"
+        f" in only by writing in {real.parent}, and this account cannot write"
+        f" there. The next {model.RUN_COMMAND}, given by the account that owns the"
+        " folder, takes the changes in; then give this command again"
+    )
+
+
 def refuse_half_applied(layout: SourceLayout) -> None:
     """Refuse a step while a run of a sync is unfinished at ``APPLY`` or ``CATALOG``.
 
-    The store is opened read-only: a root with no store is let through, and
-    a store is never made nor migrated.
+    The store is opened read-only, and nothing is written beside it
+    (``sql.connect_writing_nothing``): a root with no store is let through,
+    a store is never made nor migrated, and a folder this account cannot
+    write in is read. The caller holds the sync's lock shared.
 
     Parameters
     ----------
@@ -102,12 +139,19 @@ def refuse_half_applied(layout: SourceLayout) -> None:
         In one line, if a run of kind ``run`` or ``baseline`` is unfinished
         at ``APPLY`` or ``CATALOG``, naming it, its phase and what finishes
         it (``gex sync run``, or, for a baseline, the earlier version that
-        began it); or if the store cannot be read.
+        began it); or if the store cannot be read: where a command cut off
+        left changes beside it that this account cannot take in, the words
+        of :func:`cut_off_words`.
     """
     if not layout.store.is_file():
         return
     try:
-        with contextlib.closing(connect_read_only(layout.store, timeout=5)) as store:
+        # The caller holds the sync's lock shared, so no gex sync command
+        # writes the store while it is read: it may be read as a file that
+        # does not change, and nothing is written beside it.
+        with contextlib.closing(
+            connect_writing_nothing(layout.store, timeout=5)
+        ) as store:
             found = store.execute(
                 "SELECT run_id, kind, started_at, phase, package_version FROM run"
                 " WHERE ended_at IS NULL AND kind IN (?, ?) AND phase IN (?, ?)"
@@ -115,6 +159,8 @@ def refuse_half_applied(layout: SourceLayout) -> None:
                 (model.KIND_RUN, model.KIND_BASELINE, *model.APPLYING_PHASES),
             ).fetchone()
     except sqlite3.Error as error:
+        if cannot_be_read_without_writing(layout.store, error):
+            raise SyncStop(cut_off_words(layout.store, error)) from None
         raise SyncStop(
             f"the sync's store {layout.store} cannot be read ({error}), so whether"
             " its mirror is half applied cannot be told: the files are not read"

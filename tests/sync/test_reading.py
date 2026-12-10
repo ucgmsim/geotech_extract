@@ -1,13 +1,27 @@
+import contextlib
+import shutil
+import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 from typing import NoReturn
 
 import pytest
+from typer.testing import CliRunner
 
 from geotech_extract import locks, statements
-from geotech_extract.config import RunConfig, load_defaults
-from geotech_extract.sync.layout import SourceLayout
-from geotech_extract.sync.reading import holding_the_mirrors_read
+from geotech_extract.cli import app
+from geotech_extract.config import RunConfig, load_config, load_defaults
+from geotech_extract.errors import PipelineError
+from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.layout import SourceLayout, source_layout
+from geotech_extract.sync.reading import holding_the_mirrors_read, refuse_half_applied
 from geotech_extract.workspace import Workspace
+from tests.permissions import needs_permissions, read_only, tree
+from tests.sync import states
+from tests.sync.fake_api import START
+
+runner = CliRunner()
 
 
 class _RefusedError(Exception):
@@ -171,3 +185,127 @@ def test_the_syncs_a_statement_names_are_those_whose_locks_are_held(
         "another sync's mirror",
     )
     assert len(named) == len(held) == (1 if a_mirror else 0)
+
+
+# A reader under another account: the store read where it cannot be written.
+# The folder is made read-only for the test's own account (tests/permissions.py).
+
+
+@pytest.fixture(scope="module")
+def done_once(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A sync folder whose one run ended as done (``tests/sync/states.py``)."""
+    folder = tmp_path_factory.mktemp("done")
+    states.build(folder, "done", now=START)
+    return folder
+
+
+@pytest.fixture
+def done(done_once: Path, tmp_path: Path) -> tuple[Workspace, SourceLayout]:
+    """A copy of that folder for the test, its workspace and the sync's folders."""
+    folder = tmp_path / "copy"
+    shutil.copytree(done_once, folder)
+    workspace = Workspace(folder / "workspace")
+    config = load_config(workspace.config_path)
+    return workspace, source_layout(workspace, config)
+
+
+def _last_run_that_moved_as_written(layout: SourceLayout) -> dict | None:
+    """The last run that moved a file, read from the store as it is on the disk."""
+    uri = f"file:{layout.store}?mode=ro&immutable=1"
+    with contextlib.closing(sqlite3.connect(uri, uri=True)) as store:
+        return statements.last_run_that_moved(store)
+
+
+def test_a_reader_makes_nothing_beside_the_store_it_reads(
+    done: tuple[Workspace, SourceLayout],
+) -> None:
+    _, layout = done
+    assert sorted(path.name for path in layout.state.glob("sync.sqlite*")) == [
+        "sync.sqlite"
+    ]
+    expected = _last_run_that_moved_as_written(layout)
+    assert expected is not None
+    before = tree(layout.root)
+
+    refuse_half_applied(layout)
+    found = statements.source_state([layout])
+
+    assert found == [{"sync": str(layout.root.resolve()), "last_run": expected}]
+    assert tree(layout.root) == before
+
+
+@needs_permissions
+def test_a_reader_reads_the_store_of_a_folder_it_cannot_write(
+    done: tuple[Workspace, SourceLayout],
+) -> None:
+    _, layout = done
+    expected = _last_run_that_moved_as_written(layout)
+    before = tree(layout.root)
+
+    with read_only(layout.root):
+        refuse_half_applied(layout)
+        found = statements.source_state([layout])
+        assert tree(layout.root) == before
+
+    assert found == [{"sync": str(layout.root.resolve()), "last_run": expected}]
+
+
+CUT_OFF_AT_APPLY = """
+import os
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1], isolation_level=None)
+connection.execute("PRAGMA wal_autocheckpoint = 0")
+connection.execute("UPDATE run SET ended_at = NULL, phase = 'apply'")
+os._exit(0)
+"""
+"""A command that writes the store and is cut off before it closes it: the run
+done is back at its apply, in the store's log (``sync.sqlite-wal``) only."""
+
+
+@needs_permissions
+def test_a_log_left_by_a_command_cut_off_is_read_or_refused_in_one_line(
+    done: tuple[Workspace, SourceLayout],
+) -> None:
+    workspace, layout = done
+    subprocess.run(
+        [sys.executable, "-I", "-c", CUT_OFF_AT_APPLY, str(layout.store)], check=True
+    )
+    log = layout.store.with_name("sync.sqlite-wal")
+    index = layout.store.with_name("sync.sqlite-shm")
+    assert log.stat().st_size > 0
+    half_applied = "has not ended and is at phase apply"
+
+    # Where the log's index is there, the log is read through it, whether the
+    # reader may write in state/ or not: the run is seen at its apply.
+    with pytest.raises(SyncStop, match=half_applied):
+        refuse_half_applied(layout)
+    with read_only(layout.root), pytest.raises(SyncStop, match=half_applied):
+        refuse_half_applied(layout)
+
+    # Without it, a reader must write one beside the store, and here cannot.
+    index.unlink()
+    before = tree(layout.root)
+    store, folder = layout.store.resolve(), layout.state.resolve()
+    with read_only(layout.root):
+        with pytest.raises(SyncStop) as refused:
+            refuse_half_applied(layout)
+        with pytest.raises(PipelineError) as not_stated:
+            statements.source_state([layout])
+        result = runner.invoke(app, ["index", str(workspace.root)])
+    assert tree(layout.root) == before
+
+    words = str(refused.value)
+    assert words.startswith(
+        f"the sync's store {store} cannot be read without writing ("
+    )
+    assert words.endswith(
+        "): a command that was cut off left changes beside it, which SQLite can take"
+        f" in only by writing in {folder}, and this account cannot write there. The"
+        " next gex sync run, given by the account that owns the folder, takes the"
+        " changes in; then give this command again"
+    )
+    assert str(not_stated.value) == words
+    assert result.exit_code == 1
+    assert result.stderr == f"Error: {words}\n"

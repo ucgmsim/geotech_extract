@@ -24,10 +24,10 @@ from geotech_extract.config import RunConfig, canonical_json
 from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import sha256_file, writing_text
 from geotech_extract.source_places import reads_the_mirror, source_files_dir
-from geotech_extract.sql import connect_read_only
+from geotech_extract.sql import cannot_be_read_without_writing, connect_writing_nothing
 from geotech_extract.sync import model
 from geotech_extract.sync.layout import SourceLayout, has_root, source_layout
-from geotech_extract.sync.reading import syncs_read
+from geotech_extract.sync.reading import cut_off_words, syncs_read
 from geotech_extract.workspace import Workspace
 
 
@@ -176,7 +176,10 @@ def last_run_that_moved(store: sqlite3.Connection) -> dict[str, Any] | None:
 def _last_run_that_moved(sync: SourceLayout) -> dict[str, Any] | None:
     """Give the last run of a sync that moved a file of its mirror.
 
-    The rule is :func:`last_run_that_moved`'s; the store is only read.
+    The rule is :func:`last_run_that_moved`'s; the store is only read, and
+    nothing is written beside it (``sql.connect_writing_nothing``), so a
+    folder this account cannot write in is read. The step holds the sync's
+    lock shared.
 
     Parameters
     ----------
@@ -192,14 +195,23 @@ def _last_run_that_moved(sync: SourceLayout) -> dict[str, Any] | None:
     Raises
     ------
     PipelineError
-        If the store cannot be read.
+        If the store cannot be read: where a command cut off left changes
+        beside it that this account cannot take in, in the words of
+        ``sync.reading.cut_off_words``.
     """
     if not sync.store.is_file():
         return None
     try:
-        with contextlib.closing(connect_read_only(sync.store, timeout=5)) as store:
+        # The step holds the sync's lock shared, so no gex sync command writes
+        # the store while it is read: it may be read as a file that does not
+        # change, and nothing is written beside it.
+        with contextlib.closing(
+            connect_writing_nothing(sync.store, timeout=5)
+        ) as store:
             return last_run_that_moved(store)
     except sqlite3.Error as error:
+        if cannot_be_read_without_writing(sync.store, error):
+            raise PipelineError(cut_off_words(sync.store, error)) from None
         raise PipelineError(
             f"the sync's store {sync.store} cannot be read ({error}), so what state"
             " of its mirror the results are of cannot be said"
