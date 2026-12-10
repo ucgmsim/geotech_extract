@@ -20,8 +20,8 @@ names of each value side by side.
   file](#ags-file), [PDF log](#pdf-log), [sheet](#sheet).
 - **Ids:** [record id](#record-id), [NZGD's id](#nzgds-id), [test
   id](#test-id), [registry of ids](#registry-of-ids), [retired
-  id](#retired-id), [first build](#first-build), [mass
-  retirement](#mass-retirement).
+  id](#retired-id), [provisional id](#provisional-id), [first
+  build](#first-build), [mass retirement](#mass-retirement).
 - **Tests and readings:** [test](#test), [physical test](#physical-test),
   [sounding](#sounding), [push](#push), [trace](#trace), [cone
   resistance](#cone-resistance), [sleeve friction](#sleeve-friction), [pore
@@ -209,6 +209,15 @@ An id whose record or test a build no longer finds, for example because
 its file left the source. A retired id is never given again.
 
 Also written as: the table `retired_id`, with its `reason`.
+
+### provisional id
+
+An id that a build gives with a copy of the shared registry of ids, in a
+workspace of your own, to a test that the shared registry has not
+numbered. The next shared build may give the same test another id, so a
+database that holds provisional ids is for checking a change, never to
+hand over. See
+[A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md).
 
 ### first build
 

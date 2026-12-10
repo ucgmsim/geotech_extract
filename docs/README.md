@@ -14,6 +14,7 @@
 | know where a value in a database came from (a value looks wrong) | [Trace a value](tasks/trace-a-value.md) |
 | teach the package a new column name of a CPT table, or a new label of a supplemental value (a sheet gave no trace, a label was not read) | [Add a column name or a layout](tasks/add-a-column-name-or-layout.md) |
 | update the data: run the sync and a build, and hand the databases over | [Run a sync and a build](tasks/run-a-sync-and-a-build.md) |
+| build on the real data in a workspace of your own, where the data folder belongs to another account (to check a change of the code, say) | [A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md) |
 | fix a sync that stopped | [Recover a stopped sync](tasks/recover-a-stopped-sync.md) |
 | fix the sync after NZGD changed its API | [Adapt to an API change](tasks/adapt-to-an-api-change.md) |
 | change the code safely | [Changing the code](changing-the-code.md) |
@@ -37,6 +38,7 @@
   - [Trace a value](tasks/trace-a-value.md)
   - [Add a column name or a layout](tasks/add-a-column-name-or-layout.md)
   - [Run a sync and a build](tasks/run-a-sync-and-a-build.md)
+  - [A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md)
   - [Recover a stopped sync](tasks/recover-a-stopped-sync.md)
   - [Adapt to an API change](tasks/adapt-to-an-api-change.md)
 - [Changing the code](changing-the-code.md): set up, run the tests, and

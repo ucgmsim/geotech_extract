@@ -876,7 +876,9 @@ Add a column name or a layout show how. In short:
    databases. On a workspace of the real data, `gex build-db` numbers with
    the shared registry of ids: a test that your changed code finds anew
    gets an id there for good. If a later build does not find that test,
-   its id is listed as retired.
+   its id is listed as retired. A workspace whose `id_registry` names a
+   copy of your own leaves the shared registry as it is: see
+   [A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md).
 2. Before you change the code, keep a copy of `results/`, `databases/`
    and `reports/` of the workspace (step 3 of the recipe).
 3. Change the code. Run again the step that your change touches, and
@@ -914,6 +916,9 @@ results of one build must all come from one commit of the code: never
 hand over a build of mixed results. The recipe says how to check this,
 in [Before you hand the databases
 over](tasks/add-a-column-name-or-layout.md#before-you-hand-the-databases-over).
+To try the change on the real data first, where the data folder belongs to
+another account, use [A workspace of your own on the shared
+data](tasks/a-workspace-of-your-own.md): its databases are for the proof.
 
 ### What never to do to find out
 

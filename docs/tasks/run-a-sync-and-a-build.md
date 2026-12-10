@@ -351,6 +351,12 @@ steps of a build must read one state of the mirror. While `gex index` and
 `gex extract` run, they hold the sync's lock, so a sync is refused then.
 Between the steps, nothing stops a sync.
 
+This part is for the account that owns the data folder and runs the sync.
+To build under an account that may read the data folder and not write in
+it, as a researcher does to check a change of the code, follow
+[A workspace of your own on the shared data](a-workspace-of-your-own.md)
+instead.
+
 8. Make a new workspace for the build. Copy into it the configuration and
    the location assignments of the last build. A record keeps its place
    names from one build to the next because you copy
@@ -759,22 +765,39 @@ What to do:
 
 #### `Permission denied` under `<root>/nzgd/state`
 
-For example `[Errno 13] Permission denied: '<root>/nzgd/state/lock.holders/...'`
-from `gex index` or `gex extract`, or
+For example `[Errno 13] Permission denied: '<root>/nzgd/state'`, or
 `the lock of the registry of ids, <path>, cannot be held: [Errno 13] Permission denied`
-from `gex build-db` or `gex restore-registry`.
+from `gex build-db` or `gex restore-registry`. The same holds for a
+message of `gex build-db` that says `this account cannot write` the
+registry of ids, its folder or its lock; for
+`the lock <path> is not there, and this account cannot make it`; and for
+`the sync's store <path> cannot be read without writing`.
 
-Usual cause: the folders under `<root>/nzgd/` belong to another account
-than the one you work as. `ls -ld "$ROOT/nzgd/state"` shows the owner in
-its third column.
+Usual cause: you work as another account than the one that owns the
+folders under `<root>/nzgd/`, or their modes are wrong.
+`ls -ld "$ROOT/nzgd/state"` shows the owner in its third column. Then
+there are two cases.
 
-What to do:
+You are a reader: your account may read the data folder, and the sync and
+the shared builds are another account's.
 
-1. Work as the account that owns the folders.
-2. If you cannot, do not change the owner or the modes of the folders
-   yourself, and never make them writable by a group. The administrator
-   of the machine gives `<root>/nzgd/` and the workspaces to the account
-   that runs the sync and the builds.
+1. Build in a workspace of your own, with a copy of the registry of ids:
+   [A workspace of your own on the shared data](a-workspace-of-your-own.md).
+   Your `gex index` and `gex extract` need no write access to the data
+   folder; your `gex build-db` numbers with your copy.
+2. Never change the owner or the modes of the folders, and never run
+   `gex sync run` there.
+
+You are the owner: you run the sync and the shared builds, and the
+folders should be yours.
+
+1. Check that every folder and file under `<root>/nzgd/` is yours, and
+   that you may write each folder: a copy or a move by another account
+   can leave some of them its own.
+2. Do not change the owner or the modes yourself, and never make them
+   writable by a group. The administrator of the machine gives
+   `<root>/nzgd/` and the workspaces to the account that runs the sync and
+   the builds.
 
 #### `workspace <path> is in use by another run`
 

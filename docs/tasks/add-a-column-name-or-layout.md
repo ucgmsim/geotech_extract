@@ -269,7 +269,9 @@ gex build-db my-workspace
 every test keeps its id and only the new sounding gets a new one. The
 option that begins a new registry gives every test a new id: it is given
 once, for the very first build, and never again. So do not add
-`--first-build` here. You see two lines, such as:
+`--first-build` here. (On the real data, in a workspace of your own, the
+registry is a copy: see [A workspace of your own on the shared
+data](a-workspace-of-your-own.md).) You see two lines, such as:
 
 ```text
 as_extracted.db: Summary(records=8, soundings=3, boreholes=2, profiles=5, dilatometers=2, findings=14, retired=0, tests_without_a_depth=0, layers_without_a_top=0)
