@@ -1203,3 +1203,5 @@ more in its section
   at the top of `geotech_extract/sync/report.py`.
 - The refusal of `gex index` and `gex extract` while a run is half
   applied: `geotech_extract/sync/reading.py::refuse_half_applied`.
+- How a run works, phase by phase, and which file holds each phase:
+  [How the sync works](../how-the-sync-works.md).

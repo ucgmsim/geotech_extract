@@ -135,6 +135,8 @@ store; with `--json`, it gives the same to a program. Code:
 
 The README explains the sync in its section
 [Keeping a mirror of NZGD](../README.md#keeping-a-mirror-of-nzgd).
+The page [How the sync works](how-the-sync-works.md) tells each phase, the
+store and the safeguards in full, and why they work as they do.
 
 ## 2. A workspace: `gex init`
 

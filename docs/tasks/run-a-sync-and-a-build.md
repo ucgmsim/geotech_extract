@@ -1210,3 +1210,5 @@ the message says.
 - The sync: `geotech_extract/sync/run.py::run`. The page
   [How the package works](../how-it-works.md) follows the data through
   each step.
+- How a run of the sync works, phase by phase:
+  [How the sync works](../how-the-sync-works.md).

@@ -21,6 +21,7 @@
 | work on the code with a coding assistant | [AGENTS.md](../AGENTS.md), the rules it must follow here |
 | know what a word means | [Glossary](glossary.md) |
 | know which step makes a file, where a thing is kept, or which file of the code to open | [How the package works](how-it-works.md) |
+| know how the sync works and why: its phases, its store, its safeguards, and how to test it | [How the sync works](how-the-sync-works.md) |
 | read the databases with Python or SQL | [Reading the databases](../README.md#reading-the-databases), in the README |
 | use the databases after the old single database | [Moving from the old database](migrating-from-the-old-shape.md) |
 | know the exact rule for something | [The README](../README.md): the reference for every rule |
@@ -32,6 +33,9 @@
   never delete.
 - [How the package works](how-it-works.md): the path of the data from NZGD
   to the databases, step by step, and where each thing is kept.
+- [How the sync works](how-the-sync-works.md): the phases of a run of the
+  sync, what it keeps where, the rules that protect the mirror, and how to
+  read and test its code.
 - [Glossary](glossary.md): the words of the package, and the other names
   of each thing.
 - The tasks, one page each:
