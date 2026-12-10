@@ -568,7 +568,8 @@ class NzgdApi:
         Returns
         -------
         tuple[str, bytes]
-            The request, as :func:`~geotech_extract.sync.transport.where` names it, and the body of the 200.
+            The request, as :func:`~geotech_extract.sync.transport.where`
+            names it, and the body of the 200.
 
         Raises
         ------
@@ -631,7 +632,8 @@ class NzgdApi:
         Returns
         -------
         tuple[str, bytes]
-            The request, as :func:`~geotech_extract.sync.transport.where` names it, and the body of the 200.
+            The request, as :func:`~geotech_extract.sync.transport.where`
+            names it, and the body of the 200.
 
         Raises
         ------

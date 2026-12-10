@@ -30,12 +30,12 @@ from typing import IO, Any, Protocol
 from urllib.parse import urlsplit
 
 BASE_URL = "https://api.nzgd.org.nz/v1"
-"""Where NZGD's API is. Change it if NZGD moves its API. Until then a run
-stops: at a 301, 302, 307 or 308 if the old address redirects, as the sync
-follows no redirect; else at ``404, where an answer must be found``, or, if
-the old host no longer answers, at the tenth failure in a row. The client of
-the API (``client.NzgdApi``) asks here. The host that a link to a blob must
-not name (``blobs._API_HOST``) and the two fakes of the tests
+"""Where NZGD's API is. Change it if NZGD moves its API. Until you change
+it, a run stops: at a 301, 302, 307 or 308 if the old address redirects, as
+the sync follows no redirect; else at ``404, where an answer must be found``,
+or, if the old host no longer answers, at the tenth failure in a row. The
+client of the API (``client.NzgdApi``) asks here. The host that a link to a
+blob must not name (``blobs._API_HOST``) and the two fakes of the tests
 (``tests/sync/fake_api.py``, ``tests/sync/fake_blobs.py``) are made from it,
 so they change with it."""
 KEY_HEADER = "NZGD-Subscription-Key"
