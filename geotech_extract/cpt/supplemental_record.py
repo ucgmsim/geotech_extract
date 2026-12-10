@@ -208,9 +208,12 @@ def ends_of_traces(rows: Iterable[Mapping[str, Any]]) -> dict[str, list[float]]:
     Parameters
     ----------
     rows : Iterable[Mapping[str, Any]]
-        The rows of the report of the sheets for one record, as
-        :func:`geotech_extract.cpt.record.process_one_record` gives them:
-        each row of a trace gives the depth at which the trace ends.
+        The rows of the report of the sheets for one record: as
+        :func:`geotech_extract.cpt.record.process_one_record` gives them,
+        or read back from the report as text. Each row of a trace must give
+        the depth at which the trace ends, as a number or the text of one:
+        an empty or missing depth raises an error. The depth of any other
+        row is not read.
 
     Returns
     -------
