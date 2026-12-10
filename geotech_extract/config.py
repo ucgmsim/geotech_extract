@@ -1,4 +1,30 @@
-"""Run configuration: packaged algorithm defaults plus a workspace's overrides."""
+"""Read and check a workspace's configuration: the package's defaults, with the workspace's values over them.
+
+A workspace's ``config.toml`` has three tables. ``[source]`` names the
+source, and where its files, its catalog and its registry of ids are.
+``[parameters]`` holds the settings of the stages: the package's own values
+in ``resources/defaults.toml``, with the workspace's values over them.
+``[context]`` names the boundary files and the model rasters of the site
+context. :func:`load_config` reads the file, refuses what is unknown, of
+the wrong kind or like a secret, and gives a :class:`RunConfig`.
+
+Where it sits in a run: every command reads its configuration through
+:func:`load_config` (:mod:`geotech_extract.cli`). The settings of each
+stage are then checked by :mod:`geotech_extract.parameters`.
+
+When you would change it: a new setting of ``[source]`` is a name in
+``_SOURCE_KEYS`` (and in ``_SOURCE_PATHS`` where it names a file or a
+folder), with its check in ``_source_problem`` and a line in the README. A
+new setting of a stage goes into ``resources/defaults.toml``, not here: a
+key that the defaults do not have is refused. The opening of
+:mod:`geotech_extract.parameters` lists the other changes it needs.
+
+Be careful: the settings are stored. Each stage of ``gex extract`` records
+the sections of ``[parameters]`` it ran with in its statement
+(:mod:`geotech_extract.statements`), and ``gex build-db`` records them, with
+the name of the source, in ``build_info.settings``; it refuses results
+whose stages ran with other settings than the configuration holds now.
+"""
 
 import copy
 import datetime
@@ -350,6 +376,10 @@ def _override_problem(value: object, default: object, dotted: str) -> str | None
         if key in default:
             pattern = default[key]
         elif takes_new_keys and default:
+            # A new key of an open table is checked against the first
+            # entry of the defaults alone: the entries of such a table are
+            # all of one kind (each of parameters.cpt.known_special_cases
+            # is a text).
             pattern = next(iter(default.values()))
         elif takes_new_keys:
             continue
