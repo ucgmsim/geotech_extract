@@ -67,7 +67,8 @@ The README lists the commands in order, in its section
   `NZGD_API_KEY`. Under `[source]`, the configuration names the source
   `nzgd` and gives `root` and `types`.
 - **Writes**, under `<root>/nzgd/`:
-  - `mirror/<record id>/`: the files of each record.
+  - `mirror/<NZGD id>/`: the files of each record, in a folder named by
+    NZGD's id of the record.
   - `archive/<run>/`: the files the run took out of the mirror, and
     `manifest.tsv`.
   - `staging/`: the files fetched, before they join the mirror.
@@ -211,7 +212,7 @@ section [Reading the databases](../README.md#reading-the-databases).
 
 | Thing | Where | Made by | Read by |
 | --- | --- | --- | --- |
-| The mirror: the files of NZGD | `<root>/nzgd/mirror/<record id>/` | `gex sync run` | `gex extract` |
+| The mirror: the files of NZGD | `<root>/nzgd/mirror/<NZGD id>/` | `gex sync run` | `gex extract` |
 | The archive | `<root>/nzgd/archive/<run>/` | `gex sync run` | a person |
 | Staging | `<root>/nzgd/staging/` | `gex sync run` | `gex sync run` |
 | The store of the sync | `<root>/nzgd/state/sync.sqlite` | `gex sync run`, `gex sync verify` | the same |
@@ -265,7 +266,9 @@ Which of these to hand to a researcher is in
 | Which labels of a value beside a trace are known? | `geotech_extract/cpt/supplemental_labels.py::LABELS`. |
 | How is a value beside a trace read? | `geotech_extract/cpt/supplemental.py::read_sheet`. |
 | How is one value chosen among the findings of a record? | `geotech_extract/cpt/supplemental_choice.py::choose`. |
-| Where did a stored value come from? | The tables `value_source` and `finding` of the database. |
+| Where did a value beside a test come from (a groundwater level, a predrill depth, a hammer efficiency)? | The tables `value_source` and `finding` of the database. |
+| Where did the readings of a trace come from? | `cpt.source_file`, `cpt.source_sheet` and the table `cpt_trace_source`. |
+| Where did the SPT tests of a borehole, or a velocity profile, come from? | `borehole.spt_source_file`; `velocity_profile.source_file` and `velocity_profile.source_column`. |
 | How is a borehole's groundwater level chosen? | `results/spt/ags_groundwater_readings.csv`. Code: `geotech_extract/borehole/groundwater.py::groundwater_level`. |
 | How is an SPT test read from its blows by increment? | `results/spt/ags_spt_increments.csv`. Code: `geotech_extract/borehole/increments.py`. |
 | How is a PDF log read? | `results/spt/pdf_pages.csv`. Code: `geotech_extract/borehole/pdf_log.py`. |

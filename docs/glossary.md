@@ -39,8 +39,8 @@ files in one folder. A record can hold several tests, or none. The
 databases hold the records that gave data; the summary has a row for every
 record of the catalog.
 
-Also written as: the table `record`; the folder `files/<id>/` of a
-workspace, or `mirror/<id>/` of the sync.
+Also written as: the table `record`; the folder `files/<NZGD id>/` of a
+workspace, or `mirror/<NZGD id>/` of the sync.
 
 ### investigation name
 
@@ -121,7 +121,8 @@ by it.
 
 Also written as: `Id` (NZGD's API, the catalog); `nzgd_id` (record index,
 result files, `location_assignments.csv.gz`); `source_record_id` (database
-and summary, written as text); the folder `files/<id>/` or `mirror/<id>/`.
+and summary, written as text); the folder `files/<NZGD id>/` or
+`mirror/<NZGD id>/`; the files `results/cpt_trace/<NZGD id>.parquet`.
 
 ### test id
 
@@ -213,7 +214,7 @@ sleeve friction and the pore pressure. They are stored in metres and MPa,
 in order of depth.
 
 Also written as: the table `cpt_reading`; the files
-`results/cpt_trace/<record>.parquet`; the table `cpt_trace_source` (the
+`results/cpt_trace/<NZGD id>.parquet`; the table `cpt_trace_source` (the
 header, unit and factor of each column of a trace). In the column
 `outcome` of `results/cpt_sheets.csv`, a sheet that gave a trace has
 `trace`, one that gave none has `no trace`, and an AGS file that was not
@@ -494,11 +495,19 @@ and `dilatometer`); `kind` (table `finding`, files of findings);
 
 ### value source
 
-The table that says which finding gave each value stored for a test. A
-row names the test by `test_kind` and `test_id`, the quantity, and the
-`finding_id`. The groundwater level and the assumed groundwater level both
-have the quantity `groundwater level`: the kind of the finding tells them
-apart.
+The table that says which finding gave each value beside a test: a
+groundwater level, a collapse depth, a predrill depth, a cone area ratio, a
+termination reason or a hammer efficiency. A row names the test by
+`test_kind` and `test_id`, the quantity, and the `finding_id`. The
+groundwater level and the assumed groundwater level both have the quantity
+`groundwater level`: the kind of the finding tells them apart.
+
+The readings of a trace, the N values of SPT tests and the velocities of a
+profile have no row here. The file and sheet of a trace are in
+`cpt.source_file` and `cpt.source_sheet`, with its columns in the table
+`cpt_trace_source`; the file of the SPT tests of a borehole is in
+`borehole.spt_source_file`; the file and column of a velocity profile are
+in `velocity_profile.source_file` and `velocity_profile.source_column`.
 
 Also written as: the table `value_source`.
 
@@ -557,8 +566,11 @@ Also written as: `location_assignments.csv.gz` in the workspace;
 
 ### place names
 
-The region, district, city and suburb of a record. A record outside the
-boundary files, or with no place, has the names `unclassified`.
+The region, district, city and suburb of a record. In the record index
+and in `location_assignments.csv.gz`, a record outside the boundary files,
+or with no place, has the names `unclassified`. In `site_context.db` such a
+record has no row, and in the summary its place columns are empty. The
+summary also leaves the place columns empty for a record with no data.
 
 Also written as: the table `record_place_name` (`site_context.db`);
 `read.place_names`; the columns `region`, `district`, `city`, `suburb`
@@ -798,7 +810,7 @@ The copy of NZGD's files: a folder for each record, with the files NZGD
 lists for it. `gex extract` reads the files from here. The files hold
 personal data: never hand them over.
 
-Also written as: `<root>/nzgd/mirror/<record id>/<file>`.
+Also written as: `<root>/nzgd/mirror/<NZGD id>/<file>`.
 
 ### archive
 
