@@ -1,8 +1,9 @@
 """Tests for finding the words of a density description in a soil description."""
 
+import pandas as pd
 import pytest
 
-from geotech_extract.borehole import ags_miner
+from geotech_extract.borehole import ags_miner, results
 from geotech_extract.parameters import BoreholeParameters
 
 
@@ -89,3 +90,15 @@ def test_the_patterns_of_a_set_of_words_are_built_once(
     words = default_parameters.density_related_keywords
 
     assert ags_miner._density_patterns(words) is ags_miner._density_patterns(words)
+
+
+def test_a_term_that_is_no_text_is_stored_as_none() -> None:
+    # Only a word of white space alone, which no packaged word is, finds such
+    # a term: it is stored as an empty cell is.
+    layers = pd.DataFrame(
+        {"GEOL_TOP": ["1.0"], "GEOL_BASE": [""], "GEOL_DESC": ["grey SAND"]}
+    )
+
+    assert ags_miner._density_layers(layers, [" "]) == [
+        results.DensityLayer(1.0, None, None)
+    ]

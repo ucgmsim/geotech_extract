@@ -38,10 +38,17 @@ def _ags_report(record: int = 7) -> results.Report:
             "soil_types": [["SAND"], ["SILT", "MUD", "CLAY"], []],
         }
     )
-    density = [
-        results.DensityLayer(0.0, 1.2, "loose"),
-        results.DensityLayer(None, 2.0, "dense"),  # ty: ignore[invalid-argument-type]
-    ]
+    # The density terms as the miner finds them in the layers of a file.
+    density = ags_miner._density_layers(
+        pd.DataFrame(
+            {
+                "GEOL_TOP": ["0.00", ""],
+                "GEOL_BASE": ["1.20", "2.00"],
+                "GEOL_DESC": ["Loose SAND", "Dense GRAVEL"],
+            }
+        ),
+        ["loose", "dense"],
+    )
     return ags_miner._result_of(
         record,
         Path(f"/somewhere/{record}/Borehole_{record}_AGS01.ags"),
@@ -248,15 +255,25 @@ def _ags_report_of_every_kind_of_cell() -> results.Report:
             "GEOL_NAME": [pd.NA] * 7,
         }
     )
-    density = [
-        results.DensityLayer(*layer)  # ty: ignore[invalid-argument-type]
-        for layer in zip(
-            [0.0, None, float("nan"), float("inf"), 2.0, 3.0],
-            [1.2, 2.0, 3.0, 4.0, None, float("nan")],
-            ["loose", "dense", "x", "y", " ", " medium dense "],
-            strict=True,
-        )
-    ]
+    # The density terms as the miner finds them in the layers of a file.
+    density = ags_miner._density_layers(
+        pd.DataFrame(
+            {
+                "GEOL_TOP": ["0.00", "", "nan", "inf", " 2 ", "3.0", pd.NA],
+                "GEOL_BASE": ["1.20", "2.0", "3.0", "4.0", "", "nan", "5.0"],
+                "GEOL_DESC": [
+                    "Loose SAND",
+                    "Dense SAND",
+                    "Dense SAND",
+                    "Dense SAND",
+                    "Dense SAND",
+                    "Medium  dense SAND",
+                    "Dense SAND",
+                ],
+            }
+        ),
+        ["loose", "dense"],
+    )
     # The stage gives Python ints; a numpy integer is a defence, in case a
     # caller other than the stage gives one.
     record = np.int64(7)
@@ -344,7 +361,7 @@ def test_the_result_of_an_ags_report_is_written_as_it_was(tmp_path: Path) -> Non
             ],
             "density_layers": [
                 {"top_depth_m": 0.0, "bottom_depth_m": 1.2, "density_term": "loose"},
-                {"top_depth_m": 2.0, "bottom_depth_m": None, "density_term": None},
+                {"top_depth_m": 2.0, "bottom_depth_m": None, "density_term": "dense"},
                 {
                     "top_depth_m": 3.0,
                     "bottom_depth_m": None,

@@ -1203,7 +1203,8 @@ def _result_of(
     layers : pd.DataFrame
         Its layers, with the soil types read in each (see :func:`_geology`).
     density_layers : Sequence[results.DensityLayer]
-        Its density terms (see :func:`_density_layers`).
+        Its density terms as its result holds them (see
+        :func:`_density_layers`).
 
     Returns
     -------
@@ -1211,10 +1212,9 @@ def _result_of(
         The report, each value and cell read as a number or as text (see
         :func:`geotech_extract.borehole.results.number` and
         :func:`geotech_extract.borehole.results.text`), with the name of the
-        file: the tests as they are given, of the layers those in which a
-        soil type was read (see
-        :func:`_stored_soil_layers`), and of the density terms those whose
-        top is a number.
+        file: the tests and the density terms as they are given, and of the
+        layers those in which a soil type was read (see
+        :func:`_stored_soil_layers`).
     """
     return results.Report(
         record=int(borehole_id),
@@ -1226,15 +1226,7 @@ def _result_of(
         casing_diameter_mm=results.number(casing_diameter),
         tests=tuple(tests),
         soil_layers=tuple(_stored_soil_layers(layers)),
-        density_layers=tuple(
-            results.DensityLayer(
-                top_depth_m=top,
-                bottom_depth_m=results.number(layer.bottom_depth_m),
-                density_term=results.text(layer.density_term),
-            )
-            for layer in density_layers
-            if (top := results.number(layer.top_depth_m)) is not None
-        ),
+        density_layers=tuple(density_layers),
     )
 
 
@@ -1736,10 +1728,11 @@ def _density_layers(
     Returns
     -------
     list[results.DensityLayer]
-        A row for each term of each layer whose top is a number, with its
-        top and bottom as :func:`_depth` reads them (None where that is not
-        a number; a number that is not finite is kept here, and the result
-        does not hold it, see :func:`_result_of`) and the term, read from
+        A row for each term of each layer whose top is a number, as the
+        result holds it: its top and bottom read as numbers (see
+        :func:`geotech_extract.borehole.results.number`; a bottom that is
+        none, or no finite number, is None) and the term as text (see
+        :func:`geotech_extract.borehole.results.text`), read from
         ``GEOL_DESC`` or, where that is empty, from ``GEOL_NAME``; a term
         once for each row of the file, however often its description names
         it.
@@ -1754,31 +1747,26 @@ def _density_layers(
             not description or pd.isna(description) or str(description).strip() == ""
         ) and "GEOL_NAME" in row:
             description = row.get("GEOL_NAME", "")
-        top_depth = row.get("GEOL_TOP", None)
-
-        # Try to get bottom depth if GEOL_BASE exists
-        bottom_depth = None
-        if "GEOL_BASE" in geol_df.columns:
-            bottom_depth = row.get("GEOL_BASE", None)
 
         # Extract density keywords (with modifiers like "very", "high", etc.)
         density_keywords = _extract_density_from_description(
             description, density_related_keywords
         )
 
-        # Try to convert depths to float
-        top_depth_float = _depth(top_depth)
-        bottom_depth_float = _depth(bottom_depth)
+        # The depths as the result holds them; a row without GEOL_BASE has
+        # no bottom.
+        top_depth = results.number(row.get("GEOL_TOP"))
+        bottom_depth = results.number(row.get("GEOL_BASE"))
 
         # Only add density rows if we have a valid top_depth (required field)
-        if top_depth_float is not None:
+        if top_depth is not None:
             # Create rows for density keywords
             for density_keyword in density_keywords:
                 density_rows.append(
                     results.DensityLayer(
-                        top_depth_m=top_depth_float,
-                        bottom_depth_m=bottom_depth_float,
-                        density_term=density_keyword,
+                        top_depth_m=top_depth,
+                        bottom_depth_m=bottom_depth,
+                        density_term=results.text(density_keyword),
                     )
                 )
     return density_rows
