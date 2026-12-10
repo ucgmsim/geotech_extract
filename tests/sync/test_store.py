@@ -1,8 +1,10 @@
+import ast
 import dataclasses
 import json
 import logging
 import os
 import pickle
+import re
 import signal
 import sqlite3
 import subprocess
@@ -127,6 +129,41 @@ def test_the_store_is_written_safely(tmp_path: Path) -> None:
         assert connection.execute("PRAGMA journal_mode").fetchone() == ("wal",)
         assert connection.execute("PRAGMA synchronous").fetchone() == (2,)
         assert connection.execute("PRAGMA foreign_keys").fetchone() == (1,)
+
+
+def test_the_store_reads_no_clock() -> None:
+    # Every time is given by the caller. So the store and its tables import
+    # nothing that tells the time, and no SQL of theirs asks SQLite for it.
+    asks_the_time = re.compile(
+        r"(?i)\bcurrent_(timestamp|date|time)\b"
+        r"|\b(datetime|julianday|strftime|unixepoch|date|time)\s*\("
+    )
+    for module in (store_module, schema):
+        tree = ast.parse(Path(str(module.__file__)).read_text(encoding="utf-8"))
+        imported: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported |= {alias.name for alias in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                imported |= {f"{node.module}.{alias.name}" for alias in node.names}
+        assert not {
+            name
+            for name in imported
+            if name.split(".")[0] in ("time", "datetime") or "times" in name
+        }
+        # Docstrings are words for people, not SQL.
+        words = {
+            id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)
+        }
+        asked = [
+            node.value
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and id(node) not in words
+            and asks_the_time.search(node.value)
+        ]
+        assert asked == []
 
 
 def test_a_store_of_another_schema_version_is_refused(tmp_path: Path) -> None:

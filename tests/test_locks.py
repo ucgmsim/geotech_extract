@@ -370,6 +370,28 @@ def test_held_alone_passes_over_the_note_of_an_ended_process_and_keeps_it(
     assert len(notes(lock)) == 2
 
 
+def test_noted_holders_reads_the_notes_and_writes_nothing(tmp_path: Path) -> None:
+    lock = tmp_path / "lock"
+    folder = tmp_path / "lock.holders"
+    folder.mkdir()
+    gone = ended_process_id()
+    ghost = folder / f"{gone}-0badc0de.json"
+    ghost.write_text(json.dumps({"holder": "ghost words", "pid": gone, "since": "x"}))
+    (folder / "1-0badc0de.json").write_text("{not json")
+
+    with hold(lock, shared=True, holder="gex extract /made/up/workspace"):
+        before = tree(tmp_path)
+        times = {each: each.stat().st_mtime_ns for each in tmp_path.rglob("*")}
+        found = locks.noted_holders(lock)
+        assert tree(tmp_path) == before
+        assert {each: each.stat().st_mtime_ns for each in tmp_path.rglob("*")} == times
+
+    assert found is not None
+    assert [note.holder for note in found] == ["gex extract /made/up/workspace"]
+    # The note of the ended process is passed over and left, as held_alone does.
+    assert ghost.exists()
+
+
 def test_held_alone_does_not_follow_a_symbolic_link(tmp_path: Path) -> None:
     (tmp_path / "elsewhere").write_text("")
     (tmp_path / "lock").symlink_to(tmp_path / "elsewhere")
