@@ -574,6 +574,39 @@ def test_an_earlier_chosen_folder_is_made_anew(
     assert "1" in named
 
 
+@pytest.mark.parametrize("left", [(), (f"{CHOSEN_RECORDS}.0123456789abcdef.part",)])
+def test_a_folder_left_by_a_run_killed_before_its_file_of_chosen_records_is_taken(
+    practice: Workspace, tmp_path: Path, left: tuple[str, ...]
+) -> None:
+    """Killed after it made results/, before chosen_records.json took its name."""
+    to = tmp_path / "try"
+    (to / "results").mkdir(parents=True)
+    for name in left:
+        (to / "results" / name).write_text("half written\n")
+
+    result = _extract(practice, to, 3)
+
+    assert result.exit_code == 0, result.output
+    assert _chosen(to)["records"] == [3]
+    assert not any((to / "results" / name).exists() for name in left)
+
+
+def test_a_folder_of_a_killed_run_that_holds_anything_else_is_refused(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    to = tmp_path / "try"
+    (to / "results").mkdir(parents=True)
+    (to / "results" / f"{CHOSEN_RECORDS}.0123456789abcdef.part").write_text("half\n")
+    (to / "results" / "notes.txt").write_text("my notes\n")
+
+    line = _refused(practice, to, 3)
+
+    assert line == (
+        f"--to {to} holds a results/ without {CHOSEN_RECORDS}, which gex extract"
+        " --record did not write: move it out, or give a new or empty folder"
+    )
+
+
 def test_what_a_killed_run_left_of_its_own_files_is_taken(
     practice: Workspace, tmp_path: Path
 ) -> None:

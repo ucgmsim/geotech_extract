@@ -1299,7 +1299,10 @@ def _refuse_a_folder_of_other_files(to: Path) -> None:
     nothing else directly in ``results/`` than what this command writes
     there (:func:`_names_of_a_chosen_folder`): the results of an earlier
     extraction of chosen records, which are removed and made anew. What is
-    deeper in a folder of these names is this command's too.
+    deeper in a folder of these names is this command's too. A ``results/``
+    that is empty, or holds nothing but ``chosen_records.json`` under its
+    temporary name, is taken too: a run killed before that file took its
+    name leaves it so.
 
     Parameters
     ----------
@@ -1333,6 +1336,11 @@ def _refuse_a_folder_of_other_files(to: Path) -> None:
             f"--to {to} holds results/ as a link to another folder, which gex extract"
             " --record never removes: give a new or empty folder"
         )
+    left = re.compile(rf"{re.escape(CHOSEN_RECORDS)}\.[0-9a-f]{{16}}\.part")
+    if results.is_dir() and all(
+        left.fullmatch(entry.name) and not entry.is_dir() for entry in results.iterdir()
+    ):
+        return
     if not (results / CHOSEN_RECORDS).is_file():
         raise PipelineError(
             f"--to {to} holds a results/ without {CHOSEN_RECORDS}, which gex extract"
