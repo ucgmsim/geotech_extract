@@ -459,9 +459,10 @@ class Registry:
                 renamed.key = reading.key
                 renamed.last_build_id = build_id
                 self._keep(renamed)
-                # The entry has the reading's key now, so its identity is the
-                # reading's, which the first pass put in `seen`: this line
-                # adds nothing, and is kept as it was.
+                # The entry is of the reading's kind and record (`_renamed`
+                # looks only there) and has the reading's key now, so its
+                # identity is the reading's, which the first pass put in
+                # `seen`: this line adds nothing, and is kept as it was.
                 seen.add(renamed.identity)
                 ids[at] = renamed.id
                 continue
