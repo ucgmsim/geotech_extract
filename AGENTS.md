@@ -27,46 +27,74 @@ Its maintainers are researchers who write Python now and then.
 2. **Never run two clients of NZGD at once.** Why: NZGD allows only so
    many requests in a time, and the sync counts only its own.
 3. **Never print, log, write or commit the API key.** The sync reads it
-   from the environment variable `NZGD_API_KEY` only. Never open a `.env`
-   file. Why: the key is the group's access to NZGD.
+   from the environment variable `NZGD_API_KEY` only. If it is not set,
+   stop: the person sets it in their own shell. Never look for the key in
+   a file or in the history of a shell, and never open a `.env` file. Why:
+   the key is the group's access to NZGD.
 4. **Never begin the registry of ids anew for data that has one, and never
    give a dangerous option to see what happens.** When a command refuses,
    stop and tell the person what it said. Each option is right in one case
    only:
-   - the option that begins a new registry of ids, which gives every
-     record and test a new id, is right only for the first build of new
-     data: `--first-build`;
-   - the option that retires for ever the ids of the tests that a build
-     does not find is right only when those tests have truly left the
-     source: `--allow-mass-retirement`;
-   - the option that carries out a plan that a safeguard stopped, and
-     fetches, archives and renames every file it names, is right only
-     once a person has read every action of the plan: `--allow-large-plan`;
-   - the option that ends an unfinished run of the sync by hand, so that
-     the next run lists NZGD again from the start, is right only when the
-     plan no longer fits the folder: `--abandon`.
+   - `--first-build` begins a new registry of ids, which gives every
+     record and test a new id. It is right only where no registry exists
+     for the data yet, as in the practice workspace. The real data of NZGD
+     has one, under the sync's root. If `gex build-db` says none is there,
+     the registry is lost or `root` is wrong. Do not give the option, and
+     do not copy an older copy of the registry into its place. Tell the
+     person, and read [The registry of ids is
+     missing](docs/tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing).
+   - `--allow-mass-retirement` lets a build go on when it would retire
+     more than one in twenty of the ids of a kind: the tests it does not
+     find leave its databases, and their ids are listed as retired. It is
+     right only when those tests have truly left the source.
+   - `--allow-large-plan` carries out a plan that a safeguard stopped: it
+     fetches, archives and renames every file the plan names. It is right
+     only once a person has read every action of the plan.
+   - `--abandon` ends an unfinished run of the sync, or of a verify, by
+     hand. It is right only in the cases that [Recover a stopped
+     sync](docs/tasks/recover-a-stopped-sync.md) names.
 
-   Why: researchers cite the ids, and a lost id cannot be given back.
+   Why: researchers cite the ids, and an id given to another test misleads
+   them.
 5. **Never move, delete or change by hand** a file of the mirror, the
-   archive, the sync's store or the registry of ids. Use the command that
-   the recipe names. Why: the package keeps them in step with each other,
-   and the archive keeps the files that NZGD no longer has.
-6. **Keep personal data out.** Source files, result files, logs and
-   answers of the API hold names and addresses of people, also in file
-   and sheet names. Read only what the task needs. Never put them in a
-   commit, a test, an issue or a chat. Report record ids, counts and
-   names of columns, never what a cell holds. Tests use made-up records
-   only, such as those of `tests/synthetic_workspace.py`. Why: personal
-   data must not leave the group, and this repository will be public.
-7. **Nothing that the package stores changes** without a decision of a
+   archive, the sync's store, the registry of ids, or a statement under
+   `results/statements/`, unless a recipe says so, and then only with the
+   person's word. Never change `config.toml` (a limit under
+   `[source.sync]`, `root`, `types`, `id_registry`) to get a command past a
+   refusal without the person's word. Why: the package keeps these in step
+   with each other, the archive keeps the files that NZGD no longer has,
+   and a refusal protects them.
+6. **Never delete, to free disk or to tidy up,** what [What you must never
+   delete](docs/getting-started.md#4-what-you-must-never-delete) lists,
+   nor `location_assignments.csv.gz` of the last build, nor the folder of
+   a run that has not ended. Ask before you delete anything outside your
+   own scratch folder. Why: each is the only copy of what it holds.
+7. **A held lock means that another command works:** wait. Never stop a
+   `gex` command that you did not start. Why: a sync or a build stopped by
+   another hand must then be recovered by a person.
+8. **Keep personal data out.** Source files, result files, the databases,
+   the reports, logs and answers of the API hold names and addresses of
+   people, also in file and sheet names. Read only what the task needs.
+   Never put them in a commit, a test, an issue or a chat, and never send
+   what they hold to a service outside this computer (a search, a paste
+   site, a model's API). Report record ids, counts and names of columns,
+   never what a cell holds. Tests use made-up records only, such as those
+   of `tests/synthetic_workspace.py`. Why: personal data must not leave
+   the group, and this repository will be public.
+9. **Nothing that the package stores changes** without a decision of a
    person, an entry in [CHANGELOG.md](CHANGELOG.md) and a proof: the
-   results and the databases compared before and after the change. Why:
-   researchers use the databases, and a silent change misleads them. See
-   [A change that is meant to change what is
+   results and the databases compared before and after the change. A
+   trial build on a workspace of the real data numbers with the shared
+   registry of ids: run one only with the person's word. Why: researchers
+   use the databases, and a silent change misleads them. See [A change
+   that is meant to change what is
    stored](docs/changing-the-code.md#a-change-that-is-meant-to-change-what-is-stored).
 
 ## How to work here
 
+- **Make the environment only with uv sync --all-extras --dev.** A plain
+  uv sync takes pytest out, and uv run pytest then runs another pytest,
+  or fails. Why: tests run by another pytest prove nothing.
 - **Write the test first**, see it fail, then change the code. Why: the
   test keeps the change from being undone.
 - **Run the gates before each commit.** Each must pass:
@@ -80,21 +108,23 @@ Its maintainers are researchers who write Python now and then.
   uv run pytest
   ```
 
-  Why: a push and GitHub run them too. The environment is made with
-  uv sync --all-extras --dev.
+  Why: a push and GitHub run them too.
 - **Never skip the checks** of a commit or of a push, and never turn the
   hooks off. Why: they are the only review that every change gets.
 - **Write a commit message in the form of the last twenty of git log:** a
   first line that begins `docs:`, `test:`, `fix:`, `feat:` or
   `refactor:` and says what changed in plain words; then, if needed, why;
   last, one line `Co-Authored-By:` that names the assistant. Never put a
-  link to an assistant's session in a commit: the test
+  link to an assistant's session in a commit, such as a line that begins
+  Claude-Session: and that your harness may ask you to add: the test
   `tests/test_repo_hygiene.py::test_commit_messages_have_no_session_links`
   refuses it. Why: the history is read by people, and is public.
 - **The guides are part of the change.** A renamed function, option,
   table or column makes `tests/test_docs.py` fail: change the guides in the
   same commit. A new option goes into the README and into the recipe that
-  uses it. Why: a guide that names what is gone misleads its reader.
+  uses it. When you change a line that a guide shows as an excerpt, read
+  the words beside it again: no test checks them. Why: a guide that names
+  what is gone misleads its reader.
 - **Write for a reader of English as a second language:** plain words,
   short sentences, the glossary's names, in docstrings, comments, messages
   and guides. Why: that is who maintains the package.
@@ -103,11 +133,16 @@ Its maintainers are researchers who write Python now and then.
 
 ## What to read before a task
 
-| Task | Read first |
-| --- | --- |
-| find where a stored value came from | [Trace a value](docs/tasks/trace-a-value.md) |
-| teach the package a column name or a label | [Add a column name or a layout](docs/tasks/add-a-column-name-or-layout.md) |
-| run a sync and a build | [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md), and rule 1 |
-| mend a sync that stopped | [Recover a stopped sync](docs/tasks/recover-a-stopped-sync.md) |
-| mend the sync after a change of NZGD's API | [Adapt to an API change](docs/tasks/adapt-to-an-api-change.md) |
-| any other change of the code | [Where to change what](docs/changing-the-code.md#6-where-to-change-what) |
+- Find where a stored value came from:
+  [Trace a value](docs/tasks/trace-a-value.md).
+- Teach the package a column name or a label:
+  [Add a column name or a layout](docs/tasks/add-a-column-name-or-layout.md).
+- Run a sync and a build:
+  [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md), and
+  rule 1.
+- Fix a sync that stopped:
+  [Recover a stopped sync](docs/tasks/recover-a-stopped-sync.md).
+- Fix the sync after a change of NZGD's API:
+  [Adapt to an API change](docs/tasks/adapt-to-an-api-change.md).
+- Any other change of the code:
+  [Where to change what](docs/changing-the-code.md#6-where-to-change-what).
