@@ -263,7 +263,6 @@ def test_the_head_of_a_run_that_did_all_says_the_next_lists_again(
     [
         (model.DONE, None, "ended as done."),
         (model.FETCH, None, "is under way at phase fetch."),
-        (model.FETCH, "KeyboardInterrupt", "stopped in phase fetch:"),
     ],
 )
 def test_the_head_keeps_the_words_a_recipe_searches_for_on_one_line(
@@ -614,6 +613,27 @@ def test_the_catalog_of_a_run_done_counts_the_known_records(
 
 
 # The report of a plan.
+
+
+def test_the_report_of_a_plan_keeps_is_under_way_at_phase_plan_on_one_line(
+    store: Store, layout: SourceLayout
+) -> None:
+    """As the head of a run's report does, for a name with one digit at its end."""
+    run = _run(store, layout, model.PLAN)
+    assert run.name.endswith("-1")
+
+    lines = report.plan_report(
+        store,
+        run,
+        [_fetch(1, 1)],
+        sync_plan.Limits(),
+        [],
+        listed_of_type={"CPT": 1},
+        allow_large_plan=False,
+        plan_only=False,
+    ).splitlines()
+
+    assert any("is under way at phase plan:" in line for line in lines[:2]), lines[:2]
 
 
 def test_the_report_of_a_plan_is_as_it_was(store: Store, layout: SourceLayout) -> None:

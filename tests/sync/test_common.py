@@ -271,3 +271,15 @@ def test_a_clock_of_words_tells_the_clocks_time_each_time_it_is_asked() -> None:
     assert now() == "2025-11-24T16:00:00Z"
     seconds[0] += 61.9
     assert now() == "2025-11-24T16:01:01Z"
+
+
+def test_wrapped_keeps_whole_words_on_one_line() -> None:
+    """Words given as whole are never broken over two lines, and read as given."""
+    text = "x" * 66 + " stopped in phase fetch: KeyboardInterrupt"
+
+    split = common.wrapped(text)
+    whole = common.wrapped(text, whole=["stopped in phase fetch"])
+
+    assert not any("stopped in phase fetch" in line for line in split)
+    assert whole == ["x" * 66, "stopped in phase fetch: KeyboardInterrupt"]
+    assert all(len(line) <= 79 for line in whole)
