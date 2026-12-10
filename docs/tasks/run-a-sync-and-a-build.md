@@ -34,7 +34,10 @@ build id. The words of the package are explained in the
 >   have a registry of its own. Set it under `[source]` in that
 >   workspace's `config.toml` before its first build, for example
 >   `id_registry = "state/id_registry.db"` (a path from the workspace). Its
->   first build then begins that registry. Without a registry of its own,
+>   first build begins that registry, so it takes the option:
+>   `gex build-db "<that workspace>" --first-build`. Without the option it
+>   is refused with `no registry of ids is at <that workspace>/state/id_registry.db`.
+>   Without a registry of its own,
 >   `gex build-db` refuses, because the build would retire the ids of the
 >   rest of NZGD.
 
@@ -132,6 +135,7 @@ While it runs, the last line is a progress bar or a message. When it has
 ended, the last line is `ended with status <n>`. Status 0 means that it
 went well. Any other number means that it failed: the lines before it say
 why.
+The first line of the log may be `nohup: ignoring input`. It is not a fault.
 
 ## Part 1: bring the mirror up to date
 
@@ -473,52 +477,64 @@ for databases in [last, new]:
    `site_context.db` are of one build: if they are not, it stops and says
    so.
 
-4. Check that the new build kept the ids of the last build. The counts of
-   step 3 do not show this. Save these lines as a file `same_ids.py`, put
-   your two files in it, and run it as in step 3.
+4. Check that the new build kept every id of the last build. The counts
+   of step 3 do not show this. `$LAST` must be the last build: the
+   workspace you wrote down in step 15 of the last update. Save these
+   lines as a file `kept_ids.py`, put your two files in it, and run it as
+   in step 3.
 
 ```python
 import sqlite3
 
-last = "/path/to/the/workspace/of/the/last/build/databases/curated.db"
-new = "/path/to/the/new/workspace/databases/curated.db"
+last = "/path/to/the/workspace/of/the/last/build/databases/as_extracted.db"
+new = "/path/to/the/new/workspace/databases/as_extracted.db"
 con = sqlite3.connect(f"file:{new}?mode=ro", uri=True)
 con.execute("ATTACH DATABASE ? AS last", (f"file:{last}?mode=ro",))
-both, changed = con.execute(
-    "SELECT count(*), sum(n.record_id != l.record_id) FROM record AS n"
-    " JOIN last.record AS l ON n.source_record_id = l.source_record_id"
+ids, kept = con.execute(
+    "SELECT count(*), count(n.id) FROM last.id_registry AS l"
+    " LEFT JOIN id_registry AS n ON n.kind = l.kind AND n.id = l.id"
+    " AND n.source = l.source AND n.source_record_id = l.source_record_id"
+    " AND n.source_created_at IS l.source_created_at"
+    " AND n.first_build_id = l.first_build_id"
 ).fetchone()
-(reused,) = con.execute(
-    "SELECT count(*) FROM record AS n"
-    " JOIN last.record AS l ON n.record_id = l.record_id"
-    " WHERE n.source_record_id != l.source_record_id"
-).fetchone()
-print("records in both builds:", both)
-print("records with another id:", changed)
-print("ids that now name another record:", reused)
+print("ids of the last build:", ids)
+print("ids that the new build does not keep:", ids - kept)
 con.close()
 ```
 
-   A build numbered with the right registry prints, for example:
+   Each `as_extracted.db` holds a copy of the registry of ids, in its
+   table `id_registry`. The lines look for each id of the last build's
+   copy in the new build's copy: the same kind and number, for the same
+   record of the same source, given by the same build (`first_build_id`).
+   A file that NZGD renamed or changed keeps its id, so its name and its
+   content are not compared. You see (practice workspace):
 
 ```text
-records in both builds: 4
-records with another id: 0
-ids that now name another record: 0
+ids of the last build: 8
+ids that the new build does not keep: 0
 ```
 
-   - "records with another id" is 0, or very small. Each such record is
-     one whose NZGD number NZGD gave to another investigation: it is a new
-     record, with a new id.
-   - "ids that now name another record" is always 0.
+   The first number was about 166,000 in December 2026. The second number
+   is always 0.
 
-   If "ids that now name another record" is not 0, or
-   "records with another id" is large (hundreds or thousands), the build
-   was numbered with another registry. Hand nothing over. Read
-   [The registry of ids is missing](#the-registry-of-ids-is-missing). For
-   example, a build numbered with the registry of a build of part of the
-   data printed `records with another id: 4` and
-   `ids that now name another record: 4` for 4 records.
+   If the second number is not 0, the new build was numbered with the
+   wrong registry. Hand nothing over, and do this:
+
+   1. Move the registry and the new databases aside. Do not delete them,
+      and never hand them over:
+
+```bash
+mv "$ROOT/nzgd/state/id_registry.db" "$ROOT/nzgd/state/id_registry.db.wrong-$(date +%Y-%m-%dT%H%M)"
+mv "$NEW/databases" "$NEW/databases.wrong-$(date +%Y-%m-%dT%H%M)"
+```
+
+   2. Make the registry again from the last build:
+
+```bash
+gex restore-registry "$LAST"
+```
+
+   3. Do steps 11 to 14 again, then these checks.
 
 ## What to hand over, and what never leaves the group
 
@@ -584,8 +600,9 @@ number, a name or a path.
 - `a database is at <path> and no registry of ids at <path>`: the build of
   the new workspace already ended once, so it has one.
 
-Each message ends by naming commands. One of them begins a new registry:
-on the real data it is wrong. Do this instead:
+Both messages end by naming `gex restore-registry`. The first also names
+the option that begins a new registry: on the real data it is wrong. Do
+this:
 
 1. Check `root` in `$NEW/config.toml`. A wrong `root` finds no registry.
    If it was wrong, fix it, and run `gex build-db "$NEW"` again.
@@ -643,10 +660,12 @@ Usual cause: the disk is full, or a file cannot be read or written.
 
 What to do:
 
-1. The step failed, whatever it printed before. A failed `gex build-db`
-   leaves the registry and the databases as they were.
+1. The step failed, whatever it printed before. If `gex build-db` failed
+   after it printed `as_extracted.db: Summary(...)`, the registry and
+   `as_extracted.db` are already of the new build, and `site_context.db`
+   is not. The next two steps mend this too.
 2. Make room on the disk, or fix what the last line names.
-3. Run the same step again.
+3. Run the same step again, until it ends with status 0.
 
 #### `Permission denied` under `<root>/nzgd/state`
 
@@ -759,6 +778,9 @@ Read [The registry of ids is missing](#the-registry-of-ids-is-missing).
 
 #### `the registry of ids at <path> is behind the database at <path>`
 
+If the message goes on `in <n> ids` and then `and ahead of it in <n>`, this
+is not your heading: read the next one, and move nothing.
+
 Usual cause: an older copy of the registry was put back, for example a
 copy from your folder of registry copies.
 
@@ -767,7 +789,7 @@ What to do:
 1. Move the registry file aside. Do not delete it:
 
 ```bash
-mv "$ROOT/nzgd/state/id_registry.db" "$ROOT/nzgd/state/id_registry.db.put-back"
+mv "$ROOT/nzgd/state/id_registry.db" "$ROOT/nzgd/state/id_registry.db.put-back-$(date +%Y-%m-%dT%H%M)"
 ```
 
 2. The database that the message names (`behind the database at <path>`)
@@ -775,11 +797,11 @@ mv "$ROOT/nzgd/state/id_registry.db" "$ROOT/nzgd/state/id_registry.db.put-back"
    it. Give `gex restore-registry` the workspace of the last build.
 3. Run `gex build-db "$NEW"` again.
 
-#### `Nothing safe can be advised`
+#### `the registry of ids at <path> disagrees with the database at <path>`
 
-The message says that the registry and the databases built with it have
-to be looked at by hand. A message that the registry is "behind" the
-database "and ahead of it" ends in the same way.
+Also `the registry of ids at <path> is behind the database at <path> in <n> ids`,
+when it goes on `and ahead of it in <n>`. Both end by saying that the
+registry and the databases built with it have to be looked at by hand.
 
 Usual cause: the registry and the database disagree about ids.
 
@@ -880,19 +902,22 @@ What to do: run `gex index "$NEW"`, then `gex extract "$NEW"`.
 
 Also `... of another sync than the one whose mirror ... read`.
 
-Usual cause: a sync run ended between `gex index` and `gex extract`.
+Usual cause: the results were not made together: a sync run ended, or
+`root` changed or was moved, between the steps.
 
 What to do: run `gex index "$NEW"`, then `gex extract "$NEW"`. Do not run
 a sync until `gex build-db` has ended.
 
 #### `were extracted from different states of the source files`
 
-The message adds `(a run of the sync ended between them)`.
+The message adds `(a run of the sync ended between them)`. Also
+`were extracted from the files of different syncs, or of a sync that was moved`.
 
-Usual cause: a sync run ended between two stages of `gex extract`.
+Usual cause: the results were not made together: a sync run ended, or
+`root` changed or was moved, between the steps.
 
-What to do: run `gex extract "$NEW"`. Do not run a sync until
-`gex build-db` has ended.
+What to do: run `gex index "$NEW"`, then `gex extract "$NEW"`. Do not run
+a sync until `gex build-db` has ended.
 
 ### `gex restore-registry`
 
@@ -902,6 +927,9 @@ Usual cause: you gave a workspace with no build, such as a new one.
 
 What to do: do not run `gex build-db` there. Give the workspace of the
 last build: read [The registry of ids is missing](#the-registry-of-ids-is-missing).
+
+From `gex curate`, the same message means that `gex build-db` did not end
+in this workspace: run step 11.
 
 #### `a registry of ids is already at <path>; a registry is never written over`
 
