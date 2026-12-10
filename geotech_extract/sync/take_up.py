@@ -1,27 +1,77 @@
 """Which run a call of ``gex sync run`` goes on with, and what it refuses before.
 
-**Taking up** (:func:`current_run`). The run of kind ``run`` that has not
-ended is taken up at its phase, with an event that says so: at ``LIST``,
-``COMPARE`` or ``PLAN`` if it began less than ``model.TAKEN_UP_WITHIN`` (24
-hours) ago and keeps the files of the types configured now (a run records its
-types when it begins), else it is ended as stopped, with the note
-``abandoned`` or ``the configured types changed``, and a new run begun, with
-an event that says why; at ``FETCH``, ``APPLY`` or ``CATALOG``
-(``model.CARRYING_OUT_PHASES``) whatever its age, with its own types (its
-plan is final), the event :data:`EVENT_TYPES_DIFFER` and a warning saying so
-if the configured types are others.
+A *call* is one ``gex sync run`` command, from its start to its end. One run
+can take several calls: a run that stops is left unfinished, and the next
+call takes it up (goes on with it, from its phase) or ends it and begins a
+new run. This module holds that rule (:func:`current_run`), and the
+refusals that come before anything is asked (:func:`refuse`).
+``sync/run.py::run`` calls :func:`refuse`, then :func:`current_run`, under
+the source's lock.
 
-**Refused before anything is asked** (:func:`refuse`): ``--plan-only`` for a
-run whose plan is being carried out; and ``--allow-large-plan`` without
-``--plan-only`` but by a call that takes up a run waiting at ``PLAN`` that
-would be taken up (begun less than 24 hours ago, under the configured
-types): the flag carries out only a plan an earlier call wrote, which a
-person can have read (the ruling of task 8's review). Given when no run
-waits, or one waits at ``LIST`` or ``COMPARE``, or at ``PLAN`` but too old or
-of other types, it is refused with no key read, nothing asked and nothing
-written, the run left as it is. Taking up a run at ``FETCH`` or later it
-changes nothing: that run's plan was let through already. With
-``--plan-only`` it changes nothing either.
+**The rule of taking up** (:func:`current_run`). For the unfinished run of
+kind ``run`` there are three cases:
+
+1. It is at ``LIST``, ``COMPARE`` or ``PLAN``, it began less than 24 hours
+   ago (``model.TAKEN_UP_WITHIN``), and it keeps the files of the types
+   configured now (a run records its types when it begins): it is taken up
+   at its phase, with an event that says so.
+2. It is at ``LIST``, ``COMPARE`` or ``PLAN``, and it began 24 hours ago or
+   more, or the configured types are now others: it is ended as stopped,
+   with the note ``abandoned`` or ``the configured types changed``. A new
+   run is begun, with an event that names the run ended and says why. Why
+   24 hours: a listing older than a day may no longer describe NZGD, so a
+   plan made from it is not carried out, and the new run lists again.
+3. It is at ``FETCH``, ``APPLY`` or ``CATALOG``
+   (``model.CARRYING_OUT_PHASES``): it is taken up whatever its age, with
+   its own types, because its plan is final and is being carried out. If
+   the configured types are others, the event :data:`EVENT_TYPES_DIFFER`
+   and a warning say so.
+
+The note ``abandoned`` of case 2 is not ``abandoned by hand``. The next call
+writes ``abandoned`` on a run left too long; ``gex sync run --abandon``
+writes ``abandoned by hand`` (``sync/run.py::_abandon``).
+
+**Refused before anything is asked** (:func:`refuse`). A refused call asks
+nothing, reads no key and writes nothing, and the run is left as it is.
+
+- ``--plan-only`` is refused for a run whose plan is being carried out
+  (at ``FETCH`` or later).
+- ``--allow-large-plan`` without ``--plan-only`` is refused unless the call
+  takes up a run that waits at ``PLAN`` (case 1 above): the flag carries
+  out only a plan that an earlier call wrote, so that the plan carried out
+  is one that a person could read first. So it is refused when no run
+  waits, when the run waits at ``LIST`` or ``COMPARE``, and when it waits
+  at ``PLAN`` but too old or of other types (case 2).
+- When the call takes up a run at ``FETCH`` or later, the flag changes
+  nothing: that run's plan was let through already. With ``--plan-only``
+  the flag changes nothing either.
+
+**This file is delicate.** What it guarantees:
+
+- A run before ``FETCH`` is taken up only by a call that begins less than
+  24 hours after the run began, and under the types the run began with.
+  So a plan goes on to ``FETCH`` only in a call that begins less than a day
+  after its listing began, and only under the configured types.
+- A run from ``FETCH`` on is always taken up, never ended by this rule: a
+  plan that is being carried out is finished, not made again.
+- A refused call changes nothing.
+
+The rule is repeated in two places, which must change with it:
+``sync/status.py::_next_for_unfinished`` tells by the same rule what the
+next run will do, and :func:`what_next` gives the rule in the words that
+the reports print (``sync/report.py``).
+
+The tests that pin it: in ``tests/sync/test_run.py``,
+``test_an_unfinished_run_is_taken_up_within_a_day_and_abandoned_after`` and
+``test_a_run_unfinished_under_other_types_is_ended_and_a_new_one_begun``; in
+``tests/sync/test_run_whole.py``,
+``test_a_run_at_fetch_is_taken_up_whatever_its_age``,
+``test_a_run_at_its_plan_24_hours_old_is_ended_and_a_new_one_lists_again``
+and the tests whose names begin ``test_the_flag_``; in
+``tests/sync/test_status.py``, ``test_status_says_what_the_next_run_does``,
+which checks that ``gex sync status`` and the run agree. Before you change
+this file, read ``docs/tasks/recover-a-stopped-sync.md`` (what a person is
+told to do in each case), and after it run ``tests/sync`` whole.
 """
 
 import geotech_extract
@@ -31,6 +81,11 @@ from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.model import Run
 from geotech_extract.sync.store import Store
 
+# ABANDONED_AFTER, model.TAKEN_UP_WITHIN and HOURS are one length of time, 24
+# hours: the first two in seconds (ABANDONED_AFTER is TAKEN_UP_WITHIN), and
+# HOURS in hours, for the words said to a person. The event "abandoned run" and
+# the note "abandoned" are written by the next call on a run left too long;
+# they are not "abandoned by hand" (--abandon, common.ABANDONED_BY_HAND).
 ABANDONED_AFTER = model.TAKEN_UP_WITHIN
 """How long after it began, in seconds, a run unfinished before its plan is final
 is no longer taken up."""
@@ -48,7 +103,9 @@ HOURS = round(ABANDONED_AFTER / 3600)
 
 
 def deadline(run: Run) -> str:
-    """Tell until when a run waiting at its plan is taken up, and the flag with it.
+    """Give the time until which a run that waits at its plan is taken up.
+
+    Until that time, ``--allow-large-plan`` can be given for the run, too.
 
     Parameters
     ----------
@@ -64,7 +121,10 @@ def deadline(run: Run) -> str:
 
 
 def what_next(phase: str) -> str:
-    """Say what the next run does with a run left unfinished at a phase, by this rule.
+    """Say what the next call does with a run left unfinished at a phase, by this rule.
+
+    The reports print these words (``sync/report.py``). They give the rule of
+    the module's docstring: keep them in step with it.
 
     Parameters
     ----------
@@ -117,7 +177,10 @@ def refuse(
     types: tuple[str, ...],
     command: str,
 ) -> None:
-    """Refuse a call before anything is asked: see the module's docstring.
+    """Refuse ``--plan-only`` or ``--allow-large-plan`` where it does not fit the run.
+
+    It is called before anything is asked; the module's docstring gives the
+    rule.
 
     Parameters
     ----------
@@ -143,6 +206,8 @@ def refuse(
         ``PLAN`` that this call would take up. The run is left as it is.
     """
     final = unfinished is not None and unfinished.phase in model.CARRYING_OUT_PHASES
+    # final is already False when unfinished is None. The test of None is
+    # repeated so that the type checker knows that unfinished is a Run below.
     if plan_only and unfinished is not None and final:
         way = f"{model.RUN_COMMAND} without --plan-only takes it up"
         if unfinished.phase not in model.APPLYING_PHASES:
@@ -153,6 +218,9 @@ def refuse(
             f" --plan-only makes none; {way}. Nothing was asked, and the run is"
             " left as it is"
         )
+    # Only --allow-large-plan without --plan-only is left to check. With
+    # --plan-only the flag changes nothing; without the flag there is nothing
+    # to refuse; and a run whose plan is final is taken up as without it.
     if plan_only or not allow_large_plan or final:
         return
     found = None
@@ -209,7 +277,9 @@ def refusal(found: str, command: str) -> str:
 def current_run(
     store: Store, now: float, types: tuple[str, ...], unfinished: Run | None
 ) -> tuple[Run, str | None]:
-    """Take up the run not ended, or begin one.
+    """Take up the unfinished run, or end it and begin a new one; with none, begin one.
+
+    The three cases are those of the module's docstring.
 
     Parameters
     ----------
@@ -239,9 +309,11 @@ def current_run(
         If the store refuses a write.
     """
     at = times.utc_text(now)
+    # No run is unfinished: begin one.
     if unfinished is None:
         return common.begin_run(store, model.KIND_RUN, at, types), None
     late = _late(unfinished, now)
+    # Case 3 or case 1 of the module's docstring: take the run up.
     if unfinished.phase in model.CARRYING_OUT_PHASES or (
         not late and unfinished.types == types
     ):
@@ -263,6 +335,7 @@ def current_run(
             f"run {unfinished.name}, begun at {unfinished.started_at}, is taken up"
             f" at phase {unfinished.phase}; {words}"
         )
+    # Case 2: end the run, and begin a new one.
     if late:
         note, kind = "abandoned", EVENT_ABANDONED
         words = "was ended as abandoned"
@@ -284,6 +357,9 @@ def current_run(
             " and a new run begun"
         )
     store.end_run(unfinished.run_id, model.STOPPED, at, note=note)
+    # store.begin_run, not common.begin_run: common.begin_run would add the
+    # event "new listing" about the run just ended. This new run gets its own
+    # event below instead, which names the run ended and says why.
     current = store.begin_run(
         model.KIND_RUN, geotech_extract.__version__, at, types=types
     )
