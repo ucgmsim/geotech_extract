@@ -12,6 +12,16 @@
   11 GB of disk, and about 19 GB with the files of steps 13 and 14. Have
   25 GB free.
 
+If your files are a folder of your own, not NZGD's, this page is not for
+you. Run the steps of [Getting started](../getting-started.md#3-your-first-build) on
+your workspace, whose `config.toml` names your catalog and your files (see
+[Usage](../../README.md#usage) in the README). For each later build, run
+them again in the same workspace, without `--new-location-assignments`
+and `--first-build`.
+
+When a step refuses, do not read [If it refuses](#if-it-refuses) through:
+search it for the first words of the message.
+
 Each command begins with `gex`. If your terminal does not find it, put
 "uv run" before it, in the folder of the repository. A build is the steps
 from `gex index` to `gex curate`: the databases of one build share one
