@@ -4,8 +4,18 @@ The documents are the README, the note on the old database and every guide
 in ``docs/`` (the folder ``docs/superpowers/`` is not among them). A guide
 names commands, options, files, functions and other pages. The code is
 renamed and split over time, and a guide that names what is gone misleads
-its reader. So each name a guide gives is checked here, and a guide that
-falls behind the code fails a test.
+its reader. The tests here check, in every document:
+
+- each query of an ``sql`` block runs on the practice build, and names only
+  its tables; each ``read.<name>(`` of a ``python`` block is in ``read``;
+- each pointer ``path/to/file.py::name``, wherever it stands in a piece of
+  code, names a file and a name defined at the top of that file or in a
+  class of it;
+- each path in a piece of code that begins ``geotech_extract/``, ``tests/``
+  or ``docs/`` exists;
+- each link leads to a file that is there, and its ``#anchor`` to a heading
+  of a document; a link with a title, and a reference link, are refused;
+- the map, ``docs/README.md``, links every other document.
 """
 
 import ast
@@ -14,6 +24,7 @@ import shlex
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NamedTuple
 
 import pytest
 import typer
@@ -24,6 +35,7 @@ from typer.main import get_command
 from geotech_extract import read
 from geotech_extract.cli import app
 
+# The practice build runs the context step, whose libraries warn of threads.
 pytestmark = pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
 )
@@ -51,30 +63,80 @@ PAGES_NOT_YET_WRITTEN = {
 the root of the repository. A link to one of them is not a dead link. Whoever
 writes one of these pages takes it out of this set."""
 
-_BLOCK = re.compile(r"^```(\w+)\n(.*?)^```", flags=re.DOTALL | re.MULTILINE)
-_ANY_BLOCK = re.compile(r"^```[^\n]*\n.*?^```", flags=re.DOTALL | re.MULTILINE)
-_INLINE_CODE = re.compile(r"`([^`\n]+)`")
-_LINK = re.compile(r"\[[^\]\n]*\]\(([^)\s]+)\)")
+# A piece of code in a sentence, between two backticks: `gex index`. A long
+# one may go on past one line end, where the line was wrapped.
+_CODE = re.compile(r"`([^`\n]+(?:\n[^`\n]+)?)`")
+# A link, [words](target): the group is what stands between the round
+# brackets, the target and a title if the link has one.
+_LINK = re.compile(r"\[[^\]]*\]\(([^)]*)\)")
+# The line that defines a reference link: [glossary]: docs/glossary.md
+_REFERENCE = re.compile(r"^ {0,3}\[[^\]]+\]:[ \t]", flags=re.MULTILINE)
+# A heading: one to six # at the start of a line, then its words: ## Ids
 _HEADING = re.compile(r"^#{1,6}[ \t]+(.+?)[ \t#]*$", flags=re.MULTILINE)
+# A pointer to code: a file of the repository, two colons and a name defined
+# in it, geotech_extract/pipeline.py::build_index, or a name inside a class
+# of it, geotech_extract/pipeline.py::Layout.record_index. It may stand
+# anywhere in a piece of code, and be followed by () or other words.
 _POINTER = re.compile(r"([\w./-]+\.py)::([\w.]+)")
-_PATH = re.compile(r"(?:geotech_extract|tests|docs)/[\w./-]*")
+# A path of the repository: geotech_extract/cpt/run.py, tests/, docs/README.md.
+# It may stand anywhere in a piece of code, but not inside another path.
+_REPOSITORY_PATH = re.compile(r"(?<![\w./<>-])(?:geotech_extract|tests|docs)/[\w./-]*")
 _SHELL_JOINS = {"|", "||", "&&", ";", "&"}
 
 
-def _blocks(language: str) -> list:
-    """Give the fenced blocks of a language of every document, each with its line."""
-    found = []
-    for document in DOCUMENTS:
-        text = document.read_text() if document.exists() else ""
-        for block in _BLOCK.finditer(text):
-            if block.group(1) == language:
-                line = text.count("\n", 0, block.start()) + 2
-                found.append(
-                    pytest.param(
-                        document, line, block.group(2), id=f"{document.name}:{line}"
-                    )
+class Block(NamedTuple):
+    """A fenced block of a document."""
+
+    document: Path
+    line: int
+    """The number of its first line of text, from 1."""
+    language: str
+    """The word after the opening backticks, such as ``bash``; empty if none."""
+    text: str
+    """Its lines, without the spaces its fence is indented by."""
+
+
+def _fenced_blocks(document: Path) -> list[Block]:
+    """Give the fenced blocks of a document, in order.
+
+    A fence is a line of three backticks. It may have spaces before it: a
+    block inside an item of a list is indented, as the steps of a recipe are.
+    """
+    blocks = []
+    opening = None
+    lines: list[str] = []
+    for number, line in enumerate(document.read_text().splitlines(), start=1):
+        unindented = line.lstrip(" ")
+        indent = len(line) - len(unindented)
+        if unindented.startswith("```"):
+            if opening is None:
+                words = unindented[3:].split()
+                opening = (number, indent, words[0] if words else "")
+                lines = []
+            else:
+                start, _, language = opening
+                blocks.append(
+                    Block(document, start + 1, language, "\n".join(lines) + "\n")
                 )
-    return found
+                opening = None
+        elif opening is not None:
+            lines.append(line[min(indent, opening[1]) :])
+    return blocks
+
+
+def _blocks(language: str) -> list:
+    """Give the fenced blocks of a language of every document, as test cases."""
+    return [
+        pytest.param(
+            block.document,
+            block.line,
+            block.text,
+            id=f"{block.document.name}:{block.line}",
+        )
+        for document in DOCUMENTS
+        for block in _fenced_blocks(document)
+        if block.language == language
+    ]
 
 
 def _name(document: Path) -> str:
@@ -88,8 +150,15 @@ def _prose(document: Path) -> str:
     The lines of a block stay, as empty lines, so that a line number of the
     prose is still the line number of the file.
     """
-    text = document.read_text()
-    return _ANY_BLOCK.sub(lambda block: "\n" * block.group().count("\n"), text)
+    lines = document.read_text().split("\n")
+    inside = False
+    for number, line in enumerate(lines):
+        is_fence = line.lstrip(" ").startswith("```")
+        if inside or is_fence:
+            lines[number] = ""
+        if is_fence:
+            inside = not inside
+    return "\n".join(lines)
 
 
 def _line(text: str, position: int) -> int:
@@ -97,23 +166,30 @@ def _line(text: str, position: int) -> int:
     return text.count("\n", 0, position) + 1
 
 
-def _inline_code(document: Path) -> list[tuple[int, str]]:
-    """Give each piece of inline code (`like this`) of a document, with its line."""
+def _code_spans(document: Path) -> list[tuple[int, str]]:
+    """Give each piece of code in the sentences of a document, with its line.
+
+    A piece that goes on past a line end is given as one line: the line end
+    and the spaces around it become one space.
+    """
     prose = _prose(document)
     return [
-        (_line(prose, code.start()), code.group(1))
-        for code in _INLINE_CODE.finditer(prose)
+        (_line(prose, code.start()), " ".join(code.group(1).split()))
+        for code in _CODE.finditer(prose)
     ]
 
 
 def _links(document: Path) -> list[tuple[int, str]]:
-    """Give the target of each link of a document, with its line.
+    """Give what stands between the round brackets of each link, with its line.
 
-    A link inside a fenced block or inside inline code is not a link.
+    A link inside a fenced block or inside a piece of code is not a link.
     """
-    prose = _INLINE_CODE.sub(lambda code: " " * len(code.group()), _prose(document))
+    prose = _CODE.sub(
+        lambda code: re.sub(r"[^\n]", " ", code.group()), _prose(document)
+    )
     return [
-        (_line(prose, link.start()), link.group(1)) for link in _LINK.finditer(prose)
+        (_line(prose, link.start()), link.group(1).strip())
+        for link in _LINK.finditer(prose)
     ]
 
 
@@ -186,13 +262,11 @@ def _gex_lines() -> list[tuple[Path, int, str]]:
     """
     found = []
     for document in DOCUMENTS:
-        text = document.read_text()
-        for block in _BLOCK.finditer(text):
-            if block.group(1) != "bash":
+        for block in _fenced_blocks(document):
+            if block.language != "bash":
                 continue
-            first = _line(text, block.start()) + 1
             joined = ""
-            for number, line in enumerate(block.group(2).splitlines(), start=first):
+            for number, line in enumerate(block.text.splitlines(), start=block.line):
                 if not joined:
                     start = number
                 joined += line.removesuffix("\\")
@@ -294,45 +368,62 @@ def test_a_pointer_to_code_names_something_that_exists() -> None:
     """A pointer `path/to/file.py::name` names a file and a name defined in it."""
     problems = []
     for document in DOCUMENTS:
-        for line, code in _inline_code(document):
-            pointer = _POINTER.fullmatch(code)
-            if pointer is None:
-                continue
-            path, name = pointer.groups()
-            where = f"{_name(document)}, line {line}: {code}"
-            if not (ROOT / path).is_file():
-                problems.append(f"{where}: there is no file {path}")
-            elif not _defines(ROOT / path, name):
-                problems.append(f"{where}: {path} defines no {name}")
+        for line, code in _code_spans(document):
+            for path, name in _POINTER.findall(code):
+                where = f"{_name(document)}, line {line}: {code}"
+                if not (ROOT / path).is_file():
+                    problems.append(f"{where}: there is no file {path}")
+                elif not _defines(ROOT / path, name):
+                    problems.append(f"{where}: {path} defines no {name}")
     assert not problems, "\n".join(problems)
 
 
 def test_a_path_named_in_a_guide_exists() -> None:
-    """Inline code that is a path under geotech_extract/, tests/ or docs/ exists."""
+    """A path under geotech_extract/, tests/ or docs/ in a piece of code exists."""
     problems = []
     for document in DOCUMENTS:
-        for line, code in _inline_code(document):
-            path = code.split("::")[0]
-            if not _PATH.fullmatch(path) or path in PAGES_NOT_YET_WRITTEN:
-                continue
-            if not (ROOT / path).exists():
-                problems.append(f"{_name(document)}, line {line}: no {path}")
+        for line, code in _code_spans(document):
+            for path in _REPOSITORY_PATH.findall(code):
+                if path in PAGES_NOT_YET_WRITTEN:
+                    continue
+                if not (ROOT / path).exists():
+                    problems.append(f"{_name(document)}, line {line}: no {path}")
     assert not problems, "\n".join(problems)
 
 
 def test_a_link_between_guides_leads_somewhere() -> None:
-    """A link names a file that is there, and its #anchor a heading of that file."""
+    """A link names a file that is there, and its #anchor a heading of that file.
+
+    A link with a title, [words](target "title"), and a reference link,
+    [words][label] with its line [label]: target, are refused: write each
+    link as [words](target), so that its target is checked here.
+    """
     problems = []
     for document in DOCUMENTS:
+        prose = _prose(document)
+        for reference in _REFERENCE.finditer(prose):
+            problems.append(
+                f"{_name(document)}, line {_line(prose, reference.start())}:"
+                " a reference link: write the link as [words](target)"
+            )
         for line, target in _links(document):
+            where = f"{_name(document)}, line {line}: ({target})"
             if _is_on_the_web(target):
                 continue
-            where = f"{_name(document)}, line {line}: ({target})"
+            if re.search(r"\s", target):
+                problems.append(
+                    f"{where}: a link with a title or a space: write (target) alone"
+                )
+                continue
             path, _, anchor = target.partition("#")
             linked = (document.parent / path).resolve() if path else document
             if not linked.exists():
                 if _name(linked) not in PAGES_NOT_YET_WRITTEN:
                     problems.append(f"{where}: there is no {_name(linked)}")
+            elif anchor and linked.suffix != ".md":
+                problems.append(
+                    f"{where}: an anchor into a file that is not a document"
+                )
             elif anchor and anchor not in _anchors(linked):
                 problems.append(f"{where}: {_name(linked)} has no heading #{anchor}")
     for page in sorted(PAGES_NOT_YET_WRITTEN):
