@@ -62,11 +62,14 @@ REPORT_COLUMNS = (
     "outcome",
 )
 
-_SEATING_DRIVE_MM = 150.0
-_MAIN_DRIVE_MM = 300.0
+SEATING_DRIVE_MM = 150.0
+"""The length of the seating drive, in millimetres."""
+MAIN_DRIVE_MM = 300.0
 """The length of a whole main drive, in millimetres."""
-# The penetration of an increment where a test of six increments gives none.
-_USUAL_INCREMENT_MM = 75.0
+WHOLE_TEST_MM = SEATING_DRIVE_MM + MAIN_DRIVE_MM
+"""The length of a whole test, its seating drive and its main drive, in millimetres."""
+USUAL_INCREMENT_MM = 75.0
+"""The penetration of an increment where a test of six increments gives none."""
 # The length of the seating drive as some files write it in ``ISPT_SEAT``.
 _SEATING_DRIVE_AS_A_TOTAL = 150.0
 # Penetrations are written to the millimetre.
@@ -199,7 +202,7 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
         return None
     if counts is None or lengths is None:
         return _not_read("a value is not a number")
-    usual_increment_mm, increments_of_a_test = _USUAL_INCREMENT_MM, 6
+    usual_increment_mm, increments_of_a_test = USUAL_INCREMENT_MM, 6
     if _is_by_150_mm_in_every_other_column(counts):
         # Penetrations by 75 mm in all six columns belong to the figures
         # two by two. Where the second column is empty they are by 150 mm
@@ -211,7 +214,7 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
             for length, after in zip(lengths[::2], lengths[1::2], strict=True)
         ]
         counts = counts[::2]
-        usual_increment_mm, increments_of_a_test = 2 * _USUAL_INCREMENT_MM, 3
+        usual_increment_mm, increments_of_a_test = 2 * USUAL_INCREMENT_MM, 3
     driven = next(
         (place for place, count in enumerate(counts) if count is None), len(counts)
     )
@@ -224,7 +227,7 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
     if (
         driven == increments_of_a_test
         and went == counts[:driven]
-        and sum(given) < _SEATING_DRIVE_MM
+        and sum(given) < SEATING_DRIVE_MM
     ):
         # Every increment was driven, yet the penetrations do not make even
         # a seating drive and repeat the blows figure for figure: a copy of
@@ -241,18 +244,18 @@ def read_drive(blows: Sequence[object], penetrations: Sequence[object]) -> Drive
     seated_after, total = None, 0.0
     for place, length in enumerate(known, start=1):
         total += length
-        if abs(total - _SEATING_DRIVE_MM) <= _TOLERANCE_MM:
+        if abs(total - SEATING_DRIVE_MM) <= _TOLERANCE_MM:
             seated_after = place
             break
-        if total > _SEATING_DRIVE_MM:
+        if total > SEATING_DRIVE_MM:
             return _not_read("the increments do not make a seating drive of 150 mm")
     main_penetration = 0.0 if seated_after is None else sum(known[seated_after:])
     if seated_after is None or main_penetration == 0:
         return Drive(None, None, None, NO_MAIN_DRIVE)
-    if main_penetration > _MAIN_DRIVE_MM + _TOLERANCE_MM:
+    if main_penetration > MAIN_DRIVE_MM + _TOLERANCE_MM:
         return _not_read("the main drive is longer than 300 mm")
     main_blows = round(sum(given[seated_after:]))
-    if abs(main_penetration - _MAIN_DRIVE_MM) <= _TOLERANCE_MM:
+    if abs(main_penetration - MAIN_DRIVE_MM) <= _TOLERANCE_MM:
         return Drive(main_blows, main_penetration, main_blows, COMPLETE)
     return Drive(main_blows, main_penetration, None, SHORT)
 
@@ -301,7 +304,7 @@ def in_their_places(
         and driven[-1] <= max(_PENETRATIONS_NOT_BLOWS)
     )
     a_whole_test = (
-        abs(sum(driven) - (_SEATING_DRIVE_MM + _MAIN_DRIVE_MM)) <= _TOLERANCE_MM
+        abs(sum(driven) - WHOLE_TEST_MM) <= _TOLERANCE_MM
         and max(driven) > _MOST_BLOWS_IN_AN_INCREMENT
     )
     if not (by_75_or_150_mm or a_whole_test):
@@ -372,8 +375,7 @@ def exchanged_by_the_totals(
     first_two, last_four = split(lengths)
     if first_two == seating or last_four in (total, n_count):
         return False
-    whole_test = _SEATING_DRIVE_MM + _MAIN_DRIVE_MM + _TOLERANCE_MM
-    return first_two + last_four <= whole_test
+    return first_two + last_four <= WHOLE_TEST_MM + _TOLERANCE_MM
 
 
 def _is_by_150_mm_in_every_other_column(counts: Sequence[float | None]) -> bool:
@@ -573,7 +575,7 @@ def complete_as_the_file_states(
     lengths, counts = _numbers(penetrations), _numbers(blows)
     if lengths is None or counts is None or len(lengths) != 6 or len(counts) != 6:
         return None
-    usual = _USUAL_INCREMENT_MM
+    usual = USUAL_INCREMENT_MM
     if lengths == [usual] * 6 and None not in counts[:4] and counts[4:] == [None] * 2:
         main_drive = counts[2:4]
     elif lengths == [0.0] + [usual] * 5 and None not in counts and counts[0] == 0:
@@ -588,13 +590,13 @@ def complete_as_the_file_states(
         or total >= BLOWS_OF_A_REFUSAL
     ):
         return None
-    if _number(main_penetration) != _MAIN_DRIVE_MM:
+    if _number(main_penetration) != MAIN_DRIVE_MM:
         return None
     if _number(seat) != sum(count or 0 for count in counts[:2]):
         return None
     if _numbers([reported]) not in ([None], [total]):
         return None
-    return Drive(round(total), _MAIN_DRIVE_MM, round(total), COMPLETE)
+    return Drive(round(total), MAIN_DRIVE_MM, round(total), COMPLETE)
 
 
 _STATED_LENGTH = re.compile(r"(?:for|/)\s*(\d+(?:\.\d+)?)\s*mm", re.IGNORECASE)
@@ -678,10 +680,9 @@ def short_by_a_stated_length(
     if not _gives_no_lengths_of_its_own(lengths):
         return None
     stated = [float(length) for length in _STATED_LENGTH.findall(str(reported))]
-    usual, last = _USUAL_INCREMENT_MM, counts[-1] or 0
+    usual, last = USUAL_INCREMENT_MM, counts[-1] or 0
     short_of_an_increment = [length for length in stated if 0 < length < usual]
-    whole_test = _SEATING_DRIVE_MM + _MAIN_DRIVE_MM
-    short_of_a_test = [x for x in stated if _MAIN_DRIVE_MM < x < whole_test]
+    short_of_a_test = [x for x in stated if MAIN_DRIVE_MM < x < WHOLE_TEST_MM]
     in_the_last_cell = last > 0 and last in stated
     if in_the_last_cell and (short_of_an_increment or short_of_a_test):
         # The last cell may be the last increment's blows or a length: the
@@ -699,10 +700,10 @@ def short_by_a_stated_length(
     elif in_the_last_cell:
         return _with_a_length_in_the_last_cell(drive.main_blows, last)
     if short_of_an_increment:
-        went = _MAIN_DRIVE_MM - usual + short_of_an_increment[0]
+        went = MAIN_DRIVE_MM - usual + short_of_an_increment[0]
         return Drive(drive.main_blows, went, None, SHORT)
     if short_of_a_test:
-        went = short_of_a_test[0] - _SEATING_DRIVE_MM
+        went = short_of_a_test[0] - SEATING_DRIVE_MM
         return Drive(drive.main_blows, went, None, SHORT)
     return None
 
@@ -755,11 +756,10 @@ def _with_a_length_in_the_last_cell(main_blows: int, length: float) -> Drive:
     The blows are those before it; the increment before it went that length,
     or the test, where the length is short of a whole test.
     """
-    whole_test = _SEATING_DRIVE_MM + _MAIN_DRIVE_MM
     went = (
-        length - _SEATING_DRIVE_MM
-        if _MAIN_DRIVE_MM < length < whole_test
-        else 2 * _USUAL_INCREMENT_MM + length
+        length - SEATING_DRIVE_MM
+        if MAIN_DRIVE_MM < length < WHOLE_TEST_MM
+        else 2 * USUAL_INCREMENT_MM + length
     )
     return Drive(round(main_blows - length), went, None, SHORT)
 

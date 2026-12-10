@@ -15,8 +15,11 @@ from geotech_extract.borehole.counts import says_refused
 from geotech_extract.borehole.increments import (
     BLOWS_OF_A_REFUSAL,
     COMPLETE,
+    MAIN_DRIVE_MM,
     NO_MAIN_DRIVE,
+    SEATING_DRIVE_MM,
     SHORT,
+    USUAL_INCREMENT_MM,
     Drive,
     read_drive,
 )
@@ -720,11 +723,10 @@ _INCREMENTS = re.compile(r"\d+(?:\s*[,/]\s*\d+){5}(?![\d.]|\s*[,/=+]\s*\d)")
 # ("50/75mm", "50 for 75 mm", and "50/75" without its unit).
 _OR_MORE = re.compile(r"\s*\+(?!\s*\d)")
 _FOR_A_LENGTH = re.compile(r"\s*(?:/|for)\s*\d+\s*mm", re.IGNORECASE)
-_LENGTH_WITHOUT_A_UNIT = re.compile(r"\s*/\s*(\d+)(?![\d.]|\s*(?:mm|cm|m)\b)")
 # "N=50/75" gives the blows for 75 mm where the count is that of a refusal,
 # 50 or more; after a smaller count the figure after the slash can be
 # another thing. A length of the whole main drive is no refusal.
-_MAIN_DRIVE_MM = 300
+_LENGTH_WITHOUT_A_UNIT = re.compile(r"\s*/\s*(\d+)(?![\d.]|\s*(?:mm|cm|m)\b)")
 # A line that holds blows and nothing else: "2/3//3/3/4/4", "(20,30 for
 # 50mm)", "450mm".
 _BLOWS = re.compile(r"(?=.*\d)(?:[\d\s/,()+.\-]|for|mm)+")
@@ -748,8 +750,6 @@ _PART_OF_A_DRIVE = re.compile(
     r"(?:(?:\(\s*)?for\s*|/\s*)?(?P<length>\d+)\s*mm|(?P<seated>//)|(?P<blows>\d+)",
     re.IGNORECASE,
 )
-_INCREMENT_MM = 75
-_SEATING_DRIVE_MM = 150
 # The logs write a seating drive before "//" as one figure (its whole 150
 # mm), two (75 mm each) or six (25 mm each).
 _FIGURES_OF_A_SEATING_DRIVE = (1, 2, 6)
@@ -870,7 +870,7 @@ def _refusal_as_written(
         mark is not None
         and mark.re is _LENGTH_WITHOUT_A_UNIT
         and int(match["blows"]) >= BLOWS_OF_A_REFUSAL
-        and int(mark[1]) < _MAIN_DRIVE_MM
+        and int(mark[1]) < MAIN_DRIVE_MM
     )
     if not (
         stopped_short
@@ -880,7 +880,7 @@ def _refusal_as_written(
             blow_count(count_line) or 0,
             mark is not None
             and mark.re is _LENGTH_WITHOUT_A_UNIT
-            and int(mark[1]) < _MAIN_DRIVE_MM,
+            and int(mark[1]) < MAIN_DRIVE_MM,
             [*above, after, *under],
             [*above, *under],
         )
@@ -974,7 +974,7 @@ def _the_total_of_the_main_drive_is_short(in_order: Sequence[str]) -> bool:
         spans.append((start, start + len(line)))
         start += len(line) + 1
     total = _A_TOTAL.search(" ".join(in_order))
-    if total is None or int(total["length"]) >= _MAIN_DRIVE_MM:
+    if total is None or int(total["length"]) >= MAIN_DRIVE_MM:
         return False
     drive, _blows = _drive_of(
         [
@@ -1038,16 +1038,16 @@ def _drive_of(lines: Sequence[str]) -> tuple[Drive | None, int]:
     if seated_at is not None and seated_at + 1 not in _FIGURES_OF_A_SEATING_DRIVE:
         return None, sum(blows)
     step = (
-        _SEATING_DRIVE_MM / (seated_at + 1)
+        SEATING_DRIVE_MM / (seated_at + 1)
         if seated_at is not None and seated_at > 0
-        else _SEATING_DRIVE_MM
+        else SEATING_DRIVE_MM
         if seated_at is None and len(found) == 3
-        else _INCREMENT_MM
+        else USUAL_INCREMENT_MM
     )
     lengths = [
         length
         if length is not None
-        else _SEATING_DRIVE_MM
+        else SEATING_DRIVE_MM
         if seated_at == 0 and place == 0
         else step
         for place, (_, length, _) in enumerate(found)
