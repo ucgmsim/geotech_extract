@@ -1,8 +1,19 @@
 """Azure's blob storage, asked for one blob by its signed link: a HEAD, a download.
 
-NZGD keeps each file as a blob in Azure's storage, and the API gives a
-signed link to each (``NzgdApi.files``), good for a few minutes.
-:class:`Blobs` asks for one blob by such a link, through a
+NZGD keeps each file as a blob in a file store, Azure's blob storage. This
+file asks the file store for one blob at a time: what it is
+(:meth:`Blobs.head`) or its bytes (:meth:`Blobs.download`). The fetch of a
+run downloads (``sync/fetch.py``), and ``gex sync verify`` asks with a HEAD
+(``sync/check.py``); each makes its :class:`Blobs` in ``sync/run.py`` or
+``sync/verify.py``. Change this file when the file store answers in another
+way: other headers, or other statuses. A file that cannot be had is not
+fetched, and the run goes on: the words of a :class:`BlobError` in the
+report begin ``GET <host>:`` or ``HEAD <host>:`` (the host only, no path),
+and come from here.
+
+The details follow. The API gives a signed link to each blob
+(``NzgdApi.files``), good for a few minutes. :class:`Blobs` asks for one
+blob by such a link, through a
 :class:`~geotech_extract.sync.transport.Transport`: what it is
 (:meth:`Blobs.head`: its length, its ETag and, for most data files but not
 for PDFs, its MD5), or its bytes (:meth:`Blobs.download`, into a file the
@@ -14,10 +25,11 @@ A link is checked before it is asked for, the one given and each one
 a plain host (a host name or an address, with a port from 1 to 65535 if it
 names one; no user, no ``%``, nothing else). A link that fails, or a request
 the transport cannot send (its ``Unsendable``), is :class:`BlobError` (``the
-link cannot be asked for``), without counting in the row of failures below:
-it is that file's failure, not the server's. So is a link that names the
-API's own host (``api.nzgd.org.nz``, whatever its case and port): a request
-there would not be counted by the API's limiter, so it is not made.
+link cannot be asked for``), and does not count as a failure in a row (see
+below): it is that file's failure, not the server's. So is a link that
+names the API's own host (``api.nzgd.org.nz``, whatever its case and port):
+a request there would not be counted by the API's limiter, so it is not
+made.
 
 What an answer means, to either:
 
@@ -35,25 +47,26 @@ What an answer means, to either:
   failures in a row of the :class:`Blobs`, at most 300) and asks again. The
   fifth such failure in a row of one call gives that file up
   (:class:`BlobError`, ``no good answer in five tries``): one blob that
-  always fails is passed by. The tenth in a row of a :class:`Blobs`, over
-  all its calls, is :class:`~geotech_extract.sync.errors.FailuresInARow`: an
-  outage, the one stop here, met within two files. The row ends at an
-  answer had whole: a HEAD's 200, a download's 200 or 206 read to its end,
-  a 404.
+  always fails is passed by. The tenth failure in a row of a :class:`Blobs`,
+  over all its calls, is :class:`~geotech_extract.sync.errors.FailuresInARow`:
+  the file store is down. It is the only stop that this file raises, and,
+  as a call gives its file up at the fifth, it comes within two files. The
+  failures in a row end at an answer had whole: a HEAD's 200, a download's
+  200 or 206 read to its end, a 404.
 - Any other status is :class:`BlobError`.
 
 A download writes the body into ``part``, a megabyte at a time, and takes
 its SHA-256 and MD5 as it writes. A body that ends short of its length, or
-breaks off, is a failure of the row: it waits as a 5xx does, then asks for
-the rest (``Range: bytes=<have>-``, ``If-Match: <etag>``). A 206 of that
-range and of the first answer's ETag is added on; a 200 (the range not
-honoured), a 412 or a 206 of another ETag (the blob has changed) begins
-again from nothing, without conditions. The blob may change once in a
-download; seen to change again, it is :class:`BlobError` (``the blob
-changes while it is read``). A 206 of another range is :class:`BlobError`.
-When all of it is there and the 200 gave an MD5 that ours is not, the
-download begins again from nothing, once; the second time it is
-:class:`BlobError`.
+breaks off, is a failure, counted in the failures in a row: it waits as a
+5xx does, then asks for the rest (``Range: bytes=<have>-``, ``If-Match:
+<etag>``). A 206 of that range and of the first answer's ETag is added on;
+a 200 (the range not honoured), a 412 or a 206 of another ETag (the blob
+has changed) begins again from nothing, without conditions. The blob may
+change once in a download; seen to change again, it is :class:`BlobError`
+(``the blob changes while it is read``). A 206 of another range is
+:class:`BlobError`. When all of it is there and the 200 gave an MD5 that
+ours is not, the download begins again from nothing, once; the second time
+it is :class:`BlobError`.
 
 A request carries no header but ``Range`` and ``If-Match``, on a request
 for the rest. The words of every error and log line are
@@ -234,7 +247,7 @@ class _Call:
 
         Such a link would fail as no answer every time, and the tenth would
         stop the run at the same file each time: it is this file's failure,
-        not the server's, and is not counted in the row.
+        not the server's, and is not counted in the failures in a row.
 
         Raises
         ------
@@ -295,7 +308,7 @@ class _Call:
         self._failures.wait(self.say(kind))
 
     def ended(self) -> None:
-        """End the row of failures, the call's and the :class:`Blobs`': an answer was had whole."""
+        """End the failures in a row, the call's and the :class:`Blobs`': an answer was had whole."""
         self._failures.end()
         self._tries = 0
 
@@ -493,11 +506,12 @@ class Blobs:
         """Download a blob into a file, whole (``GET``).
 
         ``part`` is made when the first 200 arrives (whatever was at its
-        name is removed first, a link never followed), and is cut to nothing
-        when a later 200 begins again. Once all of the blob is there, it is
-        flushed to disk (``os.fsync``) and closed. A blob of length 0 leaves
-        it empty. If the download fails, ``part`` is left with what it has.
-        Nothing but ``part`` is written.
+        name is removed first; a symbolic link there is removed, not
+        followed), and is cut to nothing when a later 200 begins again.
+        Once all of the blob is there, it is flushed to disk (``os.fsync``)
+        and closed. A blob of length 0 leaves it empty. If the download
+        fails, ``part`` is left with what it has. Nothing but ``part`` is
+        written.
 
         Parameters
         ----------
@@ -630,19 +644,33 @@ class Blobs:
                 unsent = True
             if unsent:
                 raise BlobError(call.say("the link cannot be asked for"))
+            # Six cases, tested in this order: a case is tested only when
+            # none above it holds, so the order matters.
             if broke and not whole:
+                # 1. No answer, or the body broke off before all of it was
+                # read: a failure. (A body read whole goes on below.)
                 call.failed("broken off" if reading else "no answer")
             elif status == 412 and body.etag is not None:
+                # 2. A 412 to a request for the rest: the blob has changed.
+                # Ask for all of it next.
                 call.changed()
                 _log.info("%s; beginning again from nothing", call.say("412"))
                 body.etag = None
             elif status not in (200, 206):
+                # 3. Any other answer that is not the blob: a 403, a 404, a
+                # 429, a 5xx, or a status not expected.
                 call.take_another_status(status)
             elif not reading:
-                pass  # a 206 of another ETag: nothing read; all of it asked for next
+                # 4. A 206 of another ETag (see _begin): nothing was read, and
+                # all of the blob is asked for next.
+                pass
             elif not whole:
+                # 5. The body ended short of its length: a failure. Ask for
+                # the rest next.
                 call.failed("ended short of its length")
             else:
+                # 6. All of the blob is written: check its MD5, then give it,
+                # or begin again from nothing.
                 call.ended()
                 if not body.md5_differs():
                     body.finish()
