@@ -1081,4 +1081,30 @@ def test_a_gzip_file_that_is_not_whole_cannot_be_compared(
     result = _compare(before, after)
 
     assert result.exit_code == 2
-    assert result.stderr.startswith(f"Error: {path} is not a whole gzip file")
+    assert result.stderr == f"Error: {path} is not a whole gzip file\n"
+
+    # The words of the error never hold what the file holds, here its first bytes.
+    path.write_bytes(b"Ottoline Quibble")
+
+    result = _compare(before, after, "--no-values")
+
+    assert result.exit_code == 2
+    assert result.stderr == f"Error: {path} is not a whole gzip file\n"
+
+
+def test_a_parquet_file_broken_inside_differs_by_its_bytes(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    before, after = _copies(practice_built, tmp_path)
+    path = after / "results" / "cpt_trace" / "1.parquet"
+    content = bytearray(path.read_bytes())
+    content[10] ^= 0xFF  # a byte of the header of the first page
+    path.write_bytes(bytes(content))
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    size = len(content)
+    assert f"  cpt_trace/1.parquet: bytes differ (A {size}, B {size})" in (
+        result.output.splitlines()
+    )

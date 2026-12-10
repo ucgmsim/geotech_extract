@@ -133,8 +133,10 @@ def compare(
     except OSError as error:
         # Only the name of the file and the words of the system: never what
         # the file holds.
-        where = error.filename or "a file of the results"
-        raise CompareError(f"{where} cannot be read: {error.strerror}") from error
+        words = f"{error.filename or 'a file of the results'} cannot be read"
+        if error.strerror:
+            words += f": {error.strerror}"
+        raise CompareError(words) from error
 
 
 def _leads_to_nothing(path: Path) -> str:
@@ -683,7 +685,8 @@ def _decompressed_block(file: gzip.GzipFile, path: Path) -> bytes:
     try:
         return file.read(_BLOCK)
     except (gzip.BadGzipFile, EOFError, zlib.error) as error:
-        raise CompareError(f"{path} is not a whole gzip file: {error}") from error
+        # Not the words of the error: they can quote the first bytes of the file.
+        raise CompareError(f"{path} is not a whole gzip file") from error
 
 
 def _describe(kind: str, name: str, path_a: Path, path_b: Path, values: bool) -> str:
@@ -753,12 +756,16 @@ def _read_parquet(path: Path) -> pd.DataFrame | None:
     Returns
     -------
     pandas.DataFrame or None
-        Its table; None if it is not a Parquet file.
+        Its table; None if it is not a Parquet file, or a broken one.
     """
     try:
         return pd.read_parquet(path)
     except ValueError:  # not a Parquet file
         return None
+    except OSError as error:
+        if error.errno is not None:  # the system could not read the file
+            raise
+        return None  # pyarrow found it broken inside
 
 
 def _read_table(path: Path) -> pd.DataFrame | None:
@@ -785,7 +792,8 @@ def _read_table(path: Path) -> pd.DataFrame | None:
     except ValueError:  # empty, or not a table, or not text
         return None
     except (gzip.BadGzipFile, EOFError, zlib.error) as error:
-        raise CompareError(f"{path} is not a whole gzip file: {error}") from error
+        # Not the words of the error: they can quote the first bytes of the file.
+        raise CompareError(f"{path} is not a whole gzip file") from error
 
 
 def _shown(value: object) -> str:
