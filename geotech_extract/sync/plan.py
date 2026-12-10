@@ -1,20 +1,39 @@
-"""A run's plan: the safeguards it may trip, its file and its summary.
+"""A run's plan: the safeguards it may trip, its file ``plan.tsv``, and its summary.
 
-A plan is the list of actions :func:`~geotech_extract.sync.compare.compare`
-gives. Before a run carries one out, :func:`findings` tells whether it
-looks wrong: one line for each safeguard it trips, in a fixed order, each
-giving the number found and the limit, or the configured type of which no
-record is listed. A run that carries its plan out stops at such a plan for a
-person to look; ``--allow-large-plan``, given to a later call, carries out
-the plan an earlier call wrote and stopped at (``sync/take_up.py``). A
-plan-only run is not stopped: its report names the findings. The limits that can be
-set are under ``[source.sync]`` in the configuration (:func:`limits_of`);
+A plan is the list of actions that :func:`~geotech_extract.sync.compare.compare`
+gives: files to fetch, to rename and to take to the archive, and records to
+mark. In phase ``PLAN``, ``sync/run.py`` calls :func:`findings` to check the
+plan against the safeguards, :func:`write_plan` (through
+``common.write_plan_and_report``) to write ``plan.tsv``, and :func:`read_plan`
+to read the plan an earlier call wrote. ``sync/report.py`` calls
+:func:`summary`.
+
+**The safeguards.** Before a run carries out a plan, :func:`findings` tells
+whether it looks wrong: one line for each safeguard it trips, in a fixed
+order, each giving the number found and the limit, or the configured type of
+which no record is listed. The code calls these lines *findings*. They are
+not the findings of the glossary, which are values read in a source file. A
+run that carries its plan out stops at such a plan, for a person to look;
+``--allow-large-plan``, given to a later call, carries out the plan that an
+earlier call wrote and stopped at (``sync/take_up.py``). A plan-only run is
+not stopped: its report names the safeguards tripped. The limits that can
+be set are under ``[source.sync]`` in the configuration (:func:`limits_of`);
 the others allow none.
 
-The plan's file is UTF-8 text, one line an action, its fields separated by
-tabs, under the header ``seq kind record file_id from to reason``; a field
+**The plan's file** is UTF-8 text, one line an action, its fields separated
+by tabs, under the header ``seq kind record file_id from to reason``; a field
 that is None is empty. :func:`write_plan` writes it whole or not at all, and
 :func:`read_plan` reads it back.
+
+**When you would change this file:** to add a safeguard, or a field of the
+plan. A new safeguard also needs its words in the README and a heading in
+section 2 of ``docs/tasks/recover-a-stopped-sync.md``; a new limit that can
+be set also goes into ``_SYNC_LIMITS`` of ``config.py``, which checks the
+configuration. **Be careful:** :func:`read_plan` must read back exactly what
+:func:`write_plan` wrote, action for action, because ``--allow-large-plan``
+compares the two. The words of the safeguards are stored, in ``report.txt``
+and in the store's events: do not change them. The tests are in
+``tests/sync/test_plan.py``.
 """
 
 import dataclasses
@@ -42,14 +61,26 @@ _REASON_ORDER = {reason: position for position, reason in enumerate(compare.REAS
 class Limits:
     """How much a plan may do before a run stops at it.
 
-    A limit of 0 allows none.
+    A limit of 0 allows none. Each limit can be set under ``[source.sync]``
+    in the configuration.
+
+    Where the defaults come from: the three were chosen by hand in the
+    design of the sync, in December 2026, as numbers far above what a week
+    of NZGD's changes brings, and far below a change of the whole source. No
+    study is recorded. The first run on the real data was far above them,
+    and a person read its plan before it was carried out.
 
     Attributes
     ----------
     max_archived_files : int
         The most files a plan may take to the archive.
     max_records_gone : int
-        The most records a plan may mark as no longer listed.
+        The most records a plan may mark as no longer listed. It has a
+        second use, in phase ``COMPARE``: if more known records are missing
+        from the listing than this, none is asked for, the listing is in
+        doubt, and the run is ended
+        (``run.py::_Running._ask_for_the_missing``,
+        :class:`~geotech_extract.sync.errors.ListingInDoubt`).
     max_fetched_files : int
         The most files a plan may fetch; so that a full download is never
         begun by accident.
@@ -112,7 +143,7 @@ def findings(
     free_bytes: int,
     listed_of_type: Mapping[str, int],
 ) -> list[str]:
-    """Tell which safeguards a plan trips.
+    """Tell which safeguards a plan trips, one line each (the code's findings).
 
     Parameters
     ----------
@@ -164,6 +195,11 @@ def findings(
             f"records no longer listed: {gone}, more than the limit of"
             f" {limits.max_records_gone} (source.sync.max_records_gone)"
         )
+    # The limit 0 is fixed; the configuration cannot set it. Any record with
+    # files in the mirror that left the configured types trips it: the plan
+    # would take all its files to the archive, and a typo in source.types is
+    # the usual cause. The choice of 0 was set in the design; no study is
+    # recorded.
     if left:
         lines.append(
             "records with files in the mirror that left the configured types:"
@@ -174,6 +210,10 @@ def findings(
         for record_type, count in listed_of_type.items()
         if count == 0
     )
+    # The limit 0 is fixed here too. Any held file lost without a copy trips
+    # it: a held file that the plan would take out of the mirror, but that is
+    # not in its folder (compare.HELD_FILE_LOST). The choice of 0 was set in
+    # the design; no study is recorded.
     if lost:
         lines.append(
             "held files lost without a copy (not in the mirror and no longer"
@@ -184,6 +224,10 @@ def findings(
             f"files to fetch: {fetched}, more than the limit of"
             f" {limits.max_fetched_files} (source.sync.max_fetched_files)"
         )
+    # The disk of the source's folder must have at least twice as many bytes
+    # free as the plan fetches, by the sizes that the listing gives (a size
+    # not given counts 0: run.py::_bytes_to_fetch). The factor 2 was set in
+    # the design; no study is recorded.
     if free_bytes < 2 * bytes_to_fetch:
         lines.append(
             f"bytes free: {free_bytes}, fewer than the {2 * bytes_to_fetch} the plan"
@@ -231,6 +275,14 @@ def _field(seq: int, name: str, value: str | None) -> str:
 
 def write_plan(path: Path, actions: Sequence[Action]) -> None:
     """Write a plan's file, whole or not at all.
+
+    The columns ``from`` and ``to`` of the file hold the action's ``source``
+    and ``target``: paths relative to the source's folder, ``<root>/nzgd/``,
+    such as ``mirror/<NZGD id>/<file>``. A field is empty where the action
+    has none: ``from`` of a fetch (the file comes from NZGD), ``to`` of an
+    archive (the file goes to its place in the archive, which
+    ``apply.archive_place`` gives when the plan is carried out), and both of
+    a mark. :func:`read_plan` must read back exactly what this writes.
 
     Parameters
     ----------
@@ -342,6 +394,10 @@ def summary(actions: Sequence[Action]) -> list[str]:
     if not actions:
         return ["no actions"]
     counts = Counter((action.kind, action.reason) for action in actions)
+    # Each item is ((kind, reason), count): item[0][0] is the kind and
+    # item[0][1] the reason. They are sorted by the kind's place in
+    # model.KIND_ORDER, then by the reason's place in compare.REASONS, then by
+    # the reason's words; a kind or a reason not known goes last.
     ordered = sorted(
         counts.items(),
         key=lambda item: (
