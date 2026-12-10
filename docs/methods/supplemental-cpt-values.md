@@ -22,9 +22,10 @@ rules that were given up.
 
 1. **A value is read only beside a listed label, in the place that goes with the label.** The
    whole cell must be the label, apart from its case, its spaces and a closing colon. The value
-   is the next filled cell to the right (at most three columns on), the cell under it, or the rest
-   of the label's own cell. Free text is read only by listed wordings: under a label of remarks,
-   or as a cell that is one sentence giving an estimated or assumed level.
+   is the next filled cell to the right (at most three columns on; four for one label), the cell
+   under it, or the rest of the label's own cell. Free text is read only by listed wordings: under
+   a label of remarks, in the place of a level's value, or as a cell that is one sentence giving
+   an estimated or assumed level.
    - **Why:** the older code searched each sheet for words such as "water" and took a number near
      them. Its numbers agreed with a plain reading by label in 95% to 99.7% of files; its faults
      were of meaning, because a match of a word does not know what the cell is.
@@ -51,8 +52,9 @@ rules that were given up.
    figure is `estimated` or `assumed` and is kept apart, as the assumed groundwater level.
    - **Why:** an assumed level is not a reading. Of about 7,500 such levels counted on 25 November
      2026, a third are exactly 2.0 m.
-   - **Evidence:** 9,604 sheets hold an assumed or estimated level; the search had stored 8,367
-     of them as groundwater levels (CHANGELOG, counted in sheets of the 55,894 CPT records).
+   - **Evidence:** 9,604 sheets hold an assumed or estimated level. The search had stored 8,367
+     such levels as groundwater levels; 7,529 of them are the same now, and 838 are gone (677 of
+     them a 0, which is not read) (CHANGELOG, counted in sheets of the 55,894 CPT records).
    - **Where:** `geotech_extract/cpt/supplemental_choice.py::choose`.
 4. **What a field holds before anything is entered is not a value.** A level of 0 is kept only
    where the sheet shows it was measured. Under a field of a logging program, exactly 30, 60 or
@@ -61,8 +63,7 @@ rules that were given up.
      value; the program that writes an origin of `unknown` puts the depth of the hole in the level.
    - **Evidence:** 7,175 sheets no longer hold a 0 as their level, and 29 no longer hold a number
      where the sheet gives no level (CHANGELOG). Beside an origin of `unknown`, all 9 levels equal
-     the depth of the hole (commit b79f3ff). The older code took 30, 60 and 100 m as "no water"
-     too (commit 901eba4).
+     the depth of the hole (commit b79f3ff).
    - **Where:** `geotech_extract/cpt/supplemental.py::_DEFAULTS_M`;
      `geotech_extract/cpt/supplemental_labels.py::ORIGIN_UNKNOWN`.
 5. **The depth at which a hole collapsed is a value of its own, not a groundwater level.**
@@ -84,11 +85,11 @@ rules that were given up.
    whose cell of origin is not understood.
    - **Why:** the logger's level field often holds the depth of the test; a sounding starts at its
      predrill; the values of several soundings cannot be told apart.
-   - **Evidence:** of the levels of 1 m or more under `Waterlevel:`, 131 of 1,132 equal the end of
-     a trace within 0.1 m, and 35 of the other 1,012 lie within 5% above it; under every other label
-     fewer than 1 in 100 do. Of the 33 predrills at or beyond the end of their trace, 22 are of 0.8
-     to 3.0 m, the others 6 m or more, none between (25 November 2026). The CHANGELOG counts 186
-     levels and 23 predrills no longer stored for these rules.
+   - **Evidence:** in a run of 25 November 2026, of the 1,153 levels of 1 m or more under
+     `Waterlevel:` in a file with a trace, 141 lay within 0.1 m of the end of a trace, 35 of the
+     other 1,012 between that and 5% above it, and 10 below it: 186 in all. Under every other label
+     fewer than 1 in 100 did. Of the 33 predrills at or beyond the end of their trace, 22 are of 0.8
+     to 3.0 m, the others 6 m or more, none between. The CHANGELOG counts 23 predrills refused.
    - **Where:** `geotech_extract/cpt/supplemental_labels.py::MAY_HOLD_THE_DEPTH_OF_THE_TEST`;
      `geotech_extract/cpt/supplemental.py::_NEAR_THE_END` and `_SHALLOW_PREDRILL_M` there.
 8. **One value of each is chosen by a stated rule.** A level is measured before derived before
@@ -106,10 +107,9 @@ rules that were given up.
 
 ## Tried and not kept
 
-- **Mending the word search:** each fault found was the same fault, a word matched without
-  knowing what the cell is.
-- **The search kept as a fallback where no label is found:** a value of the fallback cannot be told
-  from a wrong one, such as the number in a rig's name.
+- **Mending the word search, or keeping it as a fallback where no label is found** (considered in
+  the design and not chosen): each fault was a word matched without knowing what the cell is, and
+  a value of a fallback cannot be told from a wrong one, such as the number in a rig's name.
 - **Every level of 20 m or more under a program's field taken for a default:** it dropped 25 levels
   that people had typed. Only the exact defaults are dropped now.
 - **Every predrill at or beyond the end of its trace refused:** 22 of those 33 are of 0.8 to 3.0 m,
@@ -124,16 +124,17 @@ rules that were given up.
 ## What it cannot do
 
 - AGS and GEF files are not read for these values. 23 of 24,220 AGS files that NZGD digitised fill
-  their water level (25 November 2026); 589 AGS files state a predrill depth in records with no
-  predrill finding (5 December 2026); GEF files state values in 18 records.
+  their water level (25 November 2026; the trace page's 24,224 is a count of the day before);
+  589 AGS files state a predrill depth in records with no predrill finding (5 December 2026);
+  GEF files state values in 18 records.
 - A label or a wording that is not listed is missed until it is listed.
 - 124 soundings of two pushes with different predrills give none; a remark split over two cells
   is not read (3 sheets) (25 November 2026).
+- A predrill depth that no other file of the sounding disputes is kept, also where the trace shows
+  firm ground above it: 897 stored depths (5 December 2026).
 - A true level near the end of its sounding is refused under `Waterlevel:`. By the rate of the
-  other labels, about 5 of the 131 within 0.1 m of the end, and about 3 of the 35 within 5% above
-  it, are true levels (25 November 2026).
-- Where one sheet calls a level estimated and another sentence calls the same depth measured,
-  both are kept (9 records, 26 November 2026).
+  other labels, about 5 of the 141 refused within 0.1 m of the end, and about 3 of the 35 within
+  5% above it, are true levels (25 November 2026).
 
 ## Decisions
 
@@ -149,17 +150,24 @@ rules that were given up.
   written as heights is a depth (488 findings); words of a dry hole give `not encountered`; a
   reason only from listed words of a cause; inputs to an analysis left unread; values over 100 m,
   side by side, or in rows of several soundings refused; ties broken by file order.
+- Up to 5 December 2026: each limit that a comment says was set by hand (no study of its value),
+  among them the area ratio of 0.3 to 1.
 
 **Decided by the coding assistant and weighed by nobody:**
 - 25 November 2026: an assumed level of 0 is not stored (96 sheets cannot be told from a blank);
   `target depth not reached` is a class of its own; a named area ratio before a program's factor;
-  only the exact defaults dropped; the 95% rule of `Waterlevel:`; the 5 m limit of a predrill;
-  the last push of a log gives the reason; the hydrostatic line is `assumed`.
+  in the reader, before curation, a predrill that is not 0 before a 0 (the author's decision of
+  5 December is about curation only); only the exact defaults dropped; the 95% rule of
+  `Waterlevel:`; the 5 m limit of a predrill; the last push of a log gives the reason; the
+  hydrostatic line is `assumed`.
 - 26 November 2026: a level beside an origin of `unknown` is not stored; a collapse depth of 0
-  in a sentence gives nothing; a level marked as water met is `stated`.
-- The area ratio of 0.3 to 1 and the other limits that the code says were set by hand.
+  in a sentence gives nothing; a level marked as water met is `stated`; words of a collapsed,
+  dry hole say that no water was met; the label of other testing gives no reason; a level that
+  one cell calls estimated and another measured is kept both ways (9 records).
 
-**Carried over from the earlier code** (the author wrote it; the reason is not recorded, and
-nobody weighed the rule again when this package was made):
-- The defaults 30, 60 and 100 m of a program's field: the older code took them, written
-  negative, as "no water" (commit 901eba4).
+**Carried over from the earlier code** (the author wrote that code before this package; nobody
+weighed the rule again when this package was made; the author has said that its rules are not
+decisions to preserve, so a maintainer may change these with less fear):
+- The defaults 30, 60 and 100 m of a program's field (commit 901eba4 took them, written negative,
+  as no water; it records no reason). This package's comment says a field holds them until
+  something is entered.
