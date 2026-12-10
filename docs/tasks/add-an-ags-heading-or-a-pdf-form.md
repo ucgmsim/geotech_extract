@@ -125,7 +125,7 @@ names of files can hold names of people.
 
 Step 3 of each part asks you to keep a copy before you change anything.
 If `my-workspace-before` is there from another part, remove it first with
-rm -r my-workspace-before. Then:
+`rm -r my-workspace-before`. Then:
 
 ```bash
 mkdir my-workspace-before
@@ -200,9 +200,10 @@ drive.
 UserWarning: Record 3: its AGS file could not be mined (KeyError: "['GEOL_DESC'] not in index"). Nothing of it is kept: ...
 ```
 
-On the real data, search the log of `gex extract` (step 10 of
-[Run a sync and a build](run-a-sync-and-a-build.md#part-2-build-the-databases))
-for `could not be mined` and for `no SPT test is kept`.
+On the real data, search the log of `gex extract` in the workspace of the
+last build (a file in its `logs/` folder, if the step was started as
+[Long steps and a closed terminal](run-a-sync-and-a-build.md#long-steps-and-a-closed-terminal)
+shows) for `could not be mined` and for `no SPT test is kept`.
 
 **The record's own hole is not found.** Where the `ISPT` and `GEOL` groups
 of a file name several holes, the stage looks for the record's own hole in
@@ -216,8 +217,8 @@ as the comment above
 ### 2. Find where the heading is named
 
 The text at the top of `geotech_extract/borehole/ags_miner.py` is the map:
-where each group and heading that the stage reads is named. No list holds
-other names of a heading. So:
+where each group and heading that the stage reads is named. Until you add
+one (step 3), no list holds other names of a heading. So:
 
 - Another name of a heading of the map, as `ISPT_N` of `ISPT_NVAL`: give
   it the name of the map as the file is read (step 3).
@@ -315,8 +316,9 @@ workspace, take your lines and your test out again at the end.
 To try this on the practice workspace, write the log of record 4 again,
 with each count written `N: 12` in place of `N = 12`. In the folder of the
 repository, save these lines as `make_the_log.py`, set `LOG` to the full
-path of `my-workspace/files/4/log_4.pdf`, and run them with uv run python
-make_the_log.py:
+path of `my-workspace/files/4/log_4.pdf`, and run them with
+`uv run python make_the_log.py`. Then delete `make_the_log.py`: it does not
+belong in the repository. The lines:
 
 ```python
 from pathlib import Path
@@ -388,8 +390,9 @@ of a count:
 
 Run the test again, then `uv run pytest tests/borehole`. A pattern decides
 for every line of every log: with the colon, a line `S: 3`, the third
-sample, is read as a count too. Read "Be careful" at the top of the file
-before you change it.
+sample, is read as a count too. So is a northing written `N: 5179876`.
+Add such lines to the test as cases that must give None. Read "Be careful"
+at the top of the file before you change it.
 
 ### 4. Check the form
 
@@ -522,12 +525,10 @@ gives its ids for good.
    Before you paste these lines into a message, an issue or a chat with an
    assistant, run the command again with `--no-values`.
 3. Build again: `gex build-db my-workspace`, then `gex curate my-workspace`.
-   In the line `as_extracted.db: Summary(...)`, `retired` counts every id
-   in the registry that this build does not hold: ids retired by this
-   build or by any build before it. It must be the number that the build
-   before your change printed (0 on the practice workspace): the number of
-   rows of the table `retired_id` in
-   `my-workspace-before/databases/as_extracted.db`.
+   In the line `as_extracted.db: Summary(...)`, `retired` must not grow:
+   it must be the number that the build before your change printed (0 on
+   the practice workspace), which is the number of rows of the table
+   `retired_id` in `my-workspace-before/databases/as_extracted.db`.
 4. Compare `curated.db`, then `as_extracted.db`, with the copy, with the
    script compare_databases.py of [step 8 of the column
    recipe](add-a-column-name-or-layout.md#8-check-the-sheet-its-columns-and-that-nothing-else-changed).
