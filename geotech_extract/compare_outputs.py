@@ -61,7 +61,7 @@ SHOWN = 20
 names of files that a line lists. The others are counted."""
 
 VALUES_SHOWN = 3
-"""The most differences (cells, or leaves of a JSON file) shown for one file.
+"""The most differences (cells, or values of a JSON file) shown for one file.
 The others are counted."""
 
 KIND_OF = {
@@ -682,7 +682,7 @@ def _decompressed(path: Path) -> bytes:
 def _describe(kind: str, name: str, path_a: Path, path_b: Path, values: bool) -> str:
     """Say how two files of the same name differ.
 
-    A statement and a JSON file are described by their leaves, a Parquet
+    A statement and a JSON file are described by their values, a Parquet
     file and a CSV file by their rows, columns and cells; another file, or
     one that cannot be read in its form, by its size.
 
@@ -1178,13 +1178,13 @@ def _compare_rows(
     }
 
 
-def _leaves(value: object, path: str, leaves: dict[str, str]) -> None:
-    """Add each leaf of a JSON value to ``leaves``, by its path.
+def _values_by_path(value: object, path: str, found: dict[str, str]) -> None:
+    """Add each value of a JSON value that holds no other to ``found``, by its path.
 
-    A leaf is a value that holds no other: a number, a text, true, false,
-    null, or an empty list or object. Its path names the keys and the
-    places in lists that lead to it: ``/tests/0/n_value``. The function
-    calls itself for each value inside a list or an object.
+    A value that holds no other is a number, a text, true, false, null, or
+    an empty list or object. Its path names the keys and the places in lists
+    that lead to it: ``/tests/0/nval``. The function calls itself for each
+    value inside a list or an object.
 
     Parameters
     ----------
@@ -1192,17 +1192,17 @@ def _leaves(value: object, path: str, leaves: dict[str, str]) -> None:
         The value, as ``json.loads`` gives it.
     path : str
         The path of the value; empty for the whole file.
-    leaves : dict of str to str
-        Where each leaf is added, as JSON text (``"trace"``, ``12``).
+    found : dict of str to str
+        Where each value is added, as JSON text (``"trace"``, ``12``).
     """
     if isinstance(value, dict) and value:
         for key, item in value.items():
-            _leaves(item, f"{path}/{key}", leaves)
+            _values_by_path(item, f"{path}/{key}", found)
     elif isinstance(value, list) and value:
         for place, item in enumerate(value):
-            _leaves(item, f"{path}/{place}", leaves)
+            _values_by_path(item, f"{path}/{place}", found)
     else:
-        leaves[path or "/"] = json.dumps(value, ensure_ascii=False)
+        found[path or "/"] = json.dumps(value, ensure_ascii=False)
 
 
 def _json_text(path: Path, left_out: tuple[str, ...]) -> str | None:
@@ -1259,14 +1259,14 @@ def _same_statement(path_a: Path, path_b: Path) -> bool:
 def _describe_json(
     path_a: Path, path_b: Path, values: bool, left_out: tuple[str, ...]
 ) -> str:
-    """Say how two JSON files differ: their first leaves that differ, by path.
+    """Say how two JSON files differ: their first values that differ, by path.
 
     Parameters
     ----------
     path_a, path_b : Path
         The file in A and in B.
     values : bool
-        False to name each leaf that differs without its values.
+        False to name the path of each value that differs, without the value.
     left_out : tuple of str
         The keys at the top of the files that are not compared.
 
@@ -1281,20 +1281,25 @@ def _describe_json(
     text_b = _json_text(path_b, left_out)
     if text_a is None or text_b is None:
         return _bytes_differ(path_a, path_b)
-    leaves_a = {}
-    leaves_b = {}
-    _leaves(json.loads(text_a), "", leaves_a)
-    _leaves(json.loads(text_b), "", leaves_b)
+    by_path_a = {}
+    by_path_b = {}
+    _values_by_path(json.loads(text_a), "", by_path_a)
+    _values_by_path(json.loads(text_b), "", by_path_b)
     found = {"shown": [], "more": {}}
     noun = ("value", "values")
-    for path, leaf in leaves_a.items():
-        if path not in leaves_b:
-            _add(found, f"{path} (only in A)" + (f": {leaf}" if values else ""), noun)
-        elif leaf != leaves_b[path]:
-            _add(found, f"{path}: {leaf} -> {leaves_b[path]}" if values else path, noun)
-    for path, leaf in leaves_b.items():
-        if path not in leaves_a:
-            _add(found, f"{path} (only in B)" + (f": {leaf}" if values else ""), noun)
+    for path, value_a in by_path_a.items():
+        value_b = by_path_b.get(path)
+        if value_b is None:
+            _add(
+                found, f"{path} (only in A)" + (f": {value_a}" if values else ""), noun
+            )
+        elif value_a != value_b:
+            _add(found, f"{path}: {value_a} -> {value_b}" if values else path, noun)
+    for path, value_b in by_path_b.items():
+        if path not in by_path_a:
+            _add(
+                found, f"{path} (only in B)" + (f": {value_b}" if values else ""), noun
+            )
     parts = _found_parts(found)
     if not parts and text_a != text_b:
         # A list made an object with the keys "0", "1", ..., or a key that
@@ -1336,7 +1341,7 @@ def _chosen_records(folder: Path) -> dict | None:
         raise CompareError(
             f"{path} cannot be read as a file of chosen records"
         ) from error
-    if not isinstance(chosen, dict) or not _whole_numbers(chosen.get("records")):
+    if not isinstance(chosen, dict) or not _is_list_of_ids(chosen.get("records")):
         raise CompareError(f"{path} names no list of chosen records")
     if not chosen["records"]:
         raise CompareError(f"{path} names no chosen record")
@@ -1357,7 +1362,7 @@ def _chosen_records(folder: Path) -> dict | None:
     return chosen
 
 
-def _whole_numbers(value: object) -> bool:
+def _is_list_of_ids(value: object) -> bool:
     """Say whether a value of a JSON file is a list of whole numbers.
 
     Parameters
