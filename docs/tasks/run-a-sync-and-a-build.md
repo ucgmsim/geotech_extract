@@ -1030,6 +1030,32 @@ What to do: run the step that the message names. For
 `gex restore-registry`, read
 [The registry of ids is missing](#the-registry-of-ids-is-missing) instead.
 
+#### `results/record_index.csv.gz is not a whole gzip file`
+
+Also `results/record_index.csv.gz is empty`. Both go on
+`it is cut short or damaged`. This comes from `gex index`, `gex extract`
+and `gex summary`. `gex build-db` says
+[there is no statement of what the record index at <path> was made from](#there-is-no-statement-of-what-the-record-index-at-path-was-made-from)
+instead.
+
+Usual cause: the record index was damaged after `gex index` wrote it, for
+example by a copy of the workspace that stopped part way.
+
+What to do: move the file out of the folder `results`, then run
+`gex index "$NEW"`, which writes it anew. Then run the step that refused
+again, if it was not `gex index`. Run `gex extract "$NEW"` only if a step
+then asks for it. The same catalog gives the same index, so the results
+of `gex extract` still hold. Where the catalog changed since the index was
+made, `gex build-db` and `gex summary` refuse the new index, and their
+messages name `gex extract`.
+
+From `gex index`, the message ends as every refusal of `gex index` does:
+the statement of the record index was removed. With
+`--new-location-assignments`, the run also began a file of location
+assignments that holds no record: read
+[--new-location-assignments was given](#--new-location-assignments-was-given-but-there-are-already-location-assignments-at)
+before you run `gex index` again.
+
 #### `the lock <root>/nzgd/state/lock cannot be held shared now`
 
 The message goes on `it is held by gex sync run ...`. This comes from
@@ -1087,6 +1113,44 @@ What to do: fix `root` in `$NEW/config.toml`.
 Usual cause: a file named under `[context]` was moved.
 
 What to do: fix the path in `$NEW/config.toml`.
+
+#### `state/investigation_catalog.csv.gz is not a whole gzip file`
+
+Also `... is empty`. Both go on `it is cut short or damaged`. For a
+catalog that `investigation_catalog` names, the message begins with its
+folder and its name instead.
+
+Usual cause: the catalog was damaged after the sync wrote it, for example
+by a copy that stopped part way.
+
+What to do: stop, and tell the person who looks after the data. Where the
+sync wrote the catalog, the next run of the sync that ends as done writes
+it anew ([Part 1](#part-1-bring-the-mirror-up-to-date)). A run with
+`--plan-only` does not. Then run `gex index "$NEW"` again.
+
+The message ends as every refusal of `gex index` does: the statement of
+the record index was removed. With `--new-location-assignments`, the run
+also began a file of location assignments that holds no record: read
+[--new-location-assignments was given](#--new-location-assignments-was-given-but-there-are-already-location-assignments-at)
+before you run `gex index` again.
+
+#### `<workspace>/location_assignments.csv.gz is not a whole gzip file`
+
+Also `... is empty`. Both go on `it is cut short or damaged`. `<workspace>`
+is the name of the folder of the workspace.
+
+Usual cause: the file was damaged after `gex index` wrote it, or when it
+was copied from `$LAST` (step 8).
+
+What to do: keep the file as it is, stop, and tell the person who looks
+after the data. Do not delete it, and do not give
+`--new-location-assignments`: an old record may then get other place
+names than in the last build. If the file was copied from `$LAST`, and
+the file there is whole, that person may copy it again. If the file of
+the last build is itself damaged, this page names no other copy: that
+person decides what to do. Then run `gex index "$NEW"` again. The message
+ends as every refusal of `gex index` does: the statement of the record
+index was removed.
 
 ### `gex extract`
 
@@ -1256,6 +1320,23 @@ Usual cause: the results were not made together: a sync run ended, or
 
 What to do: run `gex index "$NEW"`, then `gex extract "$NEW"`. Do not run
 a sync until `gex build-db` has ended.
+
+#### `the databases were not built: <file> is not a whole parquet file`
+
+Also, for a CSV file of a stage, `the databases were not built: <file>`
+and then `is empty`, `is not a whole CSV file` or `holds bytes that are
+not text (UTF-8)`. `<file>` is a file of a stage, by its folder and its
+name, such as `cpt_trace/<record>.parquet` or `results/cpt_sheets.csv`.
+The message ends with the command to run again:
+`gex extract --only <stage>`, with the stage that wrote the file.
+
+Usual cause: the file was damaged after its stage wrote it, for example
+by a copy of the workspace that stopped part way.
+
+What to do: run the command that the message names, such as
+`gex extract "$NEW" --only cpt`. Then run `gex build-db "$NEW"` again.
+Some damaged files are not seen: a CSV file cut short between two rows can
+still build, with no message.
 
 ### `gex restore-registry`
 

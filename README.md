@@ -941,6 +941,14 @@ index they were made from, and the site context's `model.raster_file` and
 commit than the build's (a stage extracted again after a fix) are built:
 `build_info.git_commit` then says so.
 
+A file that a step reads and that is damaged (of 0 bytes, cut short, or not
+of its format) is refused in one line that names the file by its folder and
+its name, says what is wrong, and says what to do: in `gex index` the
+catalog, the location assignments and the record index; in `gex extract`
+and `gex summary` the record index; in `gex build-db` the results of the
+stages. Not every damage is seen: a CSV file of a stage cut short between
+two rows can still build, with no word.
+
 `gex extract` refuses, at its start and before anything is cleared, what
 the build would refuse of the index hours later, in the same words: an
 index without its statement, or with one of another index; a raster of
