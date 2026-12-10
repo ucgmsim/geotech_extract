@@ -1839,12 +1839,12 @@ registry is written by the account that owns it.
   the ids of a kind is refused, since so many readings gone at once mean
   extraction results that are not whole;
   `--allow-mass-retirement` lets it through. That is right only when those
-  tests have truly left the source: the tests the build does not find leave
-  its databases, and their ids are listed as retired. What a build would
-  retire is counted of the ids that the last build held, also where that
-  build let go of more ids than it held. The last build is the one known
-  to have come after the others, whatever the clocks said: a build that
-  last held an id another gave came after it. Of builds that never held
+  readings have truly left the source: the readings the build does not find
+  leave its databases, and their ids are listed as retired. What a build
+  would retire is counted of the ids that the last build held, also where
+  that build let go of more ids than it held. The last build is the one
+  known to have come after the others, whatever the clocks said: a build
+  that last held an id another gave came after it. Of builds that never held
   each other's ids, it is the latest by its id, which begins with the time
   of the build.
   Where the registry holds two builds each before the other (only a
@@ -1954,12 +1954,11 @@ its temporary names goes with the next run, which removes it at its start.
   or not, else the first of the file that stands, or the first of the file
   where none stands), else by its record's only sounding; with no trace to
   judge by, a depth is taken before a 0. The rule drops no depth: a
-  contradicted
-  depth is kept where no 0 and no depth the trace does not contradict is
-  stated beside it. The reader of the
-  values still takes a depth before a 0, as it has no trace when it
-  chooses: `as_extracted.db` holds its choice, and curation chooses again
-  with the trace. `reports/curation/value_conflicts.csv`
+  contradicted depth is kept where no 0 and no depth the trace does not
+  contradict is stated beside it. The reader of the values still takes a
+  depth before a 0, as it has no trace when it chooses: `as_extracted.db`
+  holds its choice, and curation chooses again with the trace.
+  `reports/curation/value_conflicts.csv`
   lists each value that copies of a sounding, or the sheets of a sounding
   and its record, state differently: the record, the column, the values,
   the sounding (`cpt_id`; empty where no sounding is given the value),

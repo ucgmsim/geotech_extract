@@ -163,23 +163,21 @@ sounding. [Trace a value](../tasks/trace-a-value.md#9-a-decision-of-curation) fo
   November); the AGS reading first; the copy not from an AGS file first; a failure stops
   curation (26 November); the predrill rule's thresholds; the rule on rounding; a copy folded
   only into a sounding it matches; logs paired test by test (5 December).
-- **Decided by the coding assistant and weighed by nobody:** a borehole's tests come from the
-  AGS file also where the PDF has more; the two readings are always folded, giving the one that
-  stands what a folded copy states and it lacks (both put to the author on 26 November 2026; no
-  answer is recorded). An estimated level before an assumed one (who decided is not recorded).
-  The coding assistant wrote the code and its words in one commit (f765684, 5 December 2026).
-  The code takes a trace that does not reach 0.1 m below a depth as ending above it. The words,
-  which the author was shown, said "more than 0.1 m above". Which was meant is not recorded. On
-  the build of 10 December 2026 the trace's end decided the predrill depth of 7 soundings; in 4
-  of them the rule as written would judge the depth set aside otherwise (counted 11 December
-  2026).
-- **Carried over from the earlier code** (the author wrote it before this package; nobody
-  weighed these rules again, and the author has said its rules are not decisions to preserve,
-  so a maintainer may change them with less fear): the quality filter, its columns and
+- **Decided by the coding assistant and weighed by nobody:** a borehole's tests come from the AGS
+  file also where the PDF has more; the two readings are always folded, giving the one that stands
+  what a folded copy states and it lacks (both put to the author on 26 November 2026; no answer is
+  recorded). An estimated level before an assumed one (who decided is not recorded). The coding
+  assistant wrote the code and its words in one commit (f765684, 5 December 2026). The code takes
+  a trace that does not reach 0.1 m below a depth as ending above it. The words, which the author
+  was shown, said "more than 0.1 m above". Which was meant is not recorded. On the build of 10
+  December 2026 the trace's end decided the predrill depth of 7 soundings; in 4 of them the rule
+  as written would judge the depth set aside otherwise (counted 11 December 2026).
+- **Carried over from the earlier code** (the author wrote it before this package; nobody weighed
+  these rules again, and the author has said its rules are not decisions to preserve, so a
+  maintainer may change them with less fear): the quality filter, its columns and
   `min_non_null_rows` (3): the code gives rule 2's reason, none for 3. The folding of copies
   within a record, and the near pass: the code gives the reasons in rule 3's Why.
-  `spatial_radius_m` (50 m), `name_similarity_min` (80),
-  `trace_score_max` (0.05, also within a record), `trace_resample_step_m` (0.05) and
-  `containment_frac` (0.9): no reason recorded, never tuned. Identical CPT traces merged at any
-  distance: the code says they are one investigation uploaded twice, wherever listed; put to
-  the author on 26 November 2026, no answer recorded.
+  `spatial_radius_m` (50 m), `name_similarity_min` (80), `trace_score_max` (0.05, also within a
+  record), `trace_resample_step_m` (0.05) and `containment_frac` (0.9): no reason recorded, never
+  tuned. Identical CPT traces merged at any distance: the code says they are one investigation
+  uploaded twice, wherever listed; put to the author on 26 November 2026, no answer recorded.
