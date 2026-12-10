@@ -583,8 +583,28 @@ grep -a -E 'geotech_extract(\.|/[a-z_/]+\.py:)' "$NEW/logs/extract.log" | less -
    times after a progress bar), then the level, INFO, WARNING or ERROR,
    then where in the package it was written: the name of a module, such
    as geotech_extract.cpt.supplemental_record, or, for a Python warning,
-   the file of the package and the line in it, such as
-   geotech_extract/borehole/ags_miner.py:2612.
+   py.warnings, then the file of the package and the line in it, such
+   as geotech_extract/borehole/ags_miner.py:2612.
+
+   On the real data this finds some thirteen thousand lines, nearly all
+   `No diameter data found in`: an AGS file that gives no diameter of the
+   record's hole (no `HDIA_DIAM` that is a number other than 0). To see
+   the others, nine in December 2026, leave those out:
+
+```bash
+grep -a -E 'geotech_extract(\.|/[a-z_/]+\.py:)' "$NEW/logs/extract.log" | grep -a -v 'No diameter data found in' | less -S
+```
+
+   Of a failure, the search finds little. It does not find the line
+   `Error: ...` of a refusal, nor the traceback of an error of the disk.
+   Of the traceback of an error of the package itself, it finds the last
+   line, which begins with the name of the error, such as
+   geotech_extract.config.ConfigError, and a line of code that names the
+   package. So when the status is not 0, read the end of the log:
+
+```bash
+tail -n 30 "$NEW/logs/extract.log"
+```
 
 11. Make the as-extracted database and the site context. On the real data,
     never add an option to this command.
