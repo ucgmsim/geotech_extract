@@ -1118,6 +1118,7 @@ _DAMAGED = {
     "not gzip": "is not a whole gzip file: it is cut short or damaged.",
     "not parquet": "is not a whole parquet file: it is cut short or damaged.",
     "not UTF-8": "holds bytes that are not text (UTF-8): it is damaged.",
+    "not UTF-8 far in": "holds bytes that are not text (UTF-8): it is damaged.",
     "open quote": "is not a whole CSV file: it is cut short or damaged.",
 }
 """What the line says is wrong with a file damaged in each way, as a gzipped
@@ -1138,6 +1139,11 @@ def _damage(path: Path, how: str) -> None:
     elif how == "not UTF-8":
         header, rows = data.split(b"\n", 1)
         path.write_bytes(header + b"\n\xff\xfe" + rows)
+    elif how == "not UTF-8 far in":
+        # After a line of a megabyte: pandas reads the names of the columns
+        # from the first quarter of one, so only a reading of the rows meets
+        # these bytes, as it would in a large file.
+        path.write_bytes(data + b"x" * 1_000_000 + b"\n\xff\xfe\n")
     else:
         # A last row cut inside a quoted cell.
         path.write_bytes(data + b'1,"a cell that does not end')
@@ -1181,6 +1187,52 @@ def test_a_damaged_file_of_traces_is_refused_in_one_line(
     assert _refusal(refused) == (
         f"Error: the databases were not built: cpt_trace/{record}.parquet "
         f"{_DAMAGED['not parquet']} Run `gex extract --only cpt` again."
+    )
+    assert not list(layout.as_extracted_db.parent.glob("*"))
+
+
+@pytest.mark.parametrize(
+    ("file", "how", "kind"),
+    [
+        # Each way that a build reads a CSV file of a stage: the names of its
+        # columns first, before a database is begun (inputs.columns_of); then
+        # its rows (soundings._by_sheet, assemble.records_with_data twice,
+        # inputs.read_as_text).
+        ("cpt_sheets", "empty", "cpt"),
+        ("cpt_sheets", "not UTF-8", "cpt"),
+        ("cpt_sheets", "open quote", "cpt"),
+        ("cpt_sheets", "not UTF-8 far in", "cpt"),
+        ("supplemental_findings", "not UTF-8 far in", "cpt"),
+        ("velocity_columns", "not UTF-8 far in", "velocity"),
+        ("velocity_measurements", "not UTF-8 far in", "velocity"),
+    ],
+)
+def test_a_damaged_csv_file_of_a_stage_is_refused_in_one_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    file: str,
+    how: str,
+    kind: str,
+) -> None:
+    """Before, a traceback of pandas that named no file."""
+    workspace = synthetic_workspace.make_practice(tmp_path)
+    layout = Layout(workspace)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root)
+    path = getattr(layout, file)
+    _damage(path, how)
+    if how in ("empty", "not UTF-8"):
+
+        def never(*arguments: object, **options: object) -> None:
+            raise AssertionError("a database was begun")
+
+        monkeypatch.setattr(schema, "create", never)
+
+    refused = runner.invoke(app, ["build-db", str(workspace.root), "--first-build"])
+
+    assert _refusal(refused) == (
+        f"Error: the databases were not built: {path.parent.name}/{path.name} "
+        f"{_DAMAGED[how]} Run `gex extract --only {kind}` again."
     )
     assert not list(layout.as_extracted_db.parent.glob("*"))
 

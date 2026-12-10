@@ -167,9 +167,11 @@ def columns_of(path: Path, needed: Collection[str], kind: str) -> list[str]:
     ------
     InputError
         If the file lacks a column that is read: an earlier version of
-        the stage wrote it.
+        the stage wrote it; or it is empty or damaged
+        (:func:`refusing_a_damaged_file`).
     """
-    columns = list(pd.read_csv(path, nrows=0).columns)
+    with refusing_a_damaged_file(path, run_again(kind)):
+        columns = list(pd.read_csv(path, nrows=0).columns)
     refuse_lacking_columns(path.name, columns, needed, kind)
     return columns
 
@@ -205,13 +207,15 @@ def read_as_text(
     Raises
     ------
     InputError
-        If the file lacks a column that is read.
+        If the file lacks a column that is read, or is damaged
+        (:func:`refusing_a_damaged_file`).
     ValueError
         If a column of ``whole`` holds text that is no number, or a number
         that is not whole.
     """
     columns_of(path, needed, kind)
-    rows = pd.read_csv(path, dtype=str, keep_default_na=False)
+    with refusing_a_damaged_file(path, run_again(kind)):
+        rows = pd.read_csv(path, dtype=str, keep_default_na=False)
     for column in whole:
         rows[column] = [whole_number_text(number) for number in rows[column]]
     return rows

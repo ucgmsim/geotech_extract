@@ -190,24 +190,26 @@ def _by_sheet(
     ------
     InputError
         If the file lacks a column it must have (an earlier version of
-        the extraction wrote it), or two rows come to one sheet: the
-        values of one would be given to the sounding of the other.
+        the extraction wrote it), is damaged, or two rows come to one
+        sheet: the values of one would be given to the sounding of the
+        other.
     """
     columns = columns_of(path, needed, kind)
     rows: dict[tuple[int, str, str], pd.Series] = {}
     # The names of files and sheets are text, whatever they look like: a
     # sheet may be named "01", "1e3" or "NA".
-    table = pd.read_csv(
-        path,
-        low_memory=False,
-        dtype={"nzgd_id": str, "file_name": str, "sheet_name": str},
-        keep_default_na=False,
-        na_values={
-            column: [""]
-            for column in columns
-            if column not in ("nzgd_id", "file_name", "sheet_name")
-        },
-    )
+    with refusing_a_damaged_file(path, run_again(kind)):
+        table = pd.read_csv(
+            path,
+            low_memory=False,
+            dtype={"nzgd_id": str, "file_name": str, "sheet_name": str},
+            keep_default_na=False,
+            na_values={
+                column: [""]
+                for column in columns
+                if column not in ("nzgd_id", "file_name", "sheet_name")
+            },
+        )
     for _, row in table.iterrows():
         key = (
             int(whole_number_text(row["nzgd_id"])),

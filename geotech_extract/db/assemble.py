@@ -197,22 +197,30 @@ class NoRegistryYetError(RestorableRegistryError):
     """
 
 
-def _numbers(path: Path) -> set[int]:
+def _numbers(path: Path, kind: str) -> set[int]:
     """Read the numbers of the records a result file has rows of.
 
     Parameters
     ----------
     path : Path
         A CSV file of a stage with the column ``nzgd_id``.
+    kind : str
+        The stage that writes it, as ``gex extract --only`` names it.
 
     Returns
     -------
     set[int]
         The numbers.
+
+    Raises
+    ------
+    InputError
+        If the file is damaged (:func:`refusing_a_damaged_file`).
     """
-    column = pd.read_csv(  # ty: ignore[no-matching-overload]
-        path, usecols=["nzgd_id"], dtype=str, keep_default_na=False
-    )
+    with refusing_a_damaged_file(path, run_again(kind)):
+        column = pd.read_csv(  # ty: ignore[no-matching-overload]
+            path, usecols=["nzgd_id"], dtype=str, keep_default_na=False
+        )
     return {int(whole_number_text(number)) for number in column["nzgd_id"] if number}
 
 
@@ -230,6 +238,12 @@ def records_with_data(inputs: Inputs) -> set[int]:
         The numbers, in their source, of the records that have a file of
         traces, a borehole result, an accepted velocity profile, a
         dilatometer test, or a finding.
+
+    Raises
+    ------
+    InputError
+        If a CSV file that it reads is damaged
+        (:func:`refusing_a_damaged_file`).
     """
     found = {int(path.stem) for path in inputs.trace_dir.glob("*.parquet")}
     found |= {
@@ -237,9 +251,12 @@ def records_with_data(inputs: Inputs) -> set[int]:
         for kind in results.KINDS
         for path in (inputs.borehole_results / kind.lower()).glob("*.json")
     }
-    found |= _numbers(inputs.findings) | _numbers(inputs.groundwater_readings)
-    found |= _numbers(inputs.dilatometer_tests) | _numbers(inputs.dilatometer_findings)
-    columns = pd.read_csv(inputs.velocity_columns, dtype=str, keep_default_na=False)
+    found |= _numbers(inputs.findings, "cpt")
+    found |= _numbers(inputs.groundwater_readings, "spt")
+    found |= _numbers(inputs.dilatometer_tests, dilatometers.KIND)
+    found |= _numbers(inputs.dilatometer_findings, dilatometers.KIND)
+    with refusing_a_damaged_file(inputs.velocity_columns, run_again("velocity")):
+        columns = pd.read_csv(inputs.velocity_columns, dtype=str, keep_default_na=False)
     accepted = columns[columns["decision"] == ACCEPTED]["nzgd_id"]
     return found | {int(whole_number_text(number)) for number in accepted if number}
 
