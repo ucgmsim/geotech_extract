@@ -17,8 +17,11 @@ anything or reads a real key.
 
 import json
 import os
+import re
 import shutil
 import sqlite3
+import subprocess
+import sys
 import unittest.mock
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager, closing
@@ -38,6 +41,19 @@ from geotech_extract.workspace import Workspace
 from tests.sync import practice, states
 from tests.sync.fake_api import KEY, START
 from tests.sync.fake_blobs import FakeSite
+from tests.test_docs import (
+    _SHELL_LANGUAGES,
+    PRACTISE_THE_SYNC,
+    RECOVER_RECIPE,
+    ROOT,
+    Block,
+    _command_lines,
+    _gex_words,
+    _practice_words,
+    _printed_together,
+    _prose,
+    _section_blocks,
+)
 
 NOW = START
 """When the last run of each practice folder of the tests began."""
@@ -524,4 +540,253 @@ def test_each_state_is_what_gex_sync_status_says(
     assert [line for line in lines if line != PRACTICE_LINE] == [
         line.replace(plain_root, root) for line in lines_plain
     ]
+    assert no_network.requests == []
+
+
+# The pages: what they show on a practice sync is what the commands print.
+
+
+_ASSIGNMENT = re.compile(r"([A-Za-z_]\w*)=(\S*)")
+"""A line of the shell that gives a name a value, such as ``SYNC=~/gex-practice-sync``."""
+_NAME_GIVEN = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
+"""A name that the shell puts a value in place of, such as ``$SYNC``."""
+
+
+def _no_network_for_a_program(home: Path) -> dict[str, str]:
+    """The environment of a practice command run as a program by a test.
+
+    The home folder is the test's. The key is made up. Every proxy is a
+    port of this computer where nothing answers, so that a request over
+    HTTPS, were one made, would fail at once and never leave the computer.
+    """
+    environment = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.lower().endswith("_proxy")
+    }
+    nowhere = "http://127.0.0.1:9"
+    return {
+        **environment,
+        "HOME": str(home),
+        common.KEY_VARIABLE: MADE_UP_KEY,
+        "http_proxy": nowhere,
+        "https_proxy": nowhere,
+        "HTTP_PROXY": nowhere,
+        "HTTPS_PROXY": nowhere,
+    }
+
+
+def _walk(
+    recipe: Path, heading: str, home: Path, no_network: NoNetwork
+) -> tuple[list[str], list[str]]:
+    """Give the commands of one section of a page, as a reader does.
+
+    A line such as ``SYNC=~/gex-practice-sync`` gives a name its value, as
+    the shell does. A line ``python -m tests.sync.practice ...`` runs as a
+    program, in the folder of the repository, as a reader runs it. A line
+    ``gex ...`` runs in this process, whose transport fails at any request.
+    A ``text`` block after a command shows what it printed: its lines must
+    be whole lines of what it printed, together (``...`` stands for any
+    text); a block that begins ``Error:`` shows a command that ends with
+    status 1. Every other command must end with status 0.
+
+    Returns
+    -------
+    tuple of list of str
+        Each command given, and each problem found. A text block that
+        follows no command is a problem.
+    """
+    given: dict[str, str] = {}
+    environment = _no_network_for_a_program(home)
+
+    def as_the_shell_reads(word: str, line: int) -> str:
+        def value(name: re.Match) -> str:
+            assert name.group(1) in given, f"line {line}: nothing above gives {name[0]}"
+            return given[name.group(1)]
+
+        return os.path.expanduser(_NAME_GIVEN.sub(value, word))
+
+    given_commands: list[str] = []
+    problems: list[str] = []
+    last: tuple[int, str, int, str] | None = None
+    checked = 0
+    for block in _section_blocks(recipe, heading):
+        if block.language in _SHELL_LANGUAGES:
+            for line, command in _command_lines(block):
+                assignment = _ASSIGNMENT.fullmatch(command.strip())
+                if assignment is not None:
+                    # What a command printed stays shown after a name is given.
+                    name, value = assignment.groups()
+                    given[name] = as_the_shell_reads(value, line)
+                    continue
+                if last is not None and last[2] != 0:
+                    problems.append(f"line {last[0]}: {last[1]} ended with {last[2]}")
+                last = None
+                to_practise = _practice_words(command)
+                to_gex = _gex_words(command)
+                if to_practise is not None:
+                    module, words = to_practise
+                    assert module == practice.__name__, command
+                    finished = subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            module,
+                            *(as_the_shell_reads(word, line) for word in words),
+                        ],
+                        cwd=ROOT,
+                        env=environment,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=300,
+                    )
+                    printed = finished.stdout + finished.stderr
+                    last = (line, command, finished.returncode, printed)
+                elif to_gex is not None:
+                    words = [as_the_shell_reads(word, line) for word in to_gex]
+                    result = runner.invoke(app, words)
+                    last = (line, command, result.exit_code, result.output)
+                else:
+                    problems.append(f"line {line}: a test cannot give {command}")
+                    continue
+                given_commands.append(command)
+        elif block.language == "text" and last is not None:
+            line, command, status, printed = last
+            expected = 1 if block.text.startswith("Error:") else 0
+            if status != expected:
+                problems.append(f"line {line}: {command} ended with {status}")
+            if not _printed_together(block.text, printed):
+                problems.append(
+                    f"line {block.line}: {command} does not print\n{block.text}"
+                    f"It printed:\n{printed}"
+                )
+            last = None
+            checked += 1
+    if last is not None and last[2] != 0:
+        problems.append(f"line {last[0]}: {last[1]} ended with {last[2]}")
+    assert no_network.requests == []
+    texts = [
+        block for block in _section_blocks(recipe, heading) if block.language == "text"
+    ]
+    if checked != len(texts):
+        problems.append(f"{checked} of the {len(texts)} text blocks follow a command")
+    return given_commands, problems
+
+
+@pytest.mark.parametrize(
+    ("recipe", "heading"),
+    PRACTISE_THE_SYNC.items(),
+    ids=lambda found: found.name if isinstance(found, Path) else found,
+)
+def test_the_practice_steps_of_a_recipe_of_the_sync_print_what_the_page_shows(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    no_network: NoNetwork,
+    recipe: Path,
+    heading: str,
+) -> None:
+    """The practice section of each recipe of the sync runs, and shows what it prints.
+
+    A folder of the test takes the place of the home folder, ``~``. See
+    ``_walk``: the page's practice command runs as a program, in the folder
+    of the repository, and each ``gex`` command in this process, with no
+    network. This is the pages' protection against rot.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    commands, problems = _walk(recipe, heading, tmp_path, no_network)
+
+    assert not problems, "\n".join(problems)
+    assert any(command.startswith("gex sync status") for command in commands)
+    assert any(command.startswith("gex sync run") for command in commands)
+    made = [command for command in commands if " make " in command]
+    assert len(made) == 1
+    assert sum(" run " in command for command in commands) >= 1
+
+
+def _without_times(text: str) -> str:
+    """Put words in place of the names of runs and of the times, to compare outputs."""
+    text = re.sub(r"\d{8}T\d{6}Z", "<start>", text)
+    return re.sub(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", "<time>", text)
+
+
+def _blocks_of_section_5() -> list[Block]:
+    """The fenced blocks of section 5 of the page on a stopped sync, the example."""
+    return _section_blocks(RECOVER_RECIPE, "5. Example: a typo in `types`")
+
+
+def test_section_5_of_the_recover_recipe_is_what_the_practice_sync_prints(
+    tmp_path: Path, no_network: NoNetwork, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Section 5, played on a practice sync in the state stopped-at-plan, prints what it shows.
+
+    The names of the runs and the times differ; they are put aside.
+    """
+    blocks = _blocks_of_section_5()
+    play, stop, types, mended, state, abandon, abandoned, *runs = blocks
+    ((_, made),) = _command_lines(play)
+    assert _practice_words(made) == (
+        practice.__name__,
+        ["make", "~/gex-practice-sync", "--state", "stopped-at-plan"],
+    )
+    assert [block.language for block in (stop, types, state, abandoned)] == ["text"] * 4
+    assert (mended.language, abandon.language) == ("toml", "bash")
+    assert [block.text for block in runs] == [
+        'gex sync run "$SYNC" --plan-only\n',
+        'gex sync run "$SYNC"\n',
+    ]
+    folder = tmp_path / "practice"
+    workspace, layout = _make(folder, "stopped-at-plan", capsys)
+    prose = " ".join(_prose(RECOVER_RECIPE).split())
+    assert "play this example" in prose
+
+    # The run, given again, stops with the message shown (shortened).
+    assert practice.main(["run", str(folder)]) == 1
+    error = _without_times(capsys.readouterr().err)
+    assert _without_times(" ".join(stop.text.split())) in " ".join(error.split())
+    # The lines under Types:.
+    found, lines = _status(workspace)
+    assert _printed_together(
+        _without_times(types.text), _without_times("\n".join(lines))
+    )
+    # The plan: seven lines archive the files of the four CPT records.
+    plan = Path(found["run"]["plan"]).read_text(encoding="utf-8").splitlines()
+    archived = [line for line in plan if "\tarchive\t" in line]
+    assert len(archived) == 7
+    assert {line.split("\t")[2] for line in archived} == {"1", "2", "3", "4"}
+    assert "Seven lines are `archive`" in prose
+    # The typo mended, as shown.
+    config = workspace.config_path.read_text(encoding="utf-8").splitlines()
+    (at,) = [number for number, line in enumerate(config) if line.startswith("types")]
+    config[at] = mended.text.strip()
+    workspace.config_path.write_text("\n".join(config) + "\n", encoding="utf-8")
+    lines = _status(workspace)[1]
+    assert _printed_together(
+        _without_times(state.text), _without_times("\n".join(lines))
+    )
+    # Ended by hand, with no key.
+    (line,) = [command for _, command in _command_lines(abandon)]
+    words = [
+        str(workspace.root) if word == "$SYNC" else word
+        for word in _gex_words(line) or []
+    ]
+    with unittest.mock.patch.dict(os.environ, clear=False) as environment:
+        environment.pop(common.KEY_VARIABLE)
+        result = runner.invoke(app, words)
+    assert result.exit_code == 0, result.output
+    assert _printed_together(
+        _without_times(abandoned.text), _without_times(result.output)
+    )
+    said = "State: the last run was ended as stopped (abandoned by hand)."
+    assert f"`{said}`" in prose
+    assert said in _status(workspace)[1]
+    # With the practice command in place of the network: a plan, then the run.
+    assert practice.main(["run", str(folder), "--plan-only"]) == 0
+    assert practice.main(["run", str(folder)]) == 0
+    found = _status(workspace)[0]
+    assert found["state"] == "done"
+    assert found["configured_not_in_last_done"] == []
+    # The files of the CPT records stayed in the mirror.
+    assert all((layout.mirror / record).is_dir() for record in ("1", "2", "3", "4"))
     assert no_network.requests == []

@@ -110,6 +110,7 @@ from geotech_extract.pipeline import Layout
 from geotech_extract.sync import model
 from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.workspace import Workspace
+from tests.sync.practice import STATES as PRACTICE_STATES
 
 # The practice build runs the context step, whose libraries warn of threads.
 pytestmark = pytest.mark.filterwarnings(
@@ -1282,6 +1283,80 @@ def test_a_practice_command_of_a_guide_is_known() -> None:
                 if stop.code:
                     problems.append(f"{where}\n    {name} refuses these words")
     assert not problems, "\n".join(problems)
+
+
+RUN_RECIPE = ROOT / "docs" / "tasks" / "run-a-sync-and-a-build.md"
+RECOVER_RECIPE = ROOT / "docs" / "tasks" / "recover-a-stopped-sync.md"
+PRACTISE_THE_SYNC = {RUN_RECIPE: "Practise the sync", RECOVER_RECIPE: "Practise first"}
+"""The section of each recipe of the sync that practises it on a practice sync."""
+
+
+def _section(document: Path, heading: str) -> tuple[int, int]:
+    """Give the lines of one section of a page: from its heading to the next.
+
+    The section ends before the next heading of its level or above, or at
+    the end of the page; it holds the sections under it.
+
+    Returns
+    -------
+    tuple of int
+        The number of the line of its heading, and of the line after its
+        end, from 1.
+    """
+    lines = _prose(document).split("\n")
+    start = level = None
+    for number, line in enumerate(lines, start=1):
+        found = re.match(r"(#{1,6})[ \t]+(.+?)[ \t#]*$", line)
+        if found is None:
+            continue
+        if start is None and found.group(2) == heading:
+            start, level = number, len(found.group(1))
+        elif start is not None and level is not None and len(found.group(1)) <= level:
+            return start, number
+    assert start is not None, f"{_name(document)} has no heading {heading}"
+    return start, len(lines) + 1
+
+
+def _section_blocks(document: Path, heading: str) -> list[Block]:
+    """Give the fenced blocks of one section of a page (see ``_section``)."""
+    start, end = _section(document, heading)
+    return [block for block in _fenced_blocks(document) if start < block.line < end]
+
+
+@pytest.mark.parametrize(
+    ("recipe", "heading"),
+    PRACTISE_THE_SYNC.items(),
+    ids=lambda found: found.name if isinstance(found, Path) else found,
+)
+def test_a_recipe_of_the_sync_practises_it_with_the_practice_command(
+    recipe: Path, heading: str
+) -> None:
+    """Each recipe of the sync shows how to make a practice sync, and how to run it.
+
+    Its section on practice has a line ``python -m tests.sync.practice
+    make`` and a line ``python -m tests.sync.practice run``; the module
+    takes their words (``test_a_practice_command_of_a_guide_is_known``).
+    The page on a stopped sync names every state that the command makes.
+    """
+    blocks = _section_blocks(recipe, heading)
+    commands = [
+        found
+        for block in blocks
+        if block.language in _SHELL_LANGUAGES
+        for _, command in _command_lines(block)
+        if (found := _practice_words(command)) is not None
+    ]
+    assert {
+        words[0] for module, words in commands if module == "tests.sync.practice"
+    } == {
+        "make",
+        "run",
+    }
+    if recipe == RECOVER_RECIPE:
+        start, end = _section(recipe, heading)
+        prose = "\n".join(_prose(recipe).split("\n")[start - 1 : end - 1])
+        named = set(re.findall(r"`([a-z-]+)`", prose))
+        assert set(PRACTICE_STATES) <= named
 
 
 def _line_pattern(shown: str) -> re.Pattern:

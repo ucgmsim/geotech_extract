@@ -96,6 +96,9 @@ The tests in `tests/test_docs.py` read the guides, the README and
   built: a query whose result the page shows must give a row there;
 - the steps of [Getting started](getting-started.md), which run on a new
   practice workspace and must print what the page shows;
+- the practice sections of the two recipes of the sync, and section 5 of
+  [Recover a stopped sync](tasks/recover-a-stopped-sync.md): they run on a
+  new practice sync and must print what the page shows;
 - what steps 1, 3 and 12 of
   [Run a sync and a build](tasks/run-a-sync-and-a-build.md) and step 6 of
   [Add a column name or a layout](tasks/add-a-column-name-or-layout.md)

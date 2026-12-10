@@ -69,6 +69,23 @@ with a PDF log, a seismic CPT with a velocity profile only, two
 dilatometer tests, and a CPT record whose sheet gives no trace. One record
 has no files. Five records hold a velocity profile.
 
+**The practice data folder.** The sync has a practice folder of its own,
+which is not the practice workspace. The command
+python -m tests.sync.practice make <folder> --state <state>, in the
+folder of the repository, makes a practice sync: a workspace and a data
+folder `<root>/nzgd/`, made by real runs of the sync on a made-up NZGD
+that is part of the tests (`tests/sync/states.py`). The state says how the
+sync stands: done, stopped at its plan, or stopped in its fetch. The data
+folder holds the file practice-folder.txt, beside `state/`. `gex sync run`
+and `gex sync verify` never read the API key for such a folder: they are
+refused there, before they read it
+(`geotech_extract/sync/common.py::read_key`), and
+python -m tests.sync.practice run gives their runs against the made-up
+NZGD. `gex sync status` and `gex sync run --abandon` work on it as on the
+real data. Its files are made-up bytes, which no step of a build can read:
+it practises the sync, and the practice workspace practises a build. The
+two recipes of the sync begin with how to use it.
+
 The steps from `gex index` to `gex curate` make one
 [build](glossary.md#build): the databases of one build share one build id.
 `gex combine`, `gex summary` and `gex vs30` are optional steps after a

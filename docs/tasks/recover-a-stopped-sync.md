@@ -64,6 +64,87 @@ other `types` is in the box below.
 > not ended: the next `gex sync run` finishes it with the types it began
 > with. The option is `--abandon`.
 
+## Practise first
+
+You can practise this page on a practice sync before you meet a real
+stop. A practice sync is a workspace and a data folder of made-up records,
+made by real runs of the sync on a made-up NZGD that is part of the
+package's tests. It asks NZGD nothing and needs no API key. The practice
+command makes one in the state you choose. Give it in the folder of the
+repository, with the environment active:
+
+```bash
+python -m tests.sync.practice make ~/gex-practice-sync --state stopped-at-plan
+PRACTICE_SYNC=~/gex-practice-sync
+SYNC=~/gex-practice-sync/workspace
+```
+
+You see:
+
+```text
+Made a practice sync in .../gex-practice-sync, state stopped-at-plan: the workspace .../gex-practice-sync/workspace and the data folder .../gex-practice-sync/data/nzgd (marked as practice: gex sync never reads the API key for it). Next: gex sync status .../gex-practice-sync/workspace
+```
+
+The second line names the practice folder `PRACTICE_SYNC`, and the third
+names its workspace `SYNC`: the commands of this page then work on it as
+they are. The command writes over nothing: if the folder is there from an
+earlier try, delete it, or choose another name.
+
+The word after --state chooses how the sync stands:
+
+| State | How the sync stands | What you practise |
+| --- | --- | --- |
+| `done` | The last run ended as done. | Nothing to recover: Part 1 of [Run a sync and a build](run-a-sync-and-a-build.md#practise-the-sync). |
+| `stopped-at-plan` | A run stopped at its plan, for a typo in `types`. | Section 5, step by step. |
+| `interrupted-in-fetch` | A run was stopped (Ctrl-C) while it fetched. | Section 1: the next run takes it up by itself. |
+
+Then follow the page. These work on the practice sync as on the real one:
+`gex sync status "$SYNC"`, reading the report, the plan and the log,
+`gex sync run "$SYNC" --abandon`, and mending `config.toml`. On the
+practice sync, `gex sync status "$SYNC"` says so after its first line:
+
+```bash
+gex sync status "$SYNC"
+```
+
+```text
+Data folder: .../gex-practice-sync/data/nzgd
+This is a practice data folder: the steps that ask NZGD run with python -m tests.sync.practice run.
+State: run ... stopped, and waits for a person: the next run cannot get past its stop without one.
+```
+
+`gex sync run` and `gex sync verify` are refused on a practice sync, where
+they would read the key, so that nothing is asked of NZGD:
+
+```bash
+gex sync run "$SYNC"
+```
+
+```text
+Error: .../nzgd is a practice data folder (it holds practice-folder.txt): gex sync never reads NZGD_API_KEY for it, so nothing is asked of NZGD. Practise this step with the practice command, from the repository: python -m tests.sync.practice run <the practice folder>. Nothing was asked, and no run was changed
+```
+
+So where this page gives `gex sync run "$SYNC"` with the network and the
+key, give the practice command in its place, in the folder of the
+repository. It runs the sync against the made-up NZGD, and takes
+`--plan-only` and `--allow-large-plan` as `gex sync run` does. On the
+state stopped-at-plan, the run is taken up and stops at its plan again:
+
+```bash
+python -m tests.sync.practice run "$PRACTICE_SYNC"
+```
+
+```text
+Error: run ... stops at its plan, which trips 2 safeguards: records with files in the mirror that left the configured types: 4, more than the limit of 0; no record of type SPC is listed. ...
+```
+
+The practice sync is not the practice workspace of
+[Getting started](../getting-started.md). The practice workspace
+practises a build, on made-up records whose files the steps of a build
+read. The practice sync practises the sync: the files of its mirror are
+made-up bytes, which no step of a build can read. Do not build it: its
+`config.toml` has no `[context]`, so `gex index` refuses it at once.
+
 ## 1. Find the run and read what it says
 
 1. Set the name of the sync's workspace in your terminal, once:
@@ -433,6 +514,20 @@ read -rs "?NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo
 Usual cause: the key was pasted with a space or a line break.
 
 What to do: set the key again.
+
+#### `is a practice data folder`
+
+Usual cause: `SYNC` names the workspace of a practice sync, which
+python -m tests.sync.practice make made (see [Practise first](#practise-first)).
+Its data folder holds the file practice-folder.txt, and `gex sync run` and
+`gex sync verify` never read the key for it.
+
+What to do: to practise the step, give the practice command in its place,
+in the folder of the repository, as [Practise first](#practise-first)
+shows. If you meant the real sync, set `SYNC` to its workspace: the first
+line of `gex sync status "$SYNC"` names its data folder. Never delete
+practice-folder.txt from a practice sync, and never copy it into a real
+one.
 
 #### `knows only the source 'nzgd'`
 
@@ -920,12 +1015,26 @@ These need no network and no API key:
 
 These need the network and the key, so they must wait: `gex sync run` for
 a run before its apply, `gex sync run "$SYNC" --plan-only`, carrying out a
-plan that stopped at a safeguard, and `gex sync verify`.
+plan that stopped at a safeguard, and `gex sync verify`. On a practice
+sync, the practice command gives each run in their place, with no network
+and no key: python -m tests.sync.practice run, as
+[Practise first](#practise-first) shows.
 
 ## 5. Example: a typo in `types`
 
 The outputs below are those of a made-up sync folder of the package's
 tests (`tests/sync/states.py`), its root shown as `/srv/geotech_data`.
+To play this example, make a practice sync in that state, as
+[Practise first](#practise-first) shows, with the state stopped-at-plan:
+
+```bash
+python -m tests.sync.practice make ~/gex-practice-sync --state stopped-at-plan
+```
+
+Then follow the steps below. In steps 5 and 6, give
+python -m tests.sync.practice run "$PRACTICE_SYNC", with and without
+`--plan-only`, in place of `gex sync run`. The names of the runs and the
+times you see differ from those shown.
 
 The run stopped with this message (shortened):
 

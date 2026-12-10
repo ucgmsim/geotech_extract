@@ -177,6 +177,13 @@ Some files in `tests/` hold no tests. They make what the tests need:
   writes made-up source files of that kind.
 - `tests/sync/fake_api.py` and `tests/sync/fake_blobs.py` answer as NZGD's
   API and file store answer, so that no test of the sync asks NZGD.
+- `tests/sync/states.py` makes a sync folder in a known state (done,
+  stopped at its plan, stopped in its fetch or in its apply) by real runs
+  on that made-up NZGD; many tests of the sync start from one.
+  `tests/sync/practice.py` is the practice command of the recipes of the
+  sync: it makes such a folder, marked as a practice data folder, and
+  gives its runs against the made-up NZGD (see the
+  [glossary](glossary.md#practice-data-folder)).
 - A file conftest.py in a folder holds the fixtures of the tests of that
   folder. `tests/conftest.py` holds those of every test.
 

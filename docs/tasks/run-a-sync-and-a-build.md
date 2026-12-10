@@ -4,7 +4,8 @@
   The sync brings the mirror up to date with NZGD. A build makes the
   databases from the mirror. Then you hand the databases over.
 - **When you need it:** when the group needs data newer than the last
-  build. You can practise the build first, on made-up records.
+  build. You can practise the sync and the build first, on made-up
+  records.
 - **Before you start:** you need the package installed, as the page
   [Getting started](../getting-started.md) shows. You also need NZGD's API
   key (for the sync only), the workspace of the sync, and the workspace of
@@ -26,8 +27,9 @@ search it for the first words of the message.
 that you set in your terminal, such as `$NEW`, so you can give them in any
 folder. Save the scripts of the checks in a folder of your own, outside
 the folder of the repository, so that they do not land in the repository.
-The one step that must run in the folder of the repository, in [Practise
-first](#practise-first), says so. The commands `gex` and python on this
+The steps of [Practise first](#practise-first) that run a module of the
+package's tests, python -m tests..., must run in the folder of the
+repository: they say so. The commands `gex` and python on this
 page are those of the environment where the package is installed. If you
 work from a clone of the repository, activate its environment in each new
 terminal:
@@ -72,6 +74,107 @@ the [glossary](../glossary.md).
 
 ## Practise first
 
+You can practise both parts of this page on made-up records before you
+touch the real data. Each part has a practice folder of its own, and the
+two are not the same:
+
+- The practice sync, for Part 1: a workspace and a data folder made by
+  real runs of the sync, on a made-up NZGD that is part of the package's
+  tests. It asks NZGD nothing and needs no API key. The files of its
+  mirror are made-up bytes, which no step of a build can read: do not
+  build it. Its `config.toml` has no `[context]`, so `gex index` refuses
+  it at once.
+- The practice workspace, for Part 2: nine made-up records, whose files
+  the steps of a build read. It has no sync.
+
+### Practise the sync
+
+Make a practice sync in the state `done`, in the folder of the
+repository, with the environment active:
+
+```bash
+python -m tests.sync.practice make ~/gex-practice-sync --state done
+PRACTICE_SYNC=~/gex-practice-sync
+```
+
+You see:
+
+```text
+Made a practice sync in .../gex-practice-sync, state done: the workspace .../gex-practice-sync/workspace and the data folder .../gex-practice-sync/data/nzgd (marked as practice: gex sync never reads the API key for it). Next: gex sync status .../gex-practice-sync/workspace
+```
+
+The second line names the practice folder `PRACTICE_SYNC`. If the folder
+gex-practice-sync is there from an earlier try, the first line refuses:
+it is your own practice copy, so delete it and run the line again.
+
+Then do the steps of [Part 1](#part-1-bring-the-mirror-up-to-date) on it,
+with these changes:
+
+- Step 1: set the two names to the practice sync:
+
+```bash
+SYNC=~/gex-practice-sync/workspace
+ROOT=~/gex-practice-sync/data
+```
+
+- Step 2: `gex sync status "$SYNC"` says, after its first line, that the
+  data folder is a practice one:
+
+```bash
+gex sync status "$SYNC"
+```
+
+```text
+Data folder: .../gex-practice-sync/data/nzgd
+This is a practice data folder: the steps that ask NZGD run with python -m tests.sync.practice run.
+State: the last run ended as done.
+```
+
+- Step 4: leave it out. The practice sync needs no key.
+- Steps 5 and 6: give the practice command in place of `gex sync run`,
+  in the folder of the repository. It runs the sync against the made-up
+  NZGD, in a few seconds, and takes `--plan-only` as `gex sync run` does.
+  The made-up NZGD now has one record more than when the folder was made,
+  and one of its files has changed:
+
+```bash
+python -m tests.sync.practice run "$PRACTICE_SYNC" --plan-only
+```
+
+```text
+run ...: a plan of 4 actions in .../plan.tsv; the report is .../report.txt
+```
+
+```bash
+python -m tests.sync.practice run "$PRACTICE_SYNC"
+```
+
+```text
+run ...: 2 files fetched, 1 archived, 0 renamed; the report is .../report.txt
+```
+
+  Before its last line, each prints lines that begin with a time and
+  `INFO`, as the log of step 6 has. `gex sync run "$SYNC"` itself is
+  refused on a practice sync, where it would read the key, so that
+  nothing is asked of NZGD:
+
+```bash
+gex sync run "$SYNC"
+```
+
+```text
+Error: .../nzgd is a practice data folder (it holds practice-folder.txt): gex sync never reads NZGD_API_KEY for it, so nothing is asked of NZGD. ...
+```
+
+- Step 7: `gex sync status "$SYNC"` says that the last run ended as done,
+  as in step 2.
+
+To practise a sync that stopped, read
+[Practise first](recover-a-stopped-sync.md#practise-first) in Recover a
+stopped sync.
+
+### Practise the build
+
 The practice workspace holds nine made-up records, and its steps take
 seconds. Make a new one for this page, as section 2 of
 [Getting started](../getting-started.md#2-make-the-practice-workspace)
@@ -81,7 +184,7 @@ and a registry of ids, so steps 1 and 3 refuse on it. In the folder of
 the repository:
 
 ```bash
-uv run python -m tests.synthetic_workspace ~/gex-practice-run
+python -m tests.synthetic_workspace ~/gex-practice-run
 NEW=~/gex-practice-run/workspace
 ```
 
@@ -178,8 +281,9 @@ The first line of the log may be `nohup: ignoring input`. It is not a fault.
 
 ## Part 1: bring the mirror up to date
 
-Part 1 needs the network and the API key. It cannot be practised on the
-practice workspace.
+Part 1 needs the network and the API key. Practise it first on a practice
+sync, which needs neither, as [Practise the sync](#practise-the-sync)
+shows.
 
 1. Set two names in your terminal. `SYNC` is the folder of the sync's
    workspace. `ROOT` is the folder that `root` names in

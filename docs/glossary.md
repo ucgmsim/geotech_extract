@@ -63,7 +63,7 @@ names of each value side by side.
   fetched](#not-fetched), [passed by](#passed-by), [verify](#verify),
   [API](#api), [file store and blob](#file-store-and-blob), [API
   key](#api-key), [no longer listed](#no-longer-listed), [lock](#lock),
-  [baseline](#baseline).
+  [baseline](#baseline), [practice data folder](#practice-data-folder).
 
 
 ## The source and its records
@@ -1172,6 +1172,25 @@ that has ended is read as any run. One that has not ended makes
 version can end it.
 
 Also written as: `geotech_extract/sync/model.py::KIND_BASELINE`.
+
+### practice data folder
+
+A data folder of the sync, `<root>/nzgd/`, of made-up records, to
+practise the recipes of the sync without NZGD. The command
+python -m tests.sync.practice make, given in the folder of the
+repository, makes a practice sync: a workspace and a practice data
+folder, made by real runs of the sync on a made-up NZGD that is part of
+the tests. The data folder holds the file practice-folder.txt, beside
+`state/`. `gex sync run` and `gex sync verify` never read the API key for
+it: they are refused there, and python -m tests.sync.practice run gives
+their runs against the made-up NZGD. Its files are made-up bytes, which
+no step of a build can read. To practise a build, use the
+[practice workspace](#practice-workspace).
+
+Also written as: practice sync (the folder that the command makes, with
+its workspace and its data folder); `practice` in the output of
+`gex sync status --json`; `geotech_extract/sync/common.py::PRACTICE_MARKER`
+(the file); `tests/sync/practice.py` (the command).
 
 ## One quantity, many names
 
