@@ -791,6 +791,31 @@ def test_the_remedy_of_a_rename_is_not_given_where_another_id_disagrees_otherwis
         assert step not in words
 
 
+def test_the_ids_a_registry_is_behind_in_are_named_in_order_whatever_the_rows(
+    tmp_path: Path,
+) -> None:
+    """The refusal names the first five by kind and id, not in the order of the rows.
+
+    The registry was put back from before a build that gave seven new ids;
+    the database's table holds its rows in reverse.
+    """
+    of_the_build = [_sheet(20_000_001, "CPT_00", "b1", "b2")] + [
+        _sheet(20_000_001 + n, f"CPT_0{n}", "b2", "b2") for n in range(1, 8)
+    ]
+    database = _table_of_ids(tmp_path / "as_extracted.db", of_the_build[::-1])
+    registry = _table_of_ids(
+        tmp_path / "ids.db", [_sheet(20_000_001, "CPT_00", "b1", "b1")]
+    )
+
+    with pytest.raises(assemble.RestorableRegistryError) as raised:
+        assemble._registry(database, registry, first_build=False)
+
+    first = [("cpt", 20_000_002 + n) for n in range(5)]
+    words = " ".join(str(raised.value).split())
+    assert "it does not hold 7 of the database's ids as the database does " in words
+    assert f"(the first: {first})" in words
+
+
 def test_a_registry_both_behind_and_ahead_of_the_database_is_refused_with_no_remedy(
     workspace: Workspace, tmp_path: Path
 ) -> None:
