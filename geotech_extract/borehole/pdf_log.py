@@ -1914,16 +1914,18 @@ def _pages_that_name_the_record(
         its end without the number of the job before it (see
         :func:`_end_of_the_name`).
     """
-    named: set[int] = set()
+    # A log may print its borehole's name without the number of the job
+    # that the record puts before it: the end of the name is tried only
+    # where no page prints the whole name.
     for known_as in (name, _end_of_the_name(name)):
-        # A log may print its borehole's name without the number of the job
-        # that the record puts before it.
-        named = named or {
+        named = {
             page.number
             for page, lines in zip(read, pages)
             if _names_the_record(lines, known_as)
         }
-    return named
+        if named:
+            return named
+    return set()
 
 
 def _why_no_log(read: list[Page], may_be: list[list[DepthScale]]) -> str:
