@@ -272,6 +272,46 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
         The table, or why the sheet gives none: the reason of the first
         header tried, if the sheet has one.
     """
+    parsed, candidates = _header_rows(grid, rules)
+    headers = set(candidates)
+    failures: list[NoTable] = []
+    tried: set[int] = set()
+    for index in candidates:
+        if index in tried:
+            continue
+        last = index
+        while last + 1 in headers:
+            last += 1
+        tried.update(range(index, last + 1))
+        found = _best_table_of_a_group(
+            grid, parsed, index, last, headers, rules, failures
+        )
+        if found is not None:
+            return found
+    if failures:
+        return failures[0]
+    return _no_names(grid, parsed)
+
+
+def _header_rows(
+    grid: Grid, rules: Rules
+) -> tuple[dict[int, list[HeaderCell]], list[int]]:
+    """Read the rows of a sheet as header cells, and find the rows that may be a header.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    rules : Rules
+        The names of the columns.
+
+    Returns
+    -------
+    tuple[dict[int, list[HeaderCell]], list[int]]
+        What each cell says as a header cell, by row, for each row that holds
+        some text. And the rows that name two or more of the depth, the cone
+        resistance and the sleeve friction, from the top.
+    """
     # What each text says as a header cell. A sheet repeats the same texts
     # many times, so each text is read once (a cell that is not text is
     # read as the empty text).
@@ -290,50 +330,93 @@ def find_table(grid: Grid, rules: Rules) -> Table | NoTable:
         parsed[index] = cells
         if len(_quantities(cells) & set(_REQUIRED)) >= 2:
             candidates.append(index)
+    return parsed, candidates
 
-    headers = set(candidates)
-    first_failure: NoTable | None = None
-    tried: set[int] = set()
-    for index in candidates:
-        if index in tried:
+
+def _best_table_of_a_group(
+    grid: Grid,
+    parsed: Mapping[int, Sequence[HeaderCell]],
+    first: int,
+    last: int,
+    headers: set[int],
+    rules: Rules,
+    failures: list[NoTable],
+) -> Table | NoTable | None:
+    """Try each row of a group of header rows as the names row, and take the best table.
+
+    Each of the rows of names that stand together is tried as the names row.
+    The one with the longest table under it is the header, because a sheet
+    may hold part of its table again beside it, under a header of its own.
+    Of rows with tables as long, the one that names the most quantities
+    wins, and of those the upper one. This is allowed only if they give each
+    quantity the same column. Two such rows are found over a logger's rows of
+    pairs: the file's own header, and the row of names built over the values
+    moved together.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    parsed : Mapping[int, Sequence[HeaderCell]]
+        What each cell says as a header cell, by row.
+    first, last : int
+        The first and the last row of the group.
+    headers : set[int]
+        Every row of the sheet that may be a header.
+    rules : Rules
+        The names of the columns and what to do with them.
+    failures : list[NoTable]
+        Why each row tried gave no table is added to it, in the order tried.
+
+    Returns
+    -------
+    Table or NoTable or None
+        The best table. Or why it is not taken: another row with a table as
+        long gives one of its quantities another column. Or None, where no
+        row of the group has a table under it.
+    """
+    in_order = sorted(
+        range(first, last + 1),
+        key=lambda row: (-len(_quantities(parsed[row])), row),
+    )
+    best: Table | None = None
+    found_tables: list[Table] = []
+    for names_row in in_order:
+        found = _table_under(grid, parsed, names_row, last, headers, rules)
+        if isinstance(found, NoTable):
+            failures.append(found)
             continue
-        last = index
-        while last + 1 in headers:
-            last += 1
-        tried.update(range(index, last + 1))
-        # Each of the rows of names that stand together is tried as the
-        # names row. The one with the longest table under it is the header,
-        # because a sheet may hold part of its table again beside it, under a
-        # header of its own. Of rows with tables as long, the one that names
-        # the most quantities wins, and of those the upper one. This is
-        # allowed only if they give each quantity the same column. Two such
-        # rows are found over a logger's rows of pairs: the file's own header,
-        # and the row of names built over the values moved together.
-        in_order = sorted(
-            range(index, last + 1),
-            key=lambda row: (-len(_quantities(parsed[row])), row),
+        found_tables.append(found)
+        if best is None or len(found.data_rows) > len(best.data_rows):
+            best = found
+    if best is None:
+        return None
+    moved = _moved_quantity(best, found_tables)
+    if moved is not None:
+        return NoTable(
+            other_columns(moved),
+            best.names_row,
+            written(grid[best.names_row]),
         )
-        best: Table | None = None
-        found_tables: list[Table] = []
-        for names_row in in_order:
-            found = _table_under(grid, parsed, names_row, last, headers, rules)
-            if isinstance(found, NoTable):
-                first_failure = first_failure or found
-                continue
-            found_tables.append(found)
-            if best is None or len(found.data_rows) > len(best.data_rows):
-                best = found
-        if best is not None:
-            moved = _moved_quantity(best, found_tables)
-            if moved is not None:
-                return NoTable(
-                    other_columns(moved),
-                    best.names_row,
-                    written(grid[best.names_row]),
-                )
-            return best
-    if first_failure is not None:
-        return first_failure
+    return best
+
+
+def _no_names(grid: Grid, parsed: Mapping[int, Sequence[HeaderCell]]) -> NoTable:
+    """Say that a sheet has no header, and show the row nearest to one.
+
+    Parameters
+    ----------
+    grid : Grid
+        The cells of the sheet.
+    parsed : Mapping[int, Sequence[HeaderCell]]
+        What each cell says as a header cell, by row.
+
+    Returns
+    -------
+    NoTable
+        The reason ``NO_NAMES``, with the row that names the most quantities,
+        and of those the upper one; or with no row, where no row names one.
+    """
     nearest = max(
         (row for row, cells in parsed.items() if _quantities(cells)),
         key=lambda row: (len(_quantities(parsed[row])), -row),
