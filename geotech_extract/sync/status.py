@@ -55,6 +55,7 @@ STATES = (
     "ended_stopped",
     "waits_for_a_person",
     "next_run_takes_it_up",
+    "next_run_ends_it",
     "half_applied",
 )
 """How the sync can stand: the values of the key ``state``."""
@@ -181,22 +182,24 @@ def read_status(
 
     The rule of ``state``, ``needs_a_person`` and ``next_action``, in order:
 
-    1. No store: ``no_run_yet``; nothing is opened.
-    2. A ``gex sync`` command holds the lock alone: ``working``; the store
+    1. A ``gex sync`` command holds the lock alone: ``working``; the store
        is not read, since that command is writing it.
+    2. No store: ``no_run_yet``; nothing is opened.
     3. An adoption of an earlier version (a run of kind ``baseline``) has
        not ended: ``waits_for_a_person``, and no run can go on.
     4. A run is unfinished at ``apply`` or ``catalog``: ``half_applied``,
        and the next run finishes it.
-    5. A run is unfinished before that: ``next_run_takes_it_up`` or
-       ``waits_for_a_person``, by its last stop; the next run takes it up,
-       or ends it and begins a new one (:func:`_next_for_unfinished`).
+    5. A run is unfinished before that. If the next run ends it and begins
+       a new one (:func:`_next_for_unfinished`): ``next_run_ends_it``.
+       Otherwise the next run takes it up: ``next_run_takes_it_up`` or
+       ``waits_for_a_person``, by its last stop.
     6. Nothing is unfinished: the last run ended as ``done``, ``planned`` or
        ``stopped`` (``ended_stopped``); the next run begins a new one.
 
-    ``needs_a_person`` is false for the first four states of
-    :data:`STATES` and follows the last stop otherwise
-    (:func:`_got_past_by_itself`).
+    ``needs_a_person`` is false for ``no_run_yet``, ``working``, ``done``,
+    ``planned`` and ``next_run_ends_it``, and follows the last stop
+    otherwise (:func:`_got_past_by_itself`). :func:`_decide` decides the
+    three together, once, and the words follow from them.
 
     Parameters
     ----------
@@ -206,7 +209,7 @@ def read_status(
         Its configuration.
     now : float
         The time, in seconds since the epoch: a run waiting before its fetch
-        is taken up only within 24 hours of its start.
+        is taken up only within ``take_up.HOURS`` (24) hours of its start.
 
     Returns
     -------
@@ -237,9 +240,8 @@ def read_status(
     if holders is not None:
         return _working(_blank(layout, configured), holders)
     if not layout.store.is_file():
-        status["state"] = "no_run_yet"
         status["runs_since_last_done"] = 0
-        _set_next(status, "begin_a_new_run", needs_a_person=False)
+        _set(status, "no_run_yet", "begin_a_new_run", False)
         return status
     try:
         with contextlib.closing(_open_store(layout.store)) as store:
@@ -273,10 +275,9 @@ def _working(status: dict[str, Any], holders: list[str]) -> dict[str, Any]:
     dict[str, Any]
         The status, its state ``working``.
     """
-    status["state"] = "working"
     status["working_now"] = True
     status["held_by"] = holders
-    _set_next(status, "wait", needs_a_person=False)
+    _set(status, "working", "wait", False)
     return status
 
 
@@ -793,7 +794,11 @@ def _is_a_slow_down(words: str) -> bool:
 
 
 def _decide(status: dict[str, Any], adoption: str | None, now: float) -> None:
-    """Set ``state``, ``needs_a_person``, ``next_action`` and ``next`` (rules 3 to 6).
+    """Decide the state, what the next run does, and whether a person must look.
+
+    The three are decided here together, once, and :func:`_set` derives the
+    words from them, so that they cannot disagree (rules 3 to 6 of
+    :func:`read_status`).
 
     Parameters
     ----------
@@ -806,34 +811,32 @@ def _decide(status: dict[str, Any], adoption: str | None, now: float) -> None:
     """
     run = status["run"]
     if adoption is not None:
-        status["state"] = "waits_for_a_person"
-        _set_next(status, "none", needs_a_person=True, adoption=adoption)
+        _set(status, "waits_for_a_person", "none", True, adoption=adoption)
         return
     if run["name"] is None:
-        status["state"] = "no_run_yet"
-        _set_next(status, "begin_a_new_run", needs_a_person=False)
+        _set(status, "no_run_yet", "begin_a_new_run", False)
         return
     by_itself = _got_past_by_itself(run)
     if run["ended_at"] is not None:
         if run["ended_as"] == model.DONE:
-            status["state"] = "done"
+            _set(status, "done", "begin_a_new_run", False)
         elif run["ended_as"] == model.PLANNED:
-            status["state"] = "planned"
+            _set(status, "planned", "begin_a_new_run", False)
         else:
-            status["state"] = "ended_stopped"
-        person = status["state"] == "ended_stopped" and not by_itself
-        _set_next(status, "begin_a_new_run", needs_a_person=person)
+            _set(status, "ended_stopped", "begin_a_new_run", not by_itself)
         return
     if run["phase"] in model.APPLYING_PHASES:
-        status["state"] = "half_applied"
-        _set_next(status, "finish_it", needs_a_person=not by_itself)
+        _set(status, "half_applied", "finish_it", not by_itself)
         return
-    if by_itself:
-        status["state"] = "next_run_takes_it_up"
-    else:
-        status["state"] = "waits_for_a_person"
     action = _next_for_unfinished(run, status["configured_types"], now)
-    _set_next(status, action, needs_a_person=not by_itself)
+    if action == "end_it_and_begin_a_new_run":
+        # The old stop no longer matters: the run is ended, and the new run
+        # meets every safeguard again.
+        _set(status, "next_run_ends_it", action, False)
+    elif by_itself:
+        _set(status, "next_run_takes_it_up", action, False)
+    else:
+        _set(status, "waits_for_a_person", action, True)
 
 
 def _next_for_unfinished(
@@ -868,63 +871,89 @@ def _next_for_unfinished(
     return "take_it_up"
 
 
-def _set_next(
+def _set(
     status: dict[str, Any],
+    state: str,
     action: str,
-    *,
     needs_a_person: bool,
+    *,
     adoption: str | None = None,
 ) -> None:
-    """Set ``next_action``, ``needs_a_person`` and the words of ``next``.
+    """Set ``state``, ``next_action`` and ``needs_a_person``, and the words of ``next``.
 
     Parameters
     ----------
     status : dict[str, Any]
-        The status, its ``state`` set; set in place.
+        The status; set in place.
+    state : str
+        One of :data:`STATES`.
     action : str
         One of :data:`NEXT_ACTIONS`.
     needs_a_person : bool
-        Whether a person must look before the next run.
+        Whether a person must look before the next run can get on.
     adoption : str or None
         The words of an adoption that has not ended, for ``none``.
     """
+    status["state"] = state
+    status["next_action"] = action
+    status["needs_a_person"] = needs_a_person
+    status["next"] = _next_words(status, adoption)
+
+
+def _next_words(status: Mapping[str, Any], adoption: str | None) -> str:
+    """Say what the next ``gex sync run`` does, in words for a person.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status, its state, next action and ``needs_a_person`` set.
+    adoption : str or None
+        The words of an adoption that has not ended, for ``none``.
+
+    Returns
+    -------
+    str
+        A sentence, without its full stop.
+    """
     run = status["run"]
+    action = status["next_action"]
     command = model.RUN_COMMAND
+    again = "; it stopped there before, and stops the same way until a person mends the cause"
     if action == "begin_a_new_run":
-        words = f"the next {command} begins a new run, which lists NZGD from the start"
-    elif action == "wait":
-        words = "wait until the command ends, then ask gex sync status again"
-    elif action == "none":
-        words = f"the next {command} is refused, and so is every other: {adoption}"
-    elif action == "finish_it":
+        return f"the next {command} begins a new run, which lists NZGD from the start"
+    if action == "wait":
+        return "wait until the command ends, then ask gex sync status again"
+    if action == "none":
+        return f"the next {command} is refused, and so is every other: {adoption}"
+    if action == "finish_it":
         words = (
             f"the next {command} takes run {run['name']} up at its phase"
-            f" {run['phase']} and finishes it; it needs no key and asks NZGD nothing"
+            f" {run['phase']} and tries to finish it; it needs no key and asks"
+            " NZGD nothing"
         )
-    elif action == "take_it_up" and run["take_up_until"] is None:
+        return words + again if status["needs_a_person"] else words
+    if action == "take_it_up" and run["take_up_until"] is None:
         words = (
             f"the next {command} takes run {run['name']} up at its phase"
             f" {run['phase']}, whatever its age, with the types it began with"
         )
-    elif action == "take_it_up":
+        return words + again if status["needs_a_person"] else words
+    if action == "take_it_up":
         words = (
             f"the next {command} takes run {run['name']} up at its phase"
             f" {run['phase']}, if it is given before {run['take_up_until']}"
             f" ({take_up.HOURS} hours after the run began) and the configured"
             " types stay as they are; else it ends the run and begins a new one"
         )
+        return words + again if status["needs_a_person"] else words
+    if run["types"] != status["configured_types"]:
+        why = "it kept other types than those configured now"
     else:
-        if run["types"] != status["configured_types"]:
-            why = "it kept other types than those configured now"
-        else:
-            why = f"it began {take_up.HOURS} hours ago or more"
-        words = (
-            f"the next {command} ends run {run['name']} ({why}) and begins a new"
-            " run, which lists NZGD from the start"
-        )
-    status["needs_a_person"] = needs_a_person
-    status["next_action"] = action
-    status["next"] = words
+        why = f"it began {take_up.HOURS} hours ago or more"
+    return (
+        f"the next {command} ends run {run['name']} ({why}) and begins a new"
+        " run, which lists NZGD from the start"
+    )
 
 
 def status_lines(status: Mapping[str, Any]) -> list[str]:
@@ -999,6 +1028,12 @@ def _state_words(status: Mapping[str, Any]) -> str:
             f"run {run['name']} stopped, and the next {model.RUN_COMMAND} goes on"
             " with it by itself: no person is needed."
         )
+    if state == "next_run_ends_it":
+        return (
+            f"run {run['name']} has not ended, and the next {model.RUN_COMMAND}"
+            " ends it and begins a new run: no person is needed, and the new"
+            " run meets every safeguard again."
+        )
     if state == "half_applied":
         words = (
             f"run {run['name']} stopped in its {run['phase']}: its plan is half"
@@ -1006,7 +1041,10 @@ def _state_words(status: Mapping[str, Any]) -> str:
             " extract are refused until it is finished."
         )
         if status["needs_a_person"]:
-            words += " A person must look first: the next run cannot get past its stop by itself."
+            words += (
+                " A person must look first: the next run cannot get past its"
+                " stop without one."
+            )
         return words
     if run["name"] is None or status["next_action"] == "none":
         return (
@@ -1015,7 +1053,7 @@ def _state_words(status: Mapping[str, Any]) -> str:
         )
     return (
         f"run {run['name']} stopped, and waits for a person: the next run"
-        " cannot get past its stop by itself."
+        " cannot get past its stop without one."
     )
 
 

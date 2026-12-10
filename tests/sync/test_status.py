@@ -29,7 +29,16 @@ from typer.testing import CliRunner
 from geotech_extract.cli import app
 from geotech_extract.config import RunConfig, load_config
 from geotech_extract.locks import hold
-from geotech_extract.sync import apply, apply_run, errors, fetch, model, status
+from geotech_extract.sync import (
+    apply,
+    apply_run,
+    errors,
+    fetch,
+    model,
+    status,
+    take_up,
+)
+from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout, source_layout
 from geotech_extract.sync.store import Store
@@ -484,8 +493,11 @@ def test_a_run_at_its_plan_24_hours_old_is_ended_by_the_next_run(
     found = _read(workspace, config, now=late)
 
     assert found["next_action"] == "end_it_and_begin_a_new_run"
-    assert found["state"] == "waits_for_a_person"
+    # The old stop is moot: the new run's safeguards stand, and they stop it
+    # again below, the cause being left as it was.
+    assert (found["state"], found["needs_a_person"]) == ("next_run_ends_it", False)
     assert "began 24 hours ago or more" in found["next"]
+    assert take_up.HOURS == 24
     text = "\n".join(status.status_lines(found))
     for option in DANGEROUS:
         assert option not in text
@@ -497,6 +509,157 @@ def test_a_run_at_its_plan_24_hours_old_is_ended_by_the_next_run(
         3: ("plan", ""),
     }
     assert _read(workspace, config, now=late)["runs_since_last_done"] == 2
+
+
+def test_a_run_interrupted_in_its_listing_read_25_hours_later_is_ended_by_the_next_run(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    layout = _layout(workspace, config)
+    with (
+        unittest.mock.patch.object(sync_run, "list_all", side_effect=KeyboardInterrupt),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        states.go_on(workspace, config, now=NOW + HOUR)
+    later = NOW + 26 * HOUR
+
+    found = _read(workspace, config, now=later)
+
+    assert found["run"]["phase"] == "list"
+    assert (found["state"], found["next_action"]) == (
+        "next_run_ends_it",
+        "end_it_and_begin_a_new_run",
+    )
+    assert found["needs_a_person"] is False
+    state = status.status_lines(found)[1]
+    assert "ends it and begins a new run" in state
+    assert "by itself" not in state
+    states.go_on(workspace, config, now=later)
+    assert _runs(layout) == {
+        1: ("done", ""),
+        2: ("stopped", "abandoned"),
+        3: ("done", ""),
+    }
+
+
+def test_a_run_stopped_at_its_plan_whose_types_were_mended_is_ended_by_the_next_run(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("stopped-at-plan")
+    layout = _layout(workspace, config)
+    mended = _with_types(config, states.TYPES)
+
+    found = _read(workspace, mended)
+
+    assert (found["state"], found["next_action"]) == (
+        "next_run_ends_it",
+        "end_it_and_begin_a_new_run",
+    )
+    assert found["needs_a_person"] is False
+    assert "kept other types than those configured now" in found["next"]
+    assert "cannot get past" not in "\n".join(status.status_lines(found))
+    states.go_on(workspace, mended, now=NOW + HOUR)
+    assert _runs(layout) == {
+        1: ("done", ""),
+        2: ("stopped", "the configured types changed"),
+        3: ("done", ""),
+    }
+
+
+def _agreement(found: dict[str, Any]) -> list[str]:
+    """Say where the state, ``needs_a_person`` or the words disagree with ``next_action``."""
+    action = found["next_action"]
+    state = found["state"]
+    text = "\n".join(status.status_lines(found))
+    words = status.status_lines(found)[1]
+    problems = []
+    expected = {
+        "begin_a_new_run": ("no_run_yet", "done", "planned", "ended_stopped"),
+        "take_it_up": ("next_run_takes_it_up", "waits_for_a_person"),
+        "end_it_and_begin_a_new_run": ("next_run_ends_it",),
+        "finish_it": ("half_applied",),
+        "wait": ("working",),
+        "none": ("waits_for_a_person",),
+    }
+    if state not in expected[action]:
+        problems.append(f"state {state} beside {action}")
+    if action == "end_it_and_begin_a_new_run":
+        if found["needs_a_person"]:
+            problems.append("a person is needed where the next run ends the run")
+        if "by itself" in text or "cannot get past" in text:
+            problems.append(f"words that say otherwise: {words}")
+    if state == "next_run_takes_it_up" and (
+        found["needs_a_person"] or "by itself" not in words
+    ):
+        problems.append(f"taken up by itself, but: {words}")
+    if state == "waits_for_a_person" and not found["needs_a_person"]:
+        problems.append("waits for a person, but needs none")
+    if "cannot get past" in text and not found["needs_a_person"]:
+        problems.append("cannot get past, but needs no person")
+    if "by itself" in words and found["needs_a_person"]:
+        problems.append("by itself, but needs a person")
+    return problems
+
+
+def _stopped_on_the_fake(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> list[tuple[str, Workspace, RunConfig]]:
+    """Make, on copies of the run done, a run stopped by each kind of stop."""
+    made = []
+
+    def site_broken(how: str) -> Callable[[Breaking], None]:
+        def breaking(site: Breaking) -> None:
+            site.down = how
+
+        return breaking
+
+    for how in ("429 10", "500", "unsendable"):
+        workspace, config = _stopped_by_a_site(copy, site_broken(how))
+        made.append((how, workspace, config))
+
+    def refusing(site: Breaking) -> None:
+        site.key_refused = True
+
+    workspace, config = _stopped_by_a_site(copy, refusing)
+    made.append(("key refused", workspace, config))
+    patched = (
+        ("Ctrl-C in the listing", sync_run, "list_all", KeyboardInterrupt()),
+        ("a signal in the fetch", fetch, "fetch_all", SystemExit(143)),
+        ("apply stop", apply_run, "apply_run", apply.ApplyStop("made up")),
+    )
+    for label, where, name, stop in patched:
+        workspace, config = copy("done")
+        with (
+            unittest.mock.patch.object(where, name, side_effect=stop),
+            pytest.raises(type(stop)),
+        ):
+            states.go_on(workspace, config, now=NOW + HOUR)
+        made.append((label, workspace, config))
+    return made
+
+
+def test_the_state_its_words_and_needs_a_person_follow_the_next_action(
+    templates: dict[str, Path],
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    tmp_path: Path,
+) -> None:
+    situations = []
+    for state in states.STATES:
+        situations.append((state, *_workspace(templates[state])))
+    situations += _stopped_on_the_fake(copy)
+    problems = []
+    for label, workspace, config in situations:
+        for types in (states.TYPES, states.MISTYPED):
+            for hours in (2, 26):
+                found = _read(
+                    workspace, _with_types(config, types), now=NOW + hours * HOUR
+                )
+                for problem in _agreement(found):
+                    problems.append(f"{label}, {types}, {hours} h: {problem}")
+    for state in status.STATES:
+        for problem in _agreement(_in_state(state, copy, tmp_path / state)):
+            problems.append(f"{state}: {problem}")
+    assert not problems, "\n".join(problems)
 
 
 @pytest.mark.parametrize(
@@ -997,6 +1160,7 @@ def _in_state(
     built = {
         "done": "done",
         "waits_for_a_person": "stopped-at-plan",
+        "next_run_ends_it": "stopped-at-plan",
         "next_run_takes_it_up": "interrupted-in-fetch",
         "half_applied": "interrupted-in-apply",
         "working": "done",
@@ -1005,6 +1169,9 @@ def _in_state(
     }
     workspace, config = copy(built[state])
     clock = FakeTime(NOW + HOUR)
+    if state == "next_run_ends_it":
+        # The typo in types mended: the next run ends the run at its plan.
+        config = _with_types(config, states.TYPES)
     if state == "planned":
         states.go_on(workspace, config, now=NOW + HOUR, plan_only=True)
     if state == "ended_stopped":
@@ -1065,7 +1232,9 @@ def test_gex_sync_status_exits_0_on_a_read_and_1_on_a_failure(
 
     assert result.exit_code == 0, result.output
     found = json.loads(result.stdout)
-    assert found["state"] == "waits_for_a_person"
+    # The command reads the clock: the made-up run began a year before, so
+    # the next run ends it.
+    assert found["state"] == "next_run_ends_it"
     assert _keys(found) == list(KEYS)
     result = runner.invoke(app, ["sync", "status", str(workspace.root)])
     assert result.exit_code == 0, result.output

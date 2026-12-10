@@ -1263,6 +1263,11 @@ what each does. The state is one of:
   version of the package has not ended, and no run can go on until it is.
 - `next_run_takes_it_up`: a run has not ended, and the next run gets past
   its last stop by itself.
+- `next_run_ends_it`: a run has not ended, and the next `gex sync run` ends
+  it and begins a new run: it began 24 hours ago or more and is before its
+  fetch, or it kept other types than those configured now. No person is
+  needed: the old stop no longer matters, and the new run meets every
+  safeguard again.
 - `half_applied`: a run has not ended and is at its apply or its catalog:
   its plan is half carried out, `gex index` and `gex extract` are refused
   until it is finished, and the next `gex sync run` finishes it, with no
@@ -1277,7 +1282,8 @@ Every other stop waits for a person: a safeguard of the plan, the key
 refused, an answer the sync was not built for, a listing in doubt, a name
 that cannot be stored, a plan the apply refuses, the store, or an error of
 any other kind. `needs_a_person` is false for `no_run_yet`, `working`,
-`done` and `planned`, and follows the last stop for the other states.
+`done`, `planned` and `next_run_ends_it`, and follows the last stop for the
+other states.
 
 What the next `gex sync run` will do (`next_action`) is one of:
 
