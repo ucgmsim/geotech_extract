@@ -1275,13 +1275,16 @@ what each does. The state is one of:
 
 A stop the next run gets past by itself is Ctrl-C, a signal (a terminal
 closed, the machine shut down), no answer from the network, ten failures
-in a row (the next call passes that record by), or NZGD's request to slow
-down (the next run waits out what NZGD asked, an hour at most); so is a run
-cut off with no word (a crash, a kill), and one a person ended by hand.
-Every other stop waits for a person: a safeguard of the plan, the key
-refused, an answer the sync was not built for, a listing in doubt, a name
-that cannot be stored, a plan the apply refuses, the store, or an error of
-any other kind. `needs_a_person` is false for `no_run_yet`, `working`,
+in a row (the next call passes that record by), NZGD's request to slow
+down (the next run waits out what NZGD asked, an hour at most), a file
+where a record's folder goes in `staging/` (the sweep at the start of the
+next call removes it), or a listing that is short (the next run lists
+again); so is a run cut off with no word (a crash, a kill), and one a
+person ended by hand. Every other stop waits for a person: a safeguard of
+the plan, the key refused, an answer the sync was not built for, a listing
+that lacks more known records than `max_records_gone`, a file in place of
+`staging/` itself, a name that cannot be stored, a plan the apply refuses,
+the store, or an error of any other kind. `needs_a_person` is false for `no_run_yet`, `working`,
 `done`, `planned` and `next_run_ends_it`, and follows the last stop for the
 other states.
 

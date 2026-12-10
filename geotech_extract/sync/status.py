@@ -157,16 +157,19 @@ GOT_PAST_BY_ITSELF = (
 
 WAITS_FOR_A_PERSON = (
     # Most stops: a safeguard of the plan, a folder that is not as it can be,
-    # a request that cannot be sent. But see _is_a_slow_down: NZGD's request
-    # to slow down is a SyncStop that the next run gets past by itself.
+    # a request that cannot be sent. Two are told by their words and got past
+    # by themselves (_told_by_its_words): NZGD's request to slow down, and a
+    # file where a record's folder goes in staging, which the next call's
+    # sweep removes.
     "SyncStop",
     # NZGD answered what the sync was not built for: its API changed, and a
     # person adapts the code.
     "UnexpectedAnswer",
-    # The listing is short, or lacks more known records than
-    # max_records_gone. The run is ended and the next lists again; but its
-    # words ask a person to look, and if the records truly left NZGD, every
-    # next run stops the same way until a person raises the limit.
+    # The listing lacks more known records than max_records_gone: the run is
+    # ended, and if the records truly left NZGD, every next run stops the
+    # same way until a person raises the limit. A listing that is short (it
+    # gave fewer records than NZGD counted) is told by its words, and got
+    # past by itself: the next run lists again (_told_by_its_words).
     "ListingInDoubt",
     # A listed file that cannot be given a name in its folder: every next
     # run stops at it until the code changes.
@@ -191,6 +194,14 @@ _DANGEROUS_OPTIONS = (
 )
 """Options that carry out or end a run or a build. The text never shows one:
 the stop's words name them before the report says what they do."""
+
+_SWEPT_BY_THE_NEXT_CALL = "the sweep at the start of the next call removes it"
+"""The end of the words of a stop at a file where a record's folder goes in
+staging (``fetch._folder_or_none``)."""
+
+_LISTING_SHORT = "the listing is short: "
+"""The start of the words of a listing that gave fewer records than NZGD
+counted (``listing.list_all``)."""
 
 _RECOVER = "docs/tasks/recover-a-stopped-sync.md"
 """The recipe a person reads when a run stopped."""
@@ -920,14 +931,50 @@ def _got_past_by_itself(stopped_by: str | None, words: str) -> bool:
     bool
         True if its last call noted no stop (it was cut off, or a person
         ended it by hand), or the stop's class is in
-        :data:`GOT_PAST_BY_ITSELF`, or it is NZGD's request to slow down;
-        False for any other class, a class unknown here among them.
+        :data:`GOT_PAST_BY_ITSELF`, or it is one of the stops told by their
+        words (:func:`_told_by_its_words`); False for any other class, a
+        class unknown here among them.
     """
     if stopped_by is None:
         return True
     if stopped_by in GOT_PAST_BY_ITSELF:
         return True
-    return stopped_by == "SyncStop" and _is_a_slow_down(words)
+    return _told_by_its_words(stopped_by, words)
+
+
+def _told_by_its_words(stopped_by: str, words: str) -> bool:
+    """Tell a stop of a class that waits for a person, but that the next run gets past.
+
+    Three stops, of classes that most often wait for a person, are got past
+    by the next run with no person, and are told by their words; each test
+    that makes one on the fake fails when the sync's words change:
+
+    - NZGD's request to slow down, a ``SyncStop`` (:func:`_is_a_slow_down`).
+    - A file or a link where the folder of a record goes in staging, a
+      ``SyncStop`` (``fetch._folder_or_none``): the sweep at the start of the
+      next call removes it. One in place of staging itself waits for a
+      person.
+    - A listing that is short, a ``ListingInDoubt`` (``listing.list_all``):
+      the run is ended, and the next lists again. One that lacks more known
+      records than ``max_records_gone`` waits for a person.
+
+    Parameters
+    ----------
+    stopped_by : str
+        The name of the stop's class.
+    words : str
+        The stop's words, whole.
+
+    Returns
+    -------
+    bool
+        True if the stop is one of the three.
+    """
+    if stopped_by == "SyncStop":
+        return _is_a_slow_down(words) or _SWEPT_BY_THE_NEXT_CALL in words
+    if stopped_by == "ListingInDoubt":
+        return words.startswith(_LISTING_SHORT)
+    return False
 
 
 def _is_a_slow_down(words: str) -> bool:
@@ -936,8 +983,8 @@ def _is_a_slow_down(words: str) -> bool:
     The client stops at the third 429 of a run, or at one that asks for more
     than an hour, with a ``SyncStop`` whose words are ``GET <request>: 429;
     ...`` (``NzgdApi._rate_limited``). The wait NZGD asked for is kept in the
-    store, so the next run waits it out (an hour at most) and goes on. This
-    is the one stop told by its words and not by its class alone.
+    store, so the next run waits it out (an hour at most) and goes on. It is
+    one of the stops told by their words (:func:`_told_by_its_words`).
 
     Parameters
     ----------

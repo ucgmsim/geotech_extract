@@ -958,6 +958,104 @@ def test_a_run_ended_in_doubt_is_ended_stopped_and_waits_for_a_person(
     assert lines[1].endswith("A person should look before the next run.")
 
 
+def test_a_run_whose_listing_is_short_is_ended_stopped_and_needs_no_person(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    layout = _layout(workspace, config)
+    clock = FakeTime(NOW + HOUR)
+    site = states.now_site(clock)
+    # The two counts of the listing, before and after it, say more records
+    # than it gave.
+    site.nzgd.answer(1, 200, body=b"10")
+    site.nzgd.answer(4, 200, body=b"10")
+    with pytest.raises(errors.ListingInDoubt, match="the listing is short"):
+        states.run_once(workspace, config, site, clock)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["next_action"]) == (
+        "ended_stopped",
+        "begin_a_new_run",
+    )
+    assert found["needs_a_person"] is False
+    assert found["run"]["stopped_by"] == "ListingInDoubt"
+    assert found["run"]["note"].startswith("the listing is short")
+    # The next run lists again, and gets on.
+    states.go_on(workspace, config, now=NOW + 2 * HOUR)
+    assert _runs(layout)[3] == ("done", "")
+
+
+def _planting(where: str) -> Callable[..., Any]:
+    """Wrap ``fetch.fetch_all``: plant a file in staging, then fetch.
+
+    ``where`` is ``"record"``, for a file where the folder of record 8 (the
+    record new since the run done) goes, or ``"staging"``, for a file in
+    place of staging itself.
+    """
+    fetch_all = fetch.fetch_all
+
+    def planting(
+        api: Any, blobs: Any, store: Any, run: Any, layout: Any, now: Any
+    ) -> Any:
+        if where == "record":
+            layout.staging.mkdir(parents=True, exist_ok=True)
+            (layout.staging / "8").write_text("made up")
+        else:
+            shutil.rmtree(layout.staging, ignore_errors=True)
+            layout.staging.write_text("made up")
+        return fetch_all(api, blobs, store, run, layout, now)
+
+    return planting
+
+
+def test_a_file_where_a_record_folder_goes_in_staging_is_got_past_by_itself(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    layout = _layout(workspace, config)
+    with (
+        unittest.mock.patch.object(fetch, "fetch_all", side_effect=_planting("record")),
+        pytest.raises(
+            SyncStop, match="the sweep at the start of the next call removes it"
+        ),
+    ):
+        states.go_on(workspace, config, now=NOW + HOUR)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["needs_a_person"]) == ("next_run_takes_it_up", False)
+    assert found["run"]["phase"] == "fetch"
+    states.go_on(workspace, config, now=NOW + 2 * HOUR)
+    assert _runs(layout)[2] == ("done", "")
+
+
+def test_a_file_in_place_of_staging_waits_for_a_person(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("done")
+    layout = _layout(workspace, config)
+    with (
+        unittest.mock.patch.object(
+            fetch, "fetch_all", side_effect=_planting("staging")
+        ),
+        pytest.raises(SyncStop, match="until a person mends it"),
+    ):
+        states.go_on(workspace, config, now=NOW + HOUR)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["needs_a_person"]) == ("waits_for_a_person", True)
+    # The next run cannot get past it until a person mends it: it is refused
+    # before it begins, where it makes the source's folders.
+    with pytest.raises(FileExistsError):
+        states.go_on(workspace, config, now=NOW + 2 * HOUR)
+    assert _read(workspace, config, now=NOW + 2 * HOUR)["state"] == "waits_for_a_person"
+    layout.staging.unlink()
+    states.go_on(workspace, config, now=NOW + 3 * HOUR)
+    assert _runs(layout)[2] == ("done", "")
+
+
 def test_a_run_abandoned_by_hand_is_ended_stopped_and_needs_no_person(
     copy: Callable[[str], tuple[Workspace, RunConfig]],
 ) -> None:
