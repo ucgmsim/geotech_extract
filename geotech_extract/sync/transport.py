@@ -1,24 +1,38 @@
 """What sends a request of the sync and gives its answer: the transport.
 
-A :class:`Transport` sends one request and gives its answer, a
-:class:`Response`, for the length of a block, whatever its status: an HTTP
-error status is an answer, not an exception. In a run it is
-:class:`UrllibTransport`, the standard library's HTTPS client, which follows
-no redirect; a test gives a made-up one. When no answer comes, or one breaks
-off while it is read, it raises :class:`TransportError`; a request it cannot
-send at all (not HTTPS, a URL the standard library refuses) is
-:class:`Unsendable`, a ``ValueError``, raised before anything is sent.
+Every request of the sync, to NZGD's API and to its file store, goes
+through a transport: it sends the request over the network and gives back
+the answer. In a run the transport is :class:`UrllibTransport`, built on
+Python's standard library. A test gives a made-up NZGD in its place, so
+that no request leaves the computer (``tests/sync/fake_api.py``).
+
+Where it sits in a run: the client of the API (``sync/client.py``) and the
+client of the file store (``sync/blobs.py``) send every request through a
+transport; ``common.default_transport`` makes the one of a run. This file
+calls only the standard library.
+
+When you would change it: :data:`BASE_URL` if NZGD moves its API, and
+:data:`KEY_HEADER` if NZGD wants the key in another header. The recipe
+``docs/tasks/adapt-to-an-api-change.md`` says how.
+
+Be careful: the words of an error must never hold the query, a header or
+the body of a request, for these may hold the key or a signed link. The
+tests in ``tests/sync/test_transport.py`` hold this; they also hold that no
+redirect is followed.
+
+The details follow. A :class:`Transport` sends one request and gives its
+answer, a :class:`Response`, for the length of a block, whatever its status: an
+HTTP error status is an answer, not an exception. In a run it is
+:class:`UrllibTransport`, the standard library's HTTPS client, which follows no
+redirect; a test gives a made-up one. When no answer comes, or one breaks off
+while it is read, it raises :class:`TransportError`; a request it cannot send
+at all (not HTTPS, a URL the standard library refuses) is :class:`Unsendable`,
+a ``ValueError``, raised before anything is sent.
 
 The words of every error name the request as :func:`where` does,
 ``<METHOD> <host><path>``, and what became of it: never the query, a header
 or the body. What the standard library raised is neither passed on nor
 chained, since its words may hold the URL.
-
-Who uses it: the client of the API (``sync/client.py``) and the client of
-the file store (``sync/blobs.py``) send every request through a transport;
-``common.default_transport`` makes the one of a run. When to change it:
-:data:`BASE_URL` if NZGD moves its API, and :data:`KEY_HEADER` if NZGD wants
-the key in another header.
 """
 
 import http.client

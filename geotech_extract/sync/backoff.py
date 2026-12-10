@@ -1,13 +1,17 @@
 """The failures in a row of a client of the sync: wait 2, 4, 8, ... seconds, stop at ten.
 
-A client of the API (``client.NzgdApi``) and of the file store
-(``blobs.Blobs``) each keep a :class:`FailureRow`: a failure (an error of
-the server, or no answer) waits ``2 ** n`` seconds, at most
-:data:`LONGEST_BACKOFF`, ``n`` the failures in a row so far; the
-:data:`MOST_FAILURES`-th in a row is
-:class:`~geotech_extract.sync.errors.FailuresInARow`. An answer had ends the
-row. What a failure is, and the words of the stop and of the log, are the
-client's.
+The client of the API (``client.NzgdApi``) and the client of the file
+store (``blobs.Blobs``) each keep a :class:`FailureRow`. After each failure
+(an error of the server, or no answer) the client waits ``2 ** n`` seconds,
+where ``n`` is the number of failures in a row so far, but never more than
+:data:`LONGEST_BACKOFF`. The :data:`MOST_FAILURES`-th failure in a row is
+:class:`~geotech_extract.sync.errors.FailuresInARow`, and an answer had
+ends the row. The client decides what a failure is, and gives the words of
+the stop and of the log.
+
+Be careful: ``sync/status.py`` puts :data:`MOST_FAILURES` into its words
+for this stop, and the guides say "10 failures in a row" and "ten
+failures": change them with it.
 """
 
 import logging

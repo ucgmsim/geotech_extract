@@ -5,6 +5,22 @@ again included, first waits on a :class:`Limiter`: at most 250 requests in
 any 300 s and a margin of 2 s, each recorded in the store before it is made,
 so that the limit holds across a restart; and a wait the API asks for (a
 429) is a hold-off kept in the store too.
+
+Where it sits in a run: ``common.make_client`` makes the :class:`Limiter`
+of each client of the API. ``client.NzgdApi`` calls :meth:`Limiter.wait`
+before each request, and :meth:`Limiter.hold_off` when NZGD asks it to
+slow down. The requests to the file store (``sync/blobs.py``) do not pass
+here, and are not counted. This file keeps its times in the store
+(``store.Store``).
+
+When you would change it: only if the group agrees another pace with NZGD.
+The pace is the default of :class:`Limiter` (``limit`` and ``window``); no
+setting changes it.
+
+Be careful: the limiter counts only the requests of this sync, under its
+``root``. Another client of NZGD at the same time is not counted, so never
+run two (rule 1 of ``AGENTS.md``). Why the pace is as it is: rule 1 of
+``docs/methods/the-syncs-safeguards.md``.
 """
 
 import logging

@@ -1,6 +1,18 @@
 """The file a download writes a blob into, and the hashes of what it holds.
 
-:class:`Part` is what ``Blobs.download`` (``sync/blobs.py``) writes into: the
+When the fetch downloads a file from NZGD's file store, the bytes go into a
+file in staging whose name ends ``.part``. :class:`Part` writes that file,
+and takes the SHA-256 and the MD5 of the bytes as they are written, so that
+the download can be checked, and can go on from where it broke off.
+
+Where it sits in a run: only ``Blobs.download`` (``sync/blobs.py``) uses
+it, in phase ``FETCH``. When you would change it: together with
+``sync/blobs.py``, if the file store answers a download in another way.
+
+Be careful: a file is made new, and never written through a symbolic link
+at its name; ``tests/sync/test_part.py`` holds this.
+
+The details follow. :class:`Part` is what ``Blobs.download`` (``sync/blobs.py``) writes into: the
 blob as the 200 that began it described it (its length, ETag and MD5), the
 bytes of it had so far, and their SHA-256 and MD5, taken as they are
 written. The file is made new, never written through a link that was at its
