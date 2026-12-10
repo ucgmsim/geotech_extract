@@ -1230,8 +1230,9 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     Each line begins with what it is about: ``Data folder:``, ``State:``,
     ``Readers:``, ``Run:``, ``Why:``, ``Types:`` (with the lines under it,
     indented), ``Next:``, ``Do:``, ``Report:``, ``Plan:``, ``Log:`` and
-    ``Read:``. A line that has nothing to say is left out. No line names an option that carries out or
-    ends a run: ``Why:`` gives the stop's first sentence only.
+    ``Read:``. A line that has nothing to say is left out. No line names an
+    option that carries out or ends a run: ``Why:`` gives the stop's first
+    sentence only.
 
     Parameters
     ----------
