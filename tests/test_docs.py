@@ -45,7 +45,8 @@ number, or a label as a file writes it; that a name is the right one where
 it stands (a column of the table the sentence names); a name in a fenced
 block other than ``sql``, ``python`` and a shell block, such as ``toml``;
 that a command a guide shows is not refused when it runs, though it parses
-(``--abandon`` with ``--plan-only``); and anything a sentence says in words.
+(``--abandon`` with ``--plan-only``); a command of another program, such as
+``uv`` or ``git``; and anything a sentence says in words.
 """
 
 import ast

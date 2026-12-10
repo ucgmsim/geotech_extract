@@ -74,6 +74,6 @@ check:
 - the steps of [Getting started](getting-started.md), which run.
 
 They do not check a word with capitals, a number, or a label as a file
-writes it, nor that a name is the right one where it stands, nor whether
-a sentence is true. If you rename a function, a table or an option that a
+writes it, nor a command of another program such as uv or git, nor that a
+name is the right one where it stands, nor whether a sentence is true. If you rename a function, a table or an option that a
 guide names, a test fails: change the guide too.
