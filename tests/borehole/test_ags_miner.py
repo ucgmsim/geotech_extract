@@ -2466,3 +2466,179 @@ def test_the_status_of_a_file_counts_the_rows_of_tests_written_twice(
         (1.5, 12),
         (3.0, 12),
     ]
+
+
+# A cell of a depth is read as the result stores it (results.number): a figure
+# with nothing else, the spaces around it aside. The status of a file says
+# what its result holds, so a cell that gives no depth gives no test of SPT
+# data and no term of density, whatever another reading of it would give.
+
+
+def _depths_file(
+    path: Path,
+    test_depths: Sequence[str] = (),
+    layers: Sequence[tuple[str, str, str]] = (),
+) -> Path:
+    """Write an AGS 4 file of BH01: a test of N = 12 at each depth as written,
+    and the layers, each its top, its bottom and its description."""
+    lines = []
+    if test_depths:
+        lines += [
+            '"GROUP","ISPT"',
+            '"HEADING","LOCA_ID","ISPT_TOP","ISPT_MAIN","ISPT_NVAL","ISPT_REP"',
+            '"UNIT","","m","","",""',
+            '"TYPE","ID","2DP","X","X","X"',
+            *(f'"DATA","BH01","{depth}","12","12","N=12"' for depth in test_depths),
+            "",
+        ]
+    if layers:
+        lines += [
+            '"GROUP","GEOL"',
+            '"HEADING","LOCA_ID","GEOL_TOP","GEOL_BASE","GEOL_DESC"',
+            '"UNIT","","m","m",""',
+            '"TYPE","ID","2DP","2DP","X"',
+            *(
+                f'"DATA","BH01","{top}","{base}","{words}"'
+                for top, base, words in layers
+            ),
+            "",
+        ]
+    path.write_bytes("\r\n".join(lines).encode("utf-8"))
+    return path
+
+
+def _mined(
+    path: Path, parameters: BoreholeParameters
+) -> ags_miner.BoreholeProcessingResult:
+    """Mine a file for the record whose borehole is BH01."""
+    return ags_miner.process_borehole(RECORD, path, _naming("BH01"), parameters)
+
+
+@pytest.mark.parametrize("depth", ["inf", "-Infinity"])
+def test_a_file_whose_only_test_depth_is_an_infinity_gives_no_result(
+    tmp_path: Path, default_parameters: BoreholeParameters, depth: str
+) -> None:
+    # An infinity is no depth: the test could not be stored, so the file
+    # gives nothing, as one whose only test has no depth does.
+    ags_file = _depths_file(tmp_path / "Borehole_7.ags", test_depths=[depth])
+
+    with pytest.raises(ValueError, match="No meaningful data"):
+        _mined(ags_file, default_parameters)
+
+
+def test_a_test_depth_with_a_no_break_space_after_it_is_stored(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # A no-break space after the figure is a space around it.
+    ags_file = _depths_file(tmp_path / "Borehole_7.ags", test_depths=["6\xa0"])
+
+    result = _mined(ags_file, default_parameters)
+
+    assert _depths(result.report) == [6.0]
+    assert result.status["extracted_spt_measurements"] == 1
+
+
+def test_a_test_depth_cut_short_by_a_nul_is_no_depth_and_no_spt_data(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # The figure is followed by a NUL: the cell is no figure, and the test is
+    # stored without a depth. The file has no other test, so no SPT data;
+    # its soil layer gives it a result.
+    ags_file = _depths_file(
+        tmp_path / "Borehole_7.ags",
+        test_depths=["6.00\x00"],
+        layers=[("0.00", "3.00", "SAND")],
+    )
+
+    result = _mined(ags_file, default_parameters)
+
+    assert _depths(result.report) == [None]
+    assert result.status["extracted_spt_measurements"] == 0
+    assert result.status["extracted_soil_measurements"] == 1
+
+
+def test_a_file_whose_only_density_top_is_not_a_number_gives_no_result(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # "dense" is a term of density and names no soil type: with a top of
+    # "nan" the term has no place, and the file gives nothing.
+    ags_file = _depths_file(
+        tmp_path / "Borehole_7.ags", layers=[("nan", "3.00", "dense")]
+    )
+
+    with pytest.raises(ValueError, match="No meaningful data"):
+        _mined(ags_file, default_parameters)
+
+
+def test_a_density_top_too_large_for_a_number_gives_no_term_and_no_density_data(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # 1e999 overflows to an infinity, which is no depth. The test gives the
+    # file a result.
+    ags_file = _depths_file(
+        tmp_path / "Borehole_7.ags",
+        test_depths=["1.50"],
+        layers=[("1e999", "3.00", "dense")],
+    )
+
+    result = _mined(ags_file, default_parameters)
+
+    assert result.report.density_layers == ()
+    assert result.status["extracted_density_measurements"] == 0
+
+
+@pytest.mark.parametrize(
+    "separator",
+    ["\x1c", "\x1d", "\x1e", "\x1f"],
+    ids=["file separator", "group separator", "record separator", "unit separator"],
+)
+def test_a_test_depth_with_a_separator_after_it_is_no_depth_and_no_repeat(
+    tmp_path: Path, default_parameters: BoreholeParameters, separator: str
+) -> None:
+    # Two rows at 6 m that state the same, one with a control character of
+    # ASCII after its figure: that cell is no figure, so its test is in no
+    # place and is not one test with the other. Both are stored, none left
+    # out as a repeat.
+    ags_file = _depths_file(
+        tmp_path / "Borehole_7.ags", test_depths=["6", f"6{separator}"]
+    )
+
+    result = _mined(ags_file, default_parameters)
+
+    assert _depths(result.report) == [6.0, None]
+    assert result.status["repeated_spt_rows_left_out"] == 0
+
+
+def test_a_layer_top_with_a_separator_after_it_is_no_top_of_its_layer_or_term(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    # The soil layer has no top, and the term of density, which needs one,
+    # is not stored.
+    ags_file = _depths_file(
+        tmp_path / "Borehole_7.ags", layers=[("2.0\x1f", "3.0", "Dense SAND")]
+    )
+
+    result = _mined(ags_file, default_parameters)
+
+    assert [tuple(layer) for layer in result.report.soil_layers] == [
+        (None, 3.0, ("SAND",))
+    ]
+    assert result.report.density_layers == ()
+    assert result.status["extracted_density_measurements"] == 0
+
+
+def test_a_layer_bottom_with_a_separator_after_it_is_no_bottom_of_its_layer_or_term(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    ags_file = _depths_file(
+        tmp_path / "Borehole_7.ags", layers=[("2.0", "3.0\x1e", "Dense SAND")]
+    )
+
+    result = _mined(ags_file, default_parameters)
+
+    assert [tuple(layer) for layer in result.report.soil_layers] == [
+        (2.0, None, ("SAND",))
+    ]
+    assert [tuple(layer) for layer in result.report.density_layers] == [
+        (2.0, None, "dense")
+    ]
