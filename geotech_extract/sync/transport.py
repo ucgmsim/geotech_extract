@@ -155,7 +155,8 @@ def where(method: str, url: str) -> str:
         ``<METHOD> <host><path>``: no user, query or fragment.
     """
     parts = urlsplit(url)
-    return f"{method} {parts.netloc.rpartition('@')[2]}{parts.path}"
+    host = parts.netloc.rpartition("@")[2]  # drop user:password@
+    return f"{method} {host}{parts.path}"
 
 
 def _kind(error: BaseException) -> str:
