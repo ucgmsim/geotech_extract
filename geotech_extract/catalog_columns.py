@@ -1,9 +1,11 @@
 """The fields of a record that the catalog of investigations keeps.
 
-The sync writes the catalog with them (:mod:`geotech_extract.sync.catalog`)
-and the site context reads it (:mod:`geotech_extract.context.build`). The
-module imports nothing, so that the sync names them without the libraries
-of the site context.
+The sync reads them from NZGD's answers (``sync.listing``) and writes the
+catalog with them (``sync.catalog``); ``gex index`` makes them the first
+columns of the record index (``context.build``). The module imports nothing,
+so that the sync names them without the geospatial libraries of
+``gex index``. Be careful: keep each name, also when NZGD renames its field
+(the comment below, and docs/tasks/adapt-to-an-api-change.md, step 4).
 """
 
 # These names are two things at once: the fields of a record in NZGD's API,

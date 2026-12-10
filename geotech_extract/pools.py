@@ -11,6 +11,11 @@ very end, until the worker was killed.
 The pool made here avoids both halves of that: its workers answer the
 termination signal, and a hangup, by ending at once, and when the work is
 done they are left to come to their own end before the pool is given up.
+
+Each stage of ``gex extract`` reads its records with
+:func:`imap_with_progress`, and ``gex vs30`` takes a :func:`worker_pool`.
+Be careful: every pool of the package is made here;
+``tests/test_pools.py`` fails on a ``multiprocessing.Pool`` made elsewhere.
 """
 
 import contextlib

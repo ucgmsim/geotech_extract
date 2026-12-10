@@ -1,4 +1,13 @@
-"""Secrets read from the environment, and their removal from text."""
+"""Secrets read from the environment, and their removal from text.
+
+The sync reads the API key with :func:`get_secret` (``sync.common.read_key``,
+from ``NZGD_API_KEY``), which remembers it. :func:`redact` takes every secret
+so read, and the signature of every signed link, out of a text before it is
+shown or stored: by ``logs.py``, ``cli.py`` and the sync; ``config.py``
+refuses a setting that it would change. Be careful: the API key must never
+reach a log, a report or a message (AGENTS.md, rule 2).
+``tests/test_credentials.py`` pins each form of a signature that is removed.
+"""
 
 import functools
 import os

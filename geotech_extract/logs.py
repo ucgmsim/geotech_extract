@@ -1,4 +1,12 @@
-"""Logging set-up and output to the screen that keep secrets out."""
+"""Logging set-up and output to the screen that keep secrets out.
+
+The steps tell the person what they did with :func:`say`; ``cli.run`` calls
+:func:`configure_logging`; the sync's ``run.log`` takes
+:class:`RedactingFormatter` (``sync.common.run_log``). All three pass the
+text through ``credentials.redact``. Be careful: the package never calls
+``print``, which does not redact; ``tests/test_repo_hygiene.py`` fails on
+one.
+"""
 
 import logging
 import sys

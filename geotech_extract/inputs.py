@@ -5,6 +5,13 @@ that it cannot use (written by an earlier version, cut short, of a record
 that the index does not hold) is refused with :class:`InputError`, which
 says what to run again; the commands print it as one line. Any other
 error is a fault of the code and keeps its traceback.
+
+In ``gex build-db`` the loaders of ``db/`` read the result files with
+:func:`read_as_text`, and ``pipeline.build_databases`` turns an
+:class:`InputError` into the refusal ``the databases were not built: ...``.
+Be careful: :func:`read_as_text` keeps each cell as the text it holds
+("0", "2.30", "007", "NA"), where pandas would make a number of it or
+nothing; ``tests/test_inputs.py`` pins it.
 """
 
 from collections.abc import Collection, Sequence

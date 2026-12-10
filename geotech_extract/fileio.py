@@ -1,11 +1,28 @@
 """Safe file writes and moves, a name's own state, empty folders, and file hashing.
 
-A name that must not be replaced is given its file by a hard link
-(``os.link``), which fails if the name exists, also when it appeared a
-moment before; a rename would replace it without a word. The old name is
-removed only after the link has been made. Both names are therefore on one
-filesystem, and that filesystem must support hard links (those of Linux and
-macOS do); across filesystems the link fails with ``OSError``.
+A file that the package writes takes its name only when it is whole:
+:func:`atomic_path` (and :func:`writing_text`, for text) has it written under
+a temporary name that ends in ``.part``, puts it on the disk, and only then
+renames it. :func:`move_new` moves a file to a name that must not exist yet.
+:func:`sha256_file` gives the hash that the statements and the databases
+record of a file.
+
+Where it sits in a run: nearly every step that writes a file calls
+:func:`atomic_path`, from ``gex extract`` to ``gex vs30`` and the sync. Only
+the sync calls :func:`move_new`.
+
+Be careful: this is one of the delicate files of the sync
+(docs/how-the-sync-works.md). Every move in the mirror is made by
+:func:`move_new`, which refuses a name that exists, so that no file of the
+mirror is written over without a copy in the archive.
+``tests/test_fileio.py`` pins each rule.
+
+The details follow. A name that must not be replaced is given its file by a
+hard link (``os.link``), which fails if the name exists, also when it
+appeared a moment before; a rename would replace it without a word. The old
+name is removed only after the link has been made. Both names are therefore
+on one filesystem, and that filesystem must support hard links (those of
+Linux and macOS do); across filesystems the link fails with ``OSError``.
 """
 
 import errno

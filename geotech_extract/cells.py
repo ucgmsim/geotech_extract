@@ -1,20 +1,14 @@
 """Small rules that turn a cell or a value into text, a number or nothing.
 
-The package reads two kinds of cell, each by rules of its own:
-
-- a cell of a grid, a sheet of a workbook or a text file of a source as a
-  reader finds it: :func:`holds_something`, :func:`text_of` and
-  :func:`cell_at`, and the text of a cell as it is compared with a list of
-  names or labels, :func:`compared`;
-- a cell of a file that the package wrote itself, or of the record index:
-  :func:`given`, :func:`strict_number`, :func:`number_of_text` and
-  :func:`whole_number_text`. A value there that is no number where one
-  should be is a fault: the three that read a number raise on it, where
-  :func:`given` only says whether the cell is empty.
-
-The readers keep other rules where theirs differ from these at the margin
-(in what is empty, in which text is a number, in how a whole number is
-written), and keep those beside the reader.
+The package reads two kinds of cell, each by rules of its own. The stages of
+``gex extract`` read a cell of a source file as they find it (start at
+:func:`text_of`). ``gex build-db`` reads a cell of a file that the package
+wrote, or of the record index (start at :func:`given`); there, a value that
+is no number where one should be is a fault, and the rules that read a
+number raise on it. A rule that only one reader needs (in what is empty, in
+which text is a number, in how a whole number is written) stays beside that
+reader. Be careful: a change here changes what every stage or the build
+reads; ``tests/test_cells.py`` pins each rule.
 """
 
 import math

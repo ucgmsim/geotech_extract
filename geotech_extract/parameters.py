@@ -5,12 +5,19 @@ configuration: the package's own values in ``resources/defaults.toml``,
 with the workspace's ``config.toml`` added over them
 (:mod:`geotech_extract.config` reads the two). Each function here checks one
 table, such as ``parameters.cpt``, refuses a value that makes no sense, and
-gives an object that the code of the stage reads. The pipeline
-(:mod:`geotech_extract.pipeline`) calls these functions before a stage
-begins. The objects hold only plain values, so that they can be sent to the
-worker processes: the copies of Python that extract records side by side.
+gives an object that the code of the stage reads. The objects hold only
+plain values, so that they can be sent to the worker processes: the copies
+of Python that extract records side by side.
 
-You change this file when you add a setting. A new setting of the CPT stage
+Where it sits in a run: :mod:`geotech_extract.pipeline` calls these
+functions before a stage begins: ``pipeline.extract`` (``gex extract``) the
+functions of the CPT, borehole and velocity stages, ``pipeline.curate``
+(``gex curate``) :func:`curation_parameters`, and ``pipeline.vs30``
+(``gex vs30``) :func:`vs30_parameters`, which ``vs30.run`` and ``cli`` call
+too.
+
+When you would change it: when you add a setting (docs/changing-the-code.md,
+section 6, "A setting under [parameters]"). A new setting of the CPT stage
 needs six changes:
 
 1. its key in ``_CPT_KEYS``;
@@ -36,6 +43,9 @@ setting of another stage needs the same changes, with its own keys, class
 and function.
 
 Be careful: a new default changes what the next build stores.
+``gex build-db`` refuses results made with other settings, so extract again
+with the stage that reads the setting. ``tests/test_parameters.py`` checks
+that the packaged defaults pass their own checks.
 """
 
 import math
