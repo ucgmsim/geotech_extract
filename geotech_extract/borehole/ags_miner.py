@@ -186,6 +186,7 @@ class LocaDiagnostics:
     record's own (found from the record's investigation name), and which
     warnings about the matching were given. The groups of the file are
     then read for that hole alone (see :func:`_filter_by_investigation`).
+    The row is written only where anything of the file is kept.
 
     Attributes
     ----------
@@ -511,7 +512,8 @@ def _try_bracket_pattern_match(
 # The map of words to prefixes in the next function (keyword_to_prefix) is
 # code, not a setting. It was written for the four records its docstring
 # names. Add a word to it only for a record whose hole is not found
-# (found_LOCA_ID_match is False in results/spt/ags_log.csv) because its
+# (found_LOCA_ID_match is False in results/spt/ags_log.csv, which has a row
+# only for a file of which anything is kept) because its
 # investigation name calls the hole by a place whose short form, then an
 # underscore, begins the hole's name (TH_BH02); add a case for it to
 # tests/borehole/test_ags_miner_alternative_matching.py, and compare the
