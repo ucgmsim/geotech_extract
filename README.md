@@ -398,7 +398,9 @@ writes four files in `results/supplemental_values/`:
   those of the database, by sounding.
 - `supplemental_unread.csv`: the cells that hold a word of these values and
   were not read, with numbers written as `#`, counted by records and with
-  examples.
+  examples. It counts over all the records of a run, so `gex compare`
+  leaves it out beside a folder of chosen records: there, read the
+  folder's own copy, which counts the chosen records only.
 
 In the database a sounding (`cpt`) holds the values of its own file and
 sheet: `measured_gwl_m` with its kind in `measured_gwl_kind` (`measured`,
@@ -1044,16 +1046,21 @@ taken from a source file.
 **A folder of chosen records.** A folder that holds `chosen_records.json`
 holds the results of some records only, of the kinds of extraction it
 names. Beside it, only these are compared: the files of those records, and
-their rows of the CSV files of records, of those kinds. Left out: the
-statements, the record index, the other files of no record (a line names
-them), and the files and rows of the other records and kinds. The rows of
-a CSV file are compared as they are read, so there a change of the line
-ends or of the quotes alone is not seen. A note says when the record index
-of the other folder is not the one those records were extracted from. It
-cannot be compared, with the exit status 2, if its extraction did not end,
-if it names no records or no kinds, if the other folder holds other chosen
-records or other kinds, or if neither side holds a file or a row of the
-chosen records.
+their rows of the CSV files of records, of those kinds. A row is a chosen
+record's when its `nzgd_id`, as text, is a chosen id. Left out: the
+statements, the record index, the other files that are not one record's,
+or that count over all the records of a run, such as
+`supplemental_unread.csv` (a line names them; read the folder's own copy
+of such a file), and the files and rows of the other records and kinds.
+When both folders hold the same chosen records, those other files of
+those kinds are compared too. The rows of a CSV file are compared as they
+are read, so there a change of the line ends or of the quotes alone is
+not seen. A note says when the record index of the other folder is not
+the one those records were extracted from. It cannot be compared, with
+the exit status 2, if its extraction did not end, if it names no records
+or no kinds, if the other folder holds other chosen records or other
+kinds, or if the chosen records have no results of those kinds on either
+side.
 
 #### Two databases
 

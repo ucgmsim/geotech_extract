@@ -2164,7 +2164,13 @@ Changes that alter what the package produces or how it is used.
   change of the code or of the settings can be tried on a few records in
   minutes, where the whole extraction of the real data takes about 2
   hours. `gex compare WORKSPACE FOLDER` then compares them with the
-  workspace's results. Each record gives there the results that the whole
+  workspace's results: only their files and their rows (a row whose
+  `nzgd_id`, as text, is a chosen id), of the kinds extracted. A line
+  names what it leaves out: the files that are not one record's, or that
+  count over all the records of a run, such as `supplemental_unread.csv`,
+  whose own copy in the folder counts the chosen records only. Two folders
+  of the same chosen records are compared in those files too. Each record
+  gives there the results that the whole
   extraction gives it. The folder holds the rows of the chosen records of
   the workspace's index, the results of each kind of extraction asked for
   (`--only`), and `results/chosen_records.json`, which names the records,

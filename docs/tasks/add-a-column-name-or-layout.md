@@ -274,8 +274,8 @@ at `...`:
 ```text
 A (before): my-workspace/results
 B (after): my-record-9/results
-B holds the chosen records 9 of the kinds cpt: only their files and their rows are compared
-left out: record_index.csv.gz, statements/cpt.json, ..., supplemental_values/supplemental_unread.csv
+B holds the chosen records 9 of the kind cpt: only their files and their rows are compared
+left out (not one record's, or counted over all records of a run): record_index.csv.gz, statements/cpt.json, ..., supplemental_values/supplemental_unread.csv
 cpt: 4 files in both: 3 equal, 1 differs; 1 only in A; 1 only in B
   records whose results differ: 9
   files only in A: failed_cpt_trace/9.parquet
@@ -284,8 +284,14 @@ cpt: 4 files in both: 3 equal, 1 differs; 1 only in A; 1 only in B
 Different: 1 file differs, 1 only in A, 1 only in B (of 6 files).
 ```
 
-Only the files and the rows of record 9 are compared; the line
-`left out:` names the files of no record. Record 9 now has a trace, in
+Only the files and the rows of record 9 are compared; the line that
+begins `left out` names the files that are not one record's, or that
+count over all the records of a run. One of these is
+`supplemental_values/supplemental_unread.csv`, the cells that may hold a
+value and were not understood: it counts over all the records of a run,
+so for record 9 read the folder's own copy,
+`my-record-9/results/supplemental_values/supplemental_unread.csv`. Record
+9 now has a trace, in
 `cpt_trace/`, and no longer a file in
 `failed_cpt_trace/`, which said why it had none. Its row of
 `cpt_sheets.csv` now says `trace`. If the line `files only in B:` does not
@@ -643,8 +649,11 @@ for its quantity. The labels are not a setting: they are the table
    understood, so four tests fail.
 5. Run steps 5 to 8 above. Run step 5 yourself: `gex build-db my-workspace` does not
    ask for it, because a change of the code is not a change of the
-   settings. No sheet gets a trace by a label: the list of step 1 stays
-   as it was, and step 8 has no new sheet and no columns to check. In
+   settings. In the first part of step 5, record 9 alone, `gex compare`
+   leaves out `supplemental_unread.csv`: read the folder's own copy, which
+   no longer lists the label. No sheet gets a trace by a label: the list
+   of step 1 stays as it was, and step 8 has no new sheet and no columns
+   to check. In
    step 8, `gex compare` names record 9 and four files of
    `supplemental_values/`. The statements are equal: the settings did not
    change. Its lines of `cpt` and of `statements`, on the practice

@@ -751,7 +751,8 @@ def test_a_chosen_records_folder_is_compared_for_its_records_only(
         == "B holds the chosen records 1, 9: only their files and their rows are compared"
     )
     assert lines[3] == (
-        "left out: record_index.csv.gz, spt/records/complete, statements/cpt.json,"
+        "left out (not one record's, or counted over all records of a run):"
+        " record_index.csv.gz, spt/records/complete, statements/cpt.json,"
         " statements/dilatometer.json, statements/index.json, statements/spt.json,"
         " statements/velocity.json, supplemental_values/supplemental_unread.csv"
     )
@@ -817,7 +818,7 @@ def test_a_chosen_folder_of_some_kinds_is_compared_for_those_kinds(
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()
     assert lines[2] == (
-        "B holds the chosen records 3 of the kinds spt: only their files and their"
+        "B holds the chosen records 3 of the kind spt: only their files and their"
         " rows are compared"
     )
     assert [line.split(":")[0] for line in lines[4:-1] if not line.startswith(" ")] == [
@@ -845,6 +846,70 @@ def test_two_folders_of_the_same_chosen_records_are_compared(
     ) in lines
 
 
+def test_two_folders_of_the_same_chosen_records_compare_the_report_of_unread_cells(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """It counts over all the records of a run, so it is compared only there."""
+    before, _ = _copies(practice_built, tmp_path)
+    one = _chosen_folder(before / "results", tmp_path / "one", [1, 9])
+    other = _chosen_folder(before / "results", tmp_path / "other", [1, 9])
+    name = "supplemental_values/supplemental_unread.csv"
+    for side in (one, other):
+        (side / name).parent.mkdir(parents=True, exist_ok=True)
+        (side / name).write_text("word,count,examples\nlevel,1,9:a\n")
+
+    result = _compare(one, other)
+
+    assert result.exit_code == 0, result.output
+    assert not any(line.startswith("left out") for line in result.output.splitlines())
+    assert result.output.splitlines()[-1] == "Equal."
+
+    (other / name).write_text("word,count,examples\nlevel,2,9:a\n")
+
+    result = _compare(one, other, "--no-values")
+
+    assert result.exit_code == 1, result.output
+    assert any(line.startswith(f"  {name}: ") for line in result.output.splitlines())
+
+    # Beside the results of a workspace, it is left out.
+    result = _compare(before, other)
+
+    assert result.exit_code == 0, result.output
+    assert name in result.output.splitlines()[3]
+
+
+def test_a_row_of_a_chosen_folder_compared_whose_id_is_not_a_whole_number_is_none_of_its(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """Only the rows whose id, as text, is a chosen id: never the whole file."""
+    before, _ = _copies(practice_built, tmp_path)
+    chosen = _chosen_folder(before / "results", tmp_path / "chosen", [9])
+    sheets = before / "results" / "cpt_sheets.csv"
+    table = pd.read_csv(sheets, dtype=str, keep_default_na=False)
+    others = table.index[table["nzgd_id"] != "9"]
+    assert len(others) >= 2
+    table.loc[others[0], "nzgd_id"] = ""
+    table.loc[others[1], "nzgd_id"] = "a record"
+    table.to_csv(sheets, index=False)
+
+    result = _compare(before, chosen)
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[-1] == "Equal."
+
+    # A chosen record's row that differs is still seen, and no other row.
+    table = pd.read_csv(chosen / "cpt_sheets.csv", dtype=str, keep_default_na=False)
+    table.loc[0, "outcome"] = "a changed outcome"
+    table.to_csv(chosen / "cpt_sheets.csv", index=False)
+
+    result = _compare(before, chosen)
+
+    assert result.exit_code == 1, result.output
+    (line,) = [line for line in result.output.splitlines() if "cpt_sheets.csv:" in line]
+    assert "record 9, row 0" in line
+    assert "a record" not in result.output
+
+
 def test_a_chosen_folder_that_did_not_end_is_refused(
     practice_built: SimpleNamespace, tmp_path: Path
 ) -> None:
@@ -856,7 +921,8 @@ def test_a_chosen_folder_that_did_not_end_is_refused(
     assert result.exit_code == 2
     assert result.stdout == ""
     assert result.stderr == (
-        f"Error: {chosen} holds chosen records whose extraction did not end\n"
+        f"Error: {chosen} holds chosen records whose extraction did not end: run the"
+        " same `gex extract --record ... --to ...` again\n"
     )
 
 
@@ -870,7 +936,11 @@ def test_two_folders_of_other_chosen_records_are_refused(
     result = _compare(one, other)
 
     assert result.exit_code == 2
-    assert result.stderr == "Error: the two folders hold other chosen records\n"
+    assert result.stderr == (
+        "Error: A holds the chosen records 1 and B the chosen records 1, 9: compare"
+        " two folders of the same chosen records, or one with the results of a"
+        " workspace\n"
+    )
 
     # The same records, extracted for other kinds: no file would be compared.
     one = _chosen_folder(before / "results", tmp_path / "spt", [1, 9], kinds=["spt"])
@@ -880,7 +950,19 @@ def test_two_folders_of_other_chosen_records_are_refused(
 
     assert result.exit_code == 2
     assert result.stderr == (
-        "Error: the two folders hold chosen records of other kinds of extraction\n"
+        "Error: A holds chosen records of the kind spt and B of the kind cpt: compare"
+        " two folders extracted with the same --only\n"
+    )
+
+    one = _chosen_folder(
+        before / "results", tmp_path / "two", [1, 9], kinds=["cpt", "spt"]
+    )
+
+    result = _compare(one, other)
+
+    assert result.stderr == (
+        "Error: A holds chosen records of the kinds cpt, spt and B of the kind cpt:"
+        " compare two folders extracted with the same --only\n"
     )
 
 
@@ -947,8 +1029,8 @@ def test_a_comparison_of_nothing_is_refused(
 
     assert result.exit_code == 2
     assert result.stderr == (
-        "Error: neither A nor B holds a file or a row of the chosen records: there is"
-        " nothing to compare\n"
+        "Error: the chosen records 3 have no results of the kind velocity in A or B:"
+        " there is nothing to compare\n"
     )
 
 

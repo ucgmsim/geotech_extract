@@ -29,7 +29,9 @@ How two folders of results are compared (:func:`compare_results`):
 When one folder holds the results of chosen records only (it holds the file
 ``result_files.CHOSEN_RECORDS``), only the files and the rows of those
 records, of the kinds of extraction it names, are compared; the rows of a
-CSV file as they are read.
+CSV file as they are read, a row being a chosen record's when its
+``nzgd_id``, as text, is a chosen id. When both folders hold the same chosen
+records, the other files of those kinds are compared too.
 
 With ``values=False`` no value taken from a file is printed: only counts,
 record ids, the names of result files, of columns, and of the keys of a JSON
@@ -351,12 +353,17 @@ def compare_results(
     chosen_a = _chosen_records(folder_a)
     chosen_b = _chosen_records(folder_b)
     records = None
+    kinds: list[str] = []
     if chosen_a is not None or chosen_b is not None:
         records, kinds = _chosen_of_both(chosen_a, chosen_b)
-        names, left_out = _of_the_chosen(names, files_a, files_b, records, kinds)
+        both = chosen_a is not None and chosen_b is not None
+        names, left_out = _of_the_chosen(names, files_a, files_b, records, kinds, both)
         lines += _chosen_lines(chosen_a, chosen_b, records, kinds, files_a, files_b)
         if left_out:
-            lines.append(f"left out: {_listed(left_out)}")
+            lines.append(
+                "left out (not one record's, or counted over all records of a run):"
+                f" {_listed(left_out)}"
+            )
 
     differ = 0
     only_a = 0
@@ -374,8 +381,8 @@ def compare_results(
         seen |= found["records"]
     if records is not None and not seen:
         raise CompareError(
-            "neither A nor B holds a file or a row of the chosen records: there is"
-            " nothing to compare"
+            f"the chosen records {_listed(sorted(records))} have no results of the"
+            f" {_kinds_named(kinds)} in A or B: there is nothing to compare"
         )
 
     equal = differ == 0 and only_a == 0 and only_b == 0
@@ -1241,10 +1248,16 @@ def _compare_rows(
     dict or None
         What :func:`_compare_tables` gives. None if a file is not a table,
         or has no column ``nzgd_id``, or one that is not of whole numbers.
+        With chosen records, only the rows whose ``nzgd_id``, as text, is a
+        chosen id are kept first: a row with any other text there is no
+        chosen record's, and is never compared.
     """
+    chosen = None if records is None else [str(record) for record in records]
     tables = []
     for path in (path_a, path_b):
         table = None if path is None else _read_table(path)
+        if table is not None and chosen is not None and "nzgd_id" in table.columns:
+            table = table[table["nzgd_id"].isin(chosen)]
         if path is not None and (
             table is None
             or "nzgd_id" not in table.columns
@@ -1260,10 +1273,6 @@ def _compare_rows(
         table_b = table_a.iloc[0:0]
     if table_a is None or table_b is None:
         return None
-    if records is not None:
-        chosen = [str(record) for record in records]
-        table_a = table_a[table_a["nzgd_id"].isin(chosen)]
-        table_b = table_b[table_b["nzgd_id"].isin(chosen)]
     return _compare_tables(table_a, table_b, (path_a, path_b), True, values)
 
 
@@ -1524,7 +1533,8 @@ def _chosen_records(folder: Path) -> dict | None:
         raise CompareError(f"{path} names no chosen record")
     if chosen.get("ended_at") is None:
         raise CompareError(
-            f"{folder} holds chosen records whose extraction did not end"
+            f"{folder} holds chosen records whose extraction did not end: run the"
+            " same `gex extract --record ... --to ...` again"
         )
     kinds = chosen.get("kinds")
     if not isinstance(kinds, list):
@@ -1586,14 +1596,54 @@ def _chosen_of_both(
     sides = [chosen for chosen in (chosen_a, chosen_b) if chosen is not None]
     records = set(sides[0]["records"])
     kinds = set(sides[0]["kinds"])
-    for chosen in sides:
-        if set(chosen["records"]) != records:
-            raise CompareError("the two folders hold other chosen records")
-        if set(chosen["kinds"]) != kinds:
+    if chosen_a is not None and chosen_b is not None:
+        records_b = set(chosen_b["records"])
+        kinds_b = set(chosen_b["kinds"])
+        if records_b != records:
             raise CompareError(
-                "the two folders hold chosen records of other kinds of extraction"
+                f"A holds the chosen records {_listed(sorted(records))} and B the"
+                f" chosen records {_listed(sorted(records_b))}: compare two folders"
+                " of the same chosen records, or one with the results of a workspace"
             )
-    return records, [kind for kind in EXTRACT_KINDS if kind in kinds]
+        if kinds_b != kinds:
+            raise CompareError(
+                f"A holds chosen records of the {_kinds_named(_in_order(kinds))} and"
+                f" B of the {_kinds_named(_in_order(kinds_b))}: compare two folders"
+                " extracted with the same --only"
+            )
+    return records, _in_order(kinds)
+
+
+def _in_order(kinds: set[str]) -> list[str]:
+    """Give kinds of extraction in the order of ``EXTRACT_KINDS``.
+
+    Parameters
+    ----------
+    kinds : set of str
+        The kinds.
+
+    Returns
+    -------
+    list of str
+        The same kinds, in their order.
+    """
+    return [kind for kind in EXTRACT_KINDS if kind in kinds]
+
+
+def _kinds_named(kinds: list[str]) -> str:
+    """Name kinds of extraction, with the word ``kind`` or ``kinds`` before them.
+
+    Parameters
+    ----------
+    kinds : list of str
+        The kinds, in their order.
+
+    Returns
+    -------
+    str
+        Such as ``kind spt`` or ``kinds cpt, spt``.
+    """
+    return f"{'kind' if len(kinds) == 1 else 'kinds'} {', '.join(kinds)}"
 
 
 def _has_record_column(path: Path) -> bool:
@@ -1621,14 +1671,18 @@ def _of_the_chosen(
     files_b: dict[str, Path],
     records: set[int],
     kinds: list[str],
+    both: bool,
 ) -> tuple[list[str], list[str]]:
     """Choose the files to compare when a side holds chosen records only.
 
     Compared: the file of a chosen record, and a CSV file of many records,
-    of a kind extracted for them. Left out, and named: a statement, the
-    record index, and any other file of no record. Not compared, and not
-    named: the file of another record, and a file of a kind not extracted
-    for them.
+    of a kind extracted for them; where both sides hold the same chosen
+    records, also every other file of such a kind (such as
+    ``supplemental_values/supplemental_unread.csv``, which counts over all
+    the records of a run). Left out, and named: a statement, the record
+    index, and any other file of no record. Not compared, and not named:
+    the file of another record, and a file of a kind not extracted for
+    them.
 
     Parameters
     ----------
@@ -1640,6 +1694,8 @@ def _of_the_chosen(
         The chosen records.
     kinds : list of str
         The kinds extracted for them.
+    both : bool
+        True if both sides hold these chosen records.
 
     Returns
     -------
@@ -1658,7 +1714,9 @@ def _of_the_chosen(
         elif record is not None:
             if record in records:
                 compared.append(name)
-        elif _is_table(name) and _has_record_column(files_a.get(name) or files_b[name]):
+        elif both or (
+            _is_table(name) and _has_record_column(files_a.get(name) or files_b[name])
+        ):
             compared.append(name)
         else:
             left_out.append(name)
@@ -1701,7 +1759,7 @@ def _chosen_lines(
         who = "B holds"
     of_kinds = ""
     if kinds != list(EXTRACT_KINDS):
-        of_kinds = f" of the kinds {', '.join(kinds)}"
+        of_kinds = f" of the {_kinds_named(kinds)}"
     words = f"{who} the chosen records {_listed(sorted(records))}{of_kinds}"
     lines = [f"{words}: only their files and their rows are compared"]
 
