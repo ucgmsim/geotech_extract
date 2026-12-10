@@ -15,7 +15,9 @@ have modules of their own: the listing, the comparison, the plan, the fetch
 verify`` is in :mod:`geotech_extract.sync.common`.
 
 When you would change it: to add a step to a run, or to change what a call
-checks before it begins. **Be careful:** the order of the checks in :func:`run`
+checks before it begins.
+
+Be careful: the order of the checks in :func:`run`
 and of the steps in :meth:`_Running.carry_out` keeps the sync safe, and
 comments say why at each step. The words of every
 :class:`~geotech_extract.sync.errors.SyncStop` raised here are stored, in

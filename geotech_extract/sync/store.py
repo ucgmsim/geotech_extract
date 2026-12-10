@@ -41,8 +41,9 @@ The tests that pin it are in ``tests/sync/test_store.py``, among them
 begin at ``FETCH``) and
 ``test_a_settlement_killed_in_its_process_is_there_whole_or_not_at_all``;
 and ``test_a_run_killed_anywhere_and_run_again_ends_as_an_untouched_run``
-in ``tests/sync/test_run_whole.py``. That the store never reads a clock
-(see below) is pinned by ``test_the_store_reads_no_clock``.
+in ``tests/sync/test_run_whole.py``. That ``store.py`` and ``schema.py``
+import no clock, call nothing named as one and ask SQLite for no time is
+pinned by ``test_the_store_reads_no_clock``.
 
 Be careful: never change a row of a real store by hand. A phase, a status,
 a kind of run or a kind of action that the store holds is renamed only with

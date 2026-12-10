@@ -29,7 +29,9 @@ When you would change it: to add a safeguard, or a field of the
 plan. A new safeguard also needs its words in the README and a heading in
 section 2 of ``docs/tasks/recover-a-stopped-sync.md``; a new limit that can
 be set also goes into ``_SYNC_LIMITS`` of ``config.py``, which checks the
-configuration. **Be careful:** :func:`read_plan` must read back exactly what
+configuration.
+
+Be careful: :func:`read_plan` must read back exactly what
 :func:`write_plan` wrote, action for action, because ``--allow-large-plan``
 compares the two. The words of the safeguards are stored, in ``report.txt``
 and in the store's events: do not change them. The tests are in

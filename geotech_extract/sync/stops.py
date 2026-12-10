@@ -49,7 +49,9 @@ records by would only hide it. These stops are:
   is accepted (``NzgdApi.files``).
 
 When you would change it: to let another kind of stop pass a
-record by. **Be careful:** the rule reads the events by kind and record,
+record by.
+
+Be careful: the rule reads the events by kind and record,
 never by their words; and ``gex sync status`` says that the next run gets
 past ``FailuresInARow`` by itself because of this rule
 (``sync/status.py::GOT_PAST_BY_ITSELF``). The tests:
