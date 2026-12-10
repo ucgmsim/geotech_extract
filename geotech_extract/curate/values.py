@@ -213,7 +213,7 @@ class Chosen:
 
 
 def _finding(
-    group: _Group, held: Mapping[str, object], label: str = ""
+    group: _Group, values_of_sheet: Mapping[str, object], label: str = ""
 ) -> supplemental.Finding:
     """Make the finding that a sheet's value of a group is.
 
@@ -221,8 +221,8 @@ def _finding(
     ----------
     group : _Group
         The group of columns.
-    held : Mapping[str, object]
-        What the sheet holds.
+    values_of_sheet : Mapping[str, object]
+        What the sheet holds, by column.
     label : str, optional
         The label, as written, of a finding of the sheet that holds the
         value: what the reader ranks an area ratio and a reason by.
@@ -237,13 +237,13 @@ def _finding(
     # The row and the column of the finding are given as 0: they are
     # placeholders. The choice reads the label of a finding, never its row
     # or its column.
-    value = held[group.value]
+    value = values_of_sheet[group.value]
     if group.quantity == supplemental.TERMINATION_REASON:
-        written = held.get(group.written or "") or value
+        written = values_of_sheet.get(group.written or "") or value
         return supplemental.Finding(
             group.quantity, None, str(value), label, str(written), 0, 0
         )
-    kind = held.get(group.kind or "")
+    kind = values_of_sheet.get(group.kind or "")
     if kind not in group.kinds:
         kind = group.kinds[-1]
     number = float(value)  # ty: ignore[invalid-argument-type]
