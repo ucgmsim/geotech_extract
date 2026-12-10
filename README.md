@@ -2500,16 +2500,16 @@ uvx lefthook install         # once for each clone: the checks of a commit and a
 ```
 
 Always make the environment with `uv sync --all-extras --dev`. A plain
-`uv sync` takes pytest and the libraries of the maps out of `.venv`, and
-`uv run pytest` then runs another pytest of your computer, with other
+uv sync takes pytest and the libraries of the maps out of `.venv`, and
+uv run pytest then runs another pytest of your computer, with other
 libraries, or fails.
 
 What the hooks do:
 
-- **At `git commit`:** ruff fixes and formats the Python files you staged,
+- **At git commit:** ruff fixes and formats the Python files you staged,
   and ty checks the types. They print what they could not fix, and never
   stop a commit.
-- **At `git push`:** ruff check, ruff format --check, ty check, npdlint,
+- **At git push:** ruff check, ruff format --check, ty check, npdlint,
   deptry and every test, and yamllint for a YAML file. One that fails
   stops the push. Each runs only when the push changes a file of its kind:
   a push that changes only guides runs no test, so run
