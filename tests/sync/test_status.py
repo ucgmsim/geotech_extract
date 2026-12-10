@@ -1790,6 +1790,7 @@ def test_a_command_that_reads_the_mirror_is_a_reader_and_a_dead_one_is_not(
     assert _read(workspace, config)["readers"] == []
 
 
+@needs_permissions
 def test_readers_are_null_where_the_notes_cannot_be_read(
     copy: Callable[[str], tuple[Workspace, RunConfig]],
 ) -> None:
@@ -1804,7 +1805,40 @@ def test_readers_are_null_where_the_notes_cannot_be_read(
             notes.chmod(0o700)
 
     assert found["readers"] is None
-    assert not any(line.startswith("Readers:") for line in status.status_lines(found))
+    # The text says that they are not known, and what a reader does.
+    (line,) = [
+        line for line in status.status_lines(found) if line.startswith("Readers:")
+    ]
+    assert line == (
+        "Readers: not known: their notes cannot be read here. A gex sync run given"
+        " now is refused while a gex index or a gex extract reads the mirror or"
+        " the catalog."
+    )
+
+
+@needs_permissions
+def test_a_reader_whose_note_cannot_be_read_is_not_listed(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    # As the README says: so an empty list does not promise that a run given
+    # now is not refused.
+    workspace, config = copy("done")
+    lock = _layout(workspace, config).lock
+    with _held_shared(lock, f"gex extract {workspace.root}"):
+        (note,) = locks._notes_folder(lock).glob("*.json")
+        note.chmod(0o000)
+        try:
+            found = _read(workspace, config)
+        finally:
+            note.chmod(0o600)
+
+    assert found["readers"] == []
+    words = " ".join(README.read_text(encoding="utf-8").split())
+    assert (
+        "A reader whose note cannot be read, or is not yet written, is not listed:"
+        " so an empty list does not promise that a `gex sync run` given now is not"
+        " refused."
+    ) in words
 
 
 def _as_gex_index_states(workspace: Workspace, config: RunConfig) -> dict[str, Any]:

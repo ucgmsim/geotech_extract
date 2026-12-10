@@ -1220,9 +1220,9 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     """Say how the sync stands in lines for a person, from what :func:`read_status` gives.
 
     Each line begins with what it is about: ``Data folder:``, ``State:``,
-    ``Run:``, ``Why:``, ``Types:`` (with the lines under it, indented),
-    ``Next:``, ``Report:``, ``Plan:``, ``Log:`` and ``Read:``. A line that has
-    nothing to say is left out. No line names an option that carries out or
+    ``Readers:``, ``Run:``, ``Why:``, ``Types:`` (with the lines under it,
+    indented), ``Next:``, ``Do:``, ``Report:``, ``Plan:``, ``Log:`` and
+    ``Read:``. A line that has nothing to say is left out. No line names an option that carries out or
     ends a run: ``Why:`` gives the stop's first sentence only.
 
     Parameters
@@ -1242,6 +1242,12 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
             f"Readers: {_holders_words(status['readers'])}. They read the mirror"
             f" or the catalog: a {model.RUN_COMMAND} given now is refused until"
             " they end."
+        )
+    elif status["readers"] is None:
+        lines.append(
+            f"Readers: not known: their notes cannot be read here. A"
+            f" {model.RUN_COMMAND} given now is refused while a gex index or a"
+            " gex extract reads the mirror or the catalog."
         )
     if run["name"] is not None:
         lines.append(f"Run: {_run_words(run)}")
