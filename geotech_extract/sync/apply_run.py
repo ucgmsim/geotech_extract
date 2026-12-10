@@ -440,7 +440,7 @@ class _Call:
                 if self.at_apply:
                     raise ApplyStop(
                         f"{stop}; the run is at phase {model.APPLY}: a person must"
-                        " mend the folder before it can go on",
+                        " fix the folder before it can go on",
                         record_id=stop.record_id,
                     ) from stop
                 # One held back already: its folder changed since its look.
@@ -518,7 +518,7 @@ class _Call:
             raise ApplyStop(
                 f"record {record_id} is refused ({' '.join(words.splitlines())}),"
                 " and cannot be held back: its moves have begun (the folder shows a"
-                " move of it made and not marked done); a person must mend its"
+                " move of it made and not marked done); a person must fix its"
                 " folder before the run can go on",
                 record_id=record_id,
             )
@@ -704,7 +704,7 @@ def refuse_unfit_folders(layout: SourceLayout, run: Run) -> None:
             " move of its apply is a link and an unlink within one filesystem, so"
             " mirror, archive and staging must be on one filesystem and the caller"
             f" must be able to write in each. Nothing was moved, and the run is"
-            f" left at phase {model.FETCH}: mend the folders and give"
+            f" left at phase {model.FETCH}: fix the folders and give"
             f" {model.RUN_COMMAND} again, or end the run with {ABANDON_COMMAND}"
         )
 

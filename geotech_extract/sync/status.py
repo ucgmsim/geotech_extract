@@ -1135,7 +1135,7 @@ def _next_words(status: Mapping[str, Any], adoption: str | None) -> str:
     run = status["run"]
     action = status["next_action"]
     command = model.RUN_COMMAND
-    again = "; it stopped there before, and stops the same way until a person mends the cause"
+    again = "; it stopped there before, and stops the same way until a person fixes the cause"
     if action == "begin_a_new_run":
         return f"the next {command} begins a new run, which lists NZGD from the start"
     if action == "wait":
@@ -1255,13 +1255,13 @@ def _do(status: Mapping[str, Any]) -> str:
         )
     if status["needs_a_person"] and state == "half_applied":
         return (
-            f"read the report, mend what its stop names, then give {command}, which"
+            f"read the report, fix what its stop names, then give {command}, which"
             " finishes the run; until then gex index and gex extract are refused."
             " The page under Read: says how, stop by stop."
         )
     if status["needs_a_person"]:
         return (
-            f"read the report, mend what its stop names, then give {command};"
+            f"read the report, fix what its stop names, then give {command};"
             " the page under Read: says how, stop by stop."
         )
     if state == "half_applied":

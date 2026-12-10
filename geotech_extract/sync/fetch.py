@@ -229,7 +229,7 @@ def _folder_or_none(layout: SourceLayout, path: Path) -> None:
         if path == layout.staging:
             raise SyncStop(
                 f"{named} symbolic link or a file: nothing is fetched into it, nor"
-                " swept from it, until a person mends it"
+                " swept from it, until a person fixes it"
             )
         raise SyncStop(
             f"{named} symbolic link or a file: nothing is fetched into it; the"

@@ -136,7 +136,7 @@ def test_a_folder_others_can_write_refuses_every_command_before_its_lock(
         f"the sync's folder {folder} can be written by its group or by others" in words
     )
     assert f"mode {stat.filemode(folder.stat().st_mode)}" in words
-    assert f"chmod -R g-w,o-w {folder}" in words
+    assert f"Its owner fixes it: chmod -R g-w,o-w {folder}" in words
     assert "Nothing was done" in words
     # Refused before the lock: no lock file was made, nothing was written.
     assert sorted(path.name for path in layout.state.iterdir()) == before
@@ -156,7 +156,10 @@ def test_a_folder_of_another_account_is_refused_naming_its_owner(
     words = str(raised.value)
     assert f"the sync's folder {layout.root} is owned by" in words
     assert "who runs gex" in words
-    assert f"chmod -R g-w,o-w {layout.root}, and the sync is run as" in words
+    assert (
+        f"Its owner fixes it: chmod -R g-w,o-w {layout.root}, and the sync is run as"
+        in words
+    )
 
 
 def test_the_folders_of_the_caller_alone_pass(tmp_path: Path) -> None:

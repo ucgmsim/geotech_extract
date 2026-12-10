@@ -48,6 +48,18 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
 
 ### Changed
 
+- What commands print. Each line below is a message whose words changed,
+  and nothing else changed. These words are printed. The words of a stop
+  of `gex sync run` also go into that run's `report.txt` and `run.log`,
+  and into its event `stopped` in the sync's store; no code reads them
+  back. No result, database or statement holds any of them.
+  - `gex sync status` and the stops of `gex sync run` say "fix", as the
+    guides do, where they said "mend": `until a person fixes the cause`
+    (`Next:`), `read the report, fix what its stop names` (`Do:`), `Its
+    owner fixes it: chmod -R g-w,o-w <folder>`, `a person must fix the
+    folder before it can go on`, `a person must fix its folder before the
+    run can go on`, `fix the folders and give gex sync run again` and
+    `until a person fixes it`.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of

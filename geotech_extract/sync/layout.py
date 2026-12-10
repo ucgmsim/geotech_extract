@@ -299,7 +299,7 @@ def refuse_others(layout: SourceLayout) -> None:
             " the own of the account that runs the sync, and writable by it"
             " alone, since an account that can write in them could have the"
             " sync write or delete files elsewhere. Nothing was done. Its owner"
-            f" mends it: chmod -R g-w,o-w {folder}{mend}"
+            f" fixes it: chmod -R g-w,o-w {folder}{mend}"
         )
 
 

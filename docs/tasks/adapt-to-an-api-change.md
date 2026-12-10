@@ -543,7 +543,7 @@ says, then run the command again.
 You see:
 
 ```text
-Error: the sync's folder ... can be written by its group or by others (owner ..., mode ...): ... Its owner mends it: chmod -R g-w,o-w ...
+Error: the sync's folder ... can be written by its group or by others (owner ..., mode ...): ... Its owner fixes it: chmod -R g-w,o-w ...
 ```
 
 Another account could write in a folder of the sync. Nothing was done.

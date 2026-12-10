@@ -978,7 +978,7 @@ def test_a_staging_that_is_not_a_folder_stops_the_sweep(
 
     words = (
         "staging is not a folder but a symbolic link or a file: nothing is fetched"
-        " into it, nor swept from it, until a person mends it"
+        " into it, nor swept from it, until a person fixes it"
     )
     with pytest.raises(SyncStop) as stopped:
         sweep(site.store, run, site.layout)

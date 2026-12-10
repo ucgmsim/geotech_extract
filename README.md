@@ -1610,8 +1610,8 @@ Types: configured now DMT, RC, SPC; the last run that ended as done, 20261209T05
   Configured now but not kept by that run: SPC. Kept by that run but not configured now: SCP.
   Records listed of each type: by run 20261210T051719Z-2, DMT 1, RC 2, SPC 0; by run 20261209T051719Z-1, DMT 1, RC 2, SCP 4.
   A type with no record listed is almost always a typo in types, in config.toml.
-Next: the next gex sync run takes run 20261210T051719Z-2 up at its phase plan, if it is given before 2026-12-11T05:17:19Z (24 hours after the run began) and the configured types stay as they are; else it ends the run and begins a new one; it stopped there before, and stops the same way until a person mends the cause.
-Do: read the report, mend what its stop names, then give gex sync run; the page under Read: says how, stop by stop.
+Next: the next gex sync run takes run 20261210T051719Z-2 up at its phase plan, if it is given before 2026-12-11T05:17:19Z (24 hours after the run began) and the configured types stay as they are; else it ends the run and begins a new one; it stopped there before, and stops the same way until a person fixes the cause.
+Do: read the report, fix what its stop names, then give gex sync run; the page under Read: says how, stop by stop.
 Report: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-2/report.txt
 Plan: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-2/plan.tsv
 Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-2/run.log

@@ -340,7 +340,7 @@ def test_a_typo_in_types_waits_for_a_person_and_shows_the_type_with_no_record(
     )
     assert "Read: docs/tasks/recover-a-stopped-sync.md" in lines
     assert (
-        "Do: read the report, mend what its stop names, then give gex sync run;"
+        "Do: read the report, fix what its stop names, then give gex sync run;"
         " the page under Read: says how, stop by stop." in lines
     )
 
@@ -960,8 +960,17 @@ def test_a_stop_in_the_fetch_or_the_apply_is_classified_by_its_class(
             f"the next gex sync run takes run {found['run']['name']} up at its"
             " phase apply and tries to finish it"
         )
-        again = "it stopped there before, and stops the same way" in found["next"]
+        again = (
+            "it stopped there before, and stops the same way until a person fixes"
+            " the cause" in found["next"]
+        )
         assert again is not by_itself
+        do = (
+            "Do: read the report, fix what its stop names, then give gex sync run,"
+            " which finishes the run; until then gex index and gex extract are"
+            " refused. The page under Read: says how, stop by stop."
+        )
+        assert (do in lines) is not by_itself
 
 
 def test_a_run_ended_in_doubt_is_ended_stopped_and_waits_for_a_person(
@@ -1223,7 +1232,7 @@ def test_a_file_in_place_of_staging_waits_for_a_person(
         unittest.mock.patch.object(
             fetch, "fetch_all", side_effect=_planting("staging")
         ),
-        pytest.raises(SyncStop, match="until a person mends it"),
+        pytest.raises(SyncStop, match="until a person fixes it"),
     ):
         states.go_on(workspace, config, now=NOW + HOUR)
 

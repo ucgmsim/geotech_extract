@@ -1121,7 +1121,7 @@ def test_a_record_refused_whose_moves_have_begun_stops_the_call_with_its_words(
     assert "\n" not in words
     assert "record 73" in words
     assert "the store refuses record 73: made up" in words
-    assert "a person must mend its folder" in words
+    assert "a person must fix its folder" in words
     assert stopped.value.record_id == 73
     assert source.state() == before
 
@@ -1168,7 +1168,7 @@ def test_a_move_the_engine_refuses_at_apply_stops_the_call(source: Source) -> No
         source.apply()
 
     assert stopped.value.record_id == 81
-    assert "a person must mend" in str(stopped.value)
+    assert "a person must fix" in str(stopped.value)
     assert source.state() == before
 
 
@@ -1182,10 +1182,10 @@ def test_a_stop_of_no_record_before_apply_goes_up_as_it_is(source: Source) -> No
         source.look()
 
     assert stopped.value.record_id is None
-    assert "a person must mend" not in str(stopped.value)
+    assert "a person must fix" not in str(stopped.value)
     assert source.events(EVENT_RECORD_LEFT) == []
     source.at_apply()
-    with pytest.raises(ApplyStop, match="a person must mend"):
+    with pytest.raises(ApplyStop, match="a person must fix"):
         source.apply()
 
 
@@ -1229,7 +1229,10 @@ def test_a_folder_on_another_filesystem_is_refused_at_the_look_before_apply(
     assert f"{name} on device {device + 1}" in words
     assert "record" not in words
     assert "Nothing was moved" in words
-    assert "gex sync run --abandon" in words
+    assert (
+        "the run is left at phase fetch: fix the folders and give gex sync run"
+        " again, or end the run with gex sync run --abandon"
+    ) in words
     assert source.state() == before
     assert source.store.current_phase(source.run) == model.FETCH
 
@@ -1297,7 +1300,7 @@ def test_a_record_held_back_earlier_whose_moves_have_begun_since_stops_the_call(
     with pytest.raises(ApplyStop, match="record 81") as stopped:
         source.apply()
 
-    assert "a person must mend its folder" in str(stopped.value)
+    assert "a person must fix its folder" in str(stopped.value)
     assert "the store refuses record 81" in str(stopped.value)
 
 
@@ -1728,7 +1731,7 @@ def test_a_record_refused_whose_only_move_made_is_a_fetch_stops_with_its_words(
         source.apply()
 
     assert "the store refuses record 74: made up" in str(stopped.value)
-    assert "a person must mend its folder" in str(stopped.value)
+    assert "a person must fix its folder" in str(stopped.value)
     assert source.state() == before
 
 
