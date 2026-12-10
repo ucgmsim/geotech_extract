@@ -887,18 +887,21 @@ Add a column name or a layout show how. In short:
    each step after it up to `gex curate`. For a change of a stage, that is
    `gex extract --only <stage>`, then `gex build-db` and `gex curate`. For
    a change of curation, it is `gex curate` alone.
-4. Compare with the copy (step 8 of the recipe): diff -rq for the
-   folders, and the recipe's script compare_databases.py for the
-   databases.
+4. Compare with the copy (step 8 of the recipe): `gex compare` for the
+   results, diff -rq for the reports, and the recipe's script
+   compare_databases.py for the databases. The README says what each line
+   of `gex compare` means, in
+   [Comparing two extractions](../README.md#comparing-two-extractions-gex-compare).
 
-Know what to expect when nothing changed. On the practice workspace,
-with no change of the code, diff -rq still lists the statement of each
-stage that ran again, such as `results/statements/cpt.json`: a statement
-holds the time of its run. It lists each database too: each holds the id
-and the time of its build. The reports differ in nothing, and
-compare_databases.py prints nothing, for `curated.db`,
-`as_extracted.db` and `site_context.db`. Any other line is a change:
-find out why before you go on.
+Know what to expect when nothing changed. On the practice workspace, with
+no change of the code, `gex compare` ends with the line `Equal.` and the
+exit status 0, after `gex extract` of any stage: it does not compare the
+times, the commit and the version of a statement, which differ in every
+run. The reports differ in nothing, and compare_databases.py prints
+nothing, for `curated.db`, `as_extracted.db` and `site_context.db`. Any
+other line is a change: find out why before you go on. When you show the
+lines of `gex compare` to anyone, or to an assistant, give it
+`--no-values` (see [Ask an assistant for help](#ask-an-assistant-for-help)).
 
 ### A change that is meant to change what is stored
 
@@ -969,7 +972,8 @@ reads it by itself, through `CLAUDE.md`.
   assistant, into an issue, or into any service outside your computer,
   such as a search or a paste site. They hold names and addresses of
   people. Paste the words of an error, NZGD's id of a record, counts, and
-  the names of columns.
+  the names of columns. To show what a change did to the results, paste
+  what `gex compare --no-values` prints: no value of a file.
 - Read each change that it proposes, and run the tests and the gates
   yourself.
 - It must not run `gex sync run` or `gex sync verify`, nor give a
@@ -1005,7 +1009,8 @@ what to run and check after.
   [How the package works](how-it-works.md#4-the-results-gex-extract).
 - Tests: `tests/files`, and the folder of tests of each stage that reads
   it.
-- Then: `gex extract` of those stages, then compare.
+- Then: `gex extract` of those stages, then compare the results with
+  `gex compare`.
 
 **A rule of curation**
 

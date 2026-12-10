@@ -381,35 +381,66 @@ depth, look again at the order of your names. If the headers are not in
 their places, put the names in the right order, and run steps 5 to 8
 again.
 
-**The results and the reports.** Compare the folders with the copy:
+**The results and the reports.** Compare the results with the copy. Give
+`gex compare` the copy first (A), then the workspace (B):
 
 ```bash
-diff -rq my-workspace-before/results my-workspace/results
+gex compare my-workspace-before my-workspace
+```
+
+For the example, it prints these lines. Two long lines are cut short here
+at `...`:
+
+```text
+A: my-workspace-before/results
+B: my-workspace/results
+cpt: 10 files in both: 9 equal, 1 differs; 1 only in A; 1 only in B
+  records whose results differ: 9
+  files only in A: failed_cpt_trace/9.parquet
+  files only in B: cpt_trace/9.parquet
+  cpt_sheets.csv: rows A 6, B 6; record 9, row 0, outcome: 'no trace' -> 'trace'; ...
+spt: 8 files in both: 8 equal, 0 differ; 0 only in A; 0 only in B
+velocity: 2 files in both: 2 equal, 0 differ; 0 only in A; 0 only in B
+dilatometer: 5 files in both: 5 equal, 0 differ; 0 only in A; 0 only in B
+statements: 5 files in both: 4 equal, 1 differs; 0 only in A; 0 only in B (times, commit and version left out)
+  statements/cpt.json: /parameters/cpt/column_name_combinations/...: (none) -> "practice depth"; ...
+index: 1 file in both: 1 equal, 0 differ; 0 only in A; 0 only in B
+Different: 2 files differ, 1 only in A, 1 only in B (of 33 files).
+```
+
+What the lines say:
+
+- `A:` and `B:` name the two folders of results that were compared.
+- The line `cpt:` and the lines under it: of the CPT results, only those of
+  record 9 changed. Its trace is gone from `failed_cpt_trace/` and new in
+  `cpt_trace/`, and its row of the report of the sheets changed: its
+  outcome is now `trace`, and the next cells name your combination.
+- The line `statements:` and the line under it: the statement of the stage
+  `cpt` names one more combination in its settings, yours. The times, the
+  commit and the version of a statement differ in every run, and are not
+  compared.
+- The lines `spt:`, `velocity:`, `dilatometer:` and `index:`: nothing
+  differs in these results.
+- The last line counts the files that differ, and those on one side only.
+  The command then ends with the exit status 1, so a script can tell the
+  same from the status alone: it is 0 when the two are equal, and 2 when
+  they cannot be compared.
+
+The files of `supplemental_values/` can differ too, but only in the rows of
+the same record. Any other record or file in the list is a change to look
+at. Before you paste these lines into a message, an issue or a chat with an
+assistant, run the command again with `--no-values`: it prints the same
+lines without the values taken from the files, which can hold names of
+people.
+
+The reports are not results. Compare them with diff:
+
+```bash
 diff -rq my-workspace-before/reports my-workspace/reports
 ```
 
-For the example, the first command prints four lines, and the second
-prints nothing:
-
-```text
-Files my-workspace-before/results/cpt_sheets.csv and my-workspace/results/cpt_sheets.csv differ
-Only in my-workspace/results/cpt_trace: 9.parquet
-Only in my-workspace-before/results/failed_cpt_trace: 9.parquet
-Files my-workspace-before/results/statements/cpt.json and my-workspace/results/statements/cpt.json differ
-```
-
-These are the report of the sheets, the new trace of the record (it was
-in `failed_cpt_trace/` before), and the statement of the stage. The files
-of `supplemental_values/` can differ too, but only in the rows of the same
-record. A report of curation can differ where the new sounding takes part
-in a decision. Any other file in the list is a change to look at. To see
-the rows of the report of the sheets that changed:
-
-```bash
-diff my-workspace-before/results/cpt_sheets.csv my-workspace/results/cpt_sheets.csv
-```
-
-Only the row of your sheet should be there.
+For the example, it prints nothing. A report of curation can differ where
+the new sounding takes part in a decision.
 
 **The databases.** Save this script as `compare_databases.py` beside the
 others. For each table, it prints the rows that are only in the copy and
@@ -581,9 +612,26 @@ for its quantity. The labels are not a setting: they are the table
    ask for it, because a change of the code is not a change of the
    settings. No sheet gets a trace by a label: the list of step 1 stays
    as it was, and step 8 has no new sheet and no columns to check. In
-   step 8, the first `diff -rq` lists `statements/cpt.json` and the files
-   of `supplemental_values/`. `compare_databases.py` lists the new rows of
-   `finding`. It lists rows of `value_source` and of the table of the test
+   step 8, `gex compare` names record 9 and four files of
+   `supplemental_values/`. The statements are equal: the settings did not
+   change. Among its lines on the practice workspace:
+
+   ```bash
+   gex compare my-workspace-before my-workspace
+   ```
+
+   ```text
+   cpt: 11 files in both: 7 equal, 4 differ; 0 only in A; 0 only in B
+     records whose results differ: 9
+     supplemental_values/supplemental_unread.csv: rows A 1, B 0
+     supplemental_values/supplemental_values.csv: rows A 4, B 4; record 9, row 0, groundwater_level: '' -> '7.0'; ...
+   statements: 5 in both, equal (times, commit and version left out)
+   ```
+
+   The label of record 9 is now read: the record has a groundwater level,
+   and the label is no longer in `supplemental_unread.csv`.
+   `compare_databases.py` lists the new rows of `finding`. It lists rows
+   of `value_source` and of the table of the test
    only where the new value was chosen. On the practice workspace, it also
    lists a new row of `record` and of `id_registry`: record 9 had nothing
    in the databases before. When you have tried it there, take the two

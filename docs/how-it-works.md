@@ -315,3 +315,4 @@ Which of these to hand to a researcher is in
 | Which ids did a build give, and which did it retire? | The tables `id_registry` and `retired_id`. Code: `geotech_extract/db/registry.py::Registry`. |
 | How does the sync read a record of NZGD's API? | `geotech_extract/sync/listing.py::parse_record`, and the fields in `geotech_extract/catalog_columns.py::CATALOG_FIELDS`. |
 | Why did a run of the sync stop? | `gex sync status`, its line `Why:`; then `report.txt` in the folder of the run. Code of the safeguards: `geotech_extract/sync/plan.py::findings`. |
+| Did my change alter a result? | `gex compare`, given a copy of `results/` kept before the change and the workspace after it: step 8 of [Add a column name or a layout](tasks/add-a-column-name-or-layout.md). Code: `geotech_extract/compare_outputs.py::compare_results`. |

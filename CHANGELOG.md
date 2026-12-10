@@ -2113,6 +2113,17 @@ Changes that alter what the package produces or how it is used.
   hex>.part` and their journals), as `gex curate` already did for its own.
   Nothing removed them before, and on the real data they are gigabytes.
   No other file is removed, and no folder of such a name.
+- `gex compare BEFORE AFTER` compares two folders of results (or folders
+  that hold `results/`) and says what differs: for each kind of result, the
+  files that differ and those on one side only, the records whose results
+  differ, and the first values that changed. A statement is compared
+  without its times, commit and version, and the record index decompressed.
+  It writes nothing. The exit status is 0 if the two are equal, 1 if they
+  differ and 2 if they cannot be compared. With `--no-values` it prints no
+  value taken from a file, for what will leave the computer or be read by
+  an assistant. The recipe Add a column name or a layout shows that nothing
+  else changed with it, in place of `diff -rq`. Nothing that a build stores
+  changes.
 - `gex sync status` says how the sync stands, and what the next
   `gex sync run` will do: the last run, its phase, whether it ended, stopped
   or was interrupted and why, where its report, plan and log are, and the

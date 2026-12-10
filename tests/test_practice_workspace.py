@@ -26,6 +26,7 @@ from typer.testing import CliRunner
 
 import geotech_extract
 from geotech_extract.cli import app
+from geotech_extract.cpt import supplemental_labels
 from geotech_extract.pipeline import Layout
 from geotech_extract.workspace import Workspace
 from tests import synthetic_workspace
@@ -53,6 +54,7 @@ from tests.test_docs import (
     _gex_words,
     _not_printed,
     _practice_words,
+    _printed_together,
     _prose,
 )
 
@@ -116,6 +118,34 @@ def test_the_ninth_record_has_a_sheet_without_a_trace_and_a_label_not_read(
     assert unread["examples"].str.startswith(f"{UNLISTED_HEADER}:").all()
 
 
+def _compared_as_the_recipe_shows(
+    heading: str, practice_built: SimpleNamespace, workspace: Workspace
+) -> tuple[str, Block, str]:
+    """Run the ``gex compare`` of the recipe under a heading, on a copy of the practice build.
+
+    The copy kept before the change, ``my-workspace-before``, is the
+    practice build itself, which the copy was made from; ``my-workspace``
+    is the copy, changed.
+
+    Returns
+    -------
+    tuple
+        What ``gex compare`` printed, the ``text`` block that the page
+        shows after the command, and that block's text with the two
+        folders put in place of their names.
+    """
+    (shown,) = [
+        following
+        for block, words, following in _shown_after(RECIPE)
+        if words[0] == "compare" and _heading_above(block).startswith(heading)
+    ]
+    before = practice_built.workspace.root
+    result = CliRunner().invoke(app, ["compare", str(before), str(workspace.root)])
+    assert result.exit_code == 1, result.output
+    text = shown.text.replace("my-workspace-before", str(before))
+    return result.output, shown, text.replace("my-workspace", str(workspace.root))
+
+
 def test_the_combination_of_the_recipe_gives_the_sheet_of_the_ninth_record_a_trace(
     practice_built: SimpleNamespace, tmp_path: Path
 ) -> None:
@@ -123,8 +153,9 @@ def test_the_combination_of_the_recipe_gives_the_sheet_of_the_ninth_record_a_tra
 
     The combination is the one the recipe adds to the workspace's
     ``config.toml``, read from the page. Each name is read for the
-    quantity of its place, and ``gex build-db`` prints what step 6 of the
-    page shows.
+    quantity of its place, ``gex build-db`` prints what step 6 of the
+    page shows, and ``gex compare`` prints what step 8 shows, all of it, in
+    its order.
     """
     workspace = Workspace(tmp_path / "workspace")
     shutil.copytree(practice_built.workspace.root, workspace.root)
@@ -162,6 +193,12 @@ def test_the_combination_of_the_recipe_gives_the_sheet_of_the_ninth_record_a_tra
     ]
     missing = _not_printed(shown.text, printed["build-db"])
     assert not missing, f"{RECIPE.name}, line {shown.line}: not printed: {missing}"
+    printed, shown, text = _compared_as_the_recipe_shows(
+        "8.", practice_built, workspace
+    )
+    assert _printed_together(text, printed), (
+        f"{RECIPE.name}, line {shown.line}: gex compare printed\n{printed}"
+    )
     with contextlib.closing(
         sqlite3.connect(f"file:{layout.curated_db}?mode=ro", uri=True)
     ) as con:
@@ -169,6 +206,37 @@ def test_the_combination_of_the_recipe_gives_the_sheet_of_the_ninth_record_a_tra
             "SELECT r.source_record_id FROM cpt AS c JOIN record AS r USING (record_id)"
         ).fetchall()
     assert (str(UNLISTED_HEADER),) in records
+
+
+def test_the_label_of_the_recipe_is_read_and_gex_compare_shows_what_the_page_shows(
+    practice_built: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The label part of the recipe, on a copy: the label of record 9 is read.
+
+    The entry that the page adds to ``LABELS`` is added for the test (and to
+    ``WITHOUT_SPACES``, which is made from ``LABELS`` when the module is
+    imported). The workers of the stage are made by fork, so they read the
+    tables as the test left them. Each line that the page shows after
+    ``gex compare`` is a whole line of what it printed.
+    """
+    entry = '"groundwater at": _groundwater(),'
+    assert any(entry in block.text for block in _fenced_blocks(RECIPE)), entry
+    label = supplemental_labels._groundwater()
+    monkeypatch.setitem(supplemental_labels.LABELS, "groundwater at", label)
+    monkeypatch.setitem(supplemental_labels.WITHOUT_SPACES, "groundwaterat", label)
+    workspace = Workspace(tmp_path / "workspace")
+    shutil.copytree(practice_built.workspace.root, workspace.root)
+
+    result = CliRunner().invoke(app, ["extract", str(workspace.root), "--only", "cpt"])
+
+    assert result.exit_code == 0, result.output
+    unread = pd.read_csv(Layout(workspace).supplemental_unread)
+    assert unread.empty
+    printed, shown, text = _compared_as_the_recipe_shows(
+        "A new label", practice_built, workspace
+    )
+    missing = _not_printed(text, printed)
+    assert not missing, f"{RECIPE.name}, line {shown.line}: not printed: {missing}"
 
 
 def test_the_practice_command_makes_it_and_points_to_the_guide(

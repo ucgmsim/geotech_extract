@@ -127,6 +127,25 @@ def test_a_copy_of_the_results_is_equal(
     assert lines[-1] == "Equal."
 
 
+def test_the_results_of_an_extraction_again_without_a_change_are_equal(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """As docs/changing-the-code.md says: the statements differ only in what is left out."""
+    workspace = tmp_path / "workspace"
+    shutil.copytree(practice_built.workspace.root, workspace)
+
+    result = runner.invoke(app, ["extract", str(workspace)])
+
+    assert result.exit_code == 0, result.output
+    statement = Path("results") / "statements" / "cpt.json"
+    before = json.loads((practice_built.workspace.root / statement).read_text())
+    after = json.loads((workspace / statement).read_text())
+    assert after["started_at"] != before["started_at"]
+    result = _compare(practice_built.workspace.root, workspace)
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines()[-1] == "Equal."
+
+
 def test_statements_differ_only_where_they_may(
     practice_built: SimpleNamespace, tmp_path: Path
 ) -> None:

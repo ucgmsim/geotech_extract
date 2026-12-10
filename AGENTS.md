@@ -83,8 +83,9 @@ Its maintainers are researchers who write Python now and then.
    model's API, or a script that calls one), and never put it in a commit,
    a test or an issue. In what you report, never write a name, an address,
    a file name or a sheet name; record ids, counts, names of columns and
-   the numbers of a reading are fine. Tests use made-up records only, such
-   as those of `tests/synthetic_workspace.py`. Why: personal data must not
+   the numbers of a reading are fine. To compare two extractions, give
+   `gex compare` the option `--no-values`. Tests use made-up records only,
+   such as those of `tests/synthetic_workspace.py`. Why: personal data must not
    leave the group, and this repository may become public.
 8. **Nothing that the package stores changes** without a decision of a
    person, an entry in [CHANGELOG.md](CHANGELOG.md) and a proof: the
