@@ -331,9 +331,10 @@ test of excerpts in tests/test_docs.py: ruff format must leave them as they are.
 ## 4. Python you will meet here
 
 Each part below names where the package uses a piece of Python, shows a
-few lines of it, and says what they do. Open the pointer, such as
-`geotech_extract/locks.py::LockHeldError`, and search for the name: you
-will see the same lines. A test fails when the code no longer holds them:
+few lines of it, and says what they do. Open the file of the pointer,
+such as `geotech_extract/locks.py::LockHeldError`, and search for def or
+class followed by the name, here class LockHeldError: you will see the
+same lines. A test fails when the code no longer holds them:
 `tests/test_docs.py::test_an_excerpt_of_the_code_is_in_the_definition_it_points_to`.
 Each part ends with a link to a fuller explanation.
 
@@ -438,21 +439,26 @@ for record_id, record_type, fields, *rest in self._connection.execute(
 ```
 
 Each record of the sync's store is read when the loop of the caller asks
-for the next one, so the records are never all in memory at once.
-Written as yield from, it gives, one at a time, every value of another
-generator.
+for the next one, so the records are never all in memory at once. In the
+first line, `*rest` gathers the values of the row after the first three
+into a list. In the last, `*rest` gives them back, one by one, as the next
+arguments. The words yield from, followed by another generator, give
+one at a time every value of that generator.
 
 More: https://docs.python.org/3/tutorial/classes.html#generators
 
 ### Context managers and with
 
 A block `with ... as name:` does some work before the block and some
-after it, also when the block ends with an error. The package uses it for
-files, locks, databases and pools of processes.
+after it. The package uses it for files, locks, databases and pools of
+processes.
 
 The decorator `@contextmanager` makes such a thing from a generator. The
 code before `yield` runs before the block; the value after `yield` is the
-one `as` names; the code after `yield` runs after the block.
+one `as` names. The code after `yield` runs after the block only if the
+block ended without an error: an error in the block comes out at the
+`yield`. To run it also after an error, put the `yield` inside `try:` ...
+`finally:`, or inside another `with`, as `writing_text` does.
 `geotech_extract/fileio.py::writing_text` begins so:
 
 ```py
@@ -472,14 +478,15 @@ and its body is:
 
 The caller writes to the file that `as` names. The text goes to a
 temporary file. When the block ends without an error, the file takes its
-final name. When it ends with an error, the temporary file is deleted,
-and the file that was there before stays as it was. So no reader ever
-sees half a file.
+final name. When it ends with an error, the `with` around the `yield`
+still ends its work: the temporary file is deleted, and the file that was
+there before stays as it was. So no reader ever sees half a file.
 
 A class can be used with `with` too, if it has the methods `__enter__`
-and `__exit__`: `geotech_extract/sync/store.py::Store.__enter__` lets you
-write `with Store(path) as store:`, and the store is closed after the
-block.
+and `__exit__`. Python calls `__exit__` after the block, also after an
+error: `geotech_extract/sync/store.py::Store.__enter__` lets you write
+`with Store(path) as store:`, and the store is closed after the block,
+whatever happened in it.
 
 More: https://docs.python.org/3/library/contextlib.html#contextlib.contextmanager
 
@@ -614,7 +621,10 @@ name. In `geotech_extract/curate/combine.py::_attached`:
 ```
 
 While it is attached, the tables of the second file are
-`source.<table>`, and those of the first are `main.<table>`. The `?`
+`source.<table>`, and those of the first are `main.<table>`. The code
+after this bare `yield` runs only when the block ends without an error:
+when the block raises, the database stays attached, and the error reaches
+the caller as it was raised, as the docstring of `_attached` says. The `?`
 stands for a value given beside the SQL, here the path, read-only. Give
 every value so. Only the names of tables and columns are written into the
 text of the SQL, as below.
@@ -771,8 +781,9 @@ so its versions of the libraries are its own.
   [pyproject.toml](../pyproject.toml) (the libraries the package needs)
   and [uv.lock](../uv.lock) (the exact version of each).
 - uv run runs a command in `.venv`, such as uv run pytest or uv run gex.
-- uvx runs a tool that is not in `.venv`, such as npdlint or lefthook,
-  from uv's own store.
+- uvx runs a tool from uv's own store, apart from `.venv`, such as
+  lefthook. The gates run npdlint with uvx too, though it is also in
+  `.venv`.
 
 There is no Python code to show here.
 
