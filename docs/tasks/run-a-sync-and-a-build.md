@@ -871,9 +871,11 @@ What to do:
 3. If the code was changed, do not let the build through. How a reading
    is known is explained at the top of `geotech_extract/db/registry.py`.
 
-Letting the build through retires those ids for good: they are never
-given again. It is right only when you have checked that the tests are
-truly gone from NZGD. The option is `--allow-mass-retirement`.
+Letting the build through takes those tests out of its databases, and
+lists their ids as retired: no other test is ever given them, and a test
+that comes back takes its old id again. It is right only when you have
+checked that the tests are truly gone from NZGD. The option is
+`--allow-mass-retirement`.
 
 #### `a registry of ids is at <path>, in this workspace`
 
