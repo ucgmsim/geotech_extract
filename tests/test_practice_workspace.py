@@ -173,6 +173,66 @@ def test_the_practice_command_refuses_a_folder_that_is_not_empty(
     assert (folder / "notes.txt").read_text() == "my notes\n"
 
 
+def test_the_practice_command_makes_a_workspace_that_builds_from_a_short_path(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A short path starts at the folder where the command runs.
+
+    The workspace's ``config.toml`` names its inputs by their full paths,
+    so ``gex index`` finds them from any folder.
+    """
+    monkeypatch.chdir(tmp_path)
+
+    assert synthetic_workspace.main(["rel"]) == 0
+
+    folder = tmp_path / "rel"
+    assert capsys.readouterr().out.startswith(
+        f"Made the practice workspace {folder / 'workspace'} "
+    )
+    monkeypatch.chdir(folder)
+    result = CliRunner().invoke(
+        app, ["index", str(folder / "workspace"), "--new-location-assignments"]
+    )
+    assert result.exit_code == 0, result.output
+
+
+def test_the_practice_command_refuses_a_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = tmp_path / "a-file"
+    file.write_text("")
+
+    assert synthetic_workspace.main([str(file)]) == 1
+
+    assert capsys.readouterr().err == (
+        f"Error: {file} is a file, not a folder: the practice workspace is made"
+        " in a new or empty folder\n"
+    )
+    assert file.read_text() == ""
+
+
+@pytest.mark.parametrize("word", ["", " "])
+def test_the_practice_command_refuses_an_empty_word(
+    word: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty word is what the shell gives for "$PRACTICE" when PRACTICE is not set."""
+    monkeypatch.chdir(tmp_path)
+
+    assert synthetic_workspace.main([word]) == 1
+
+    assert capsys.readouterr().err == (
+        'Error: no folder was given. If you wrote "$PRACTICE", the name PRACTICE'
+        " is perhaps not set in this terminal: give its line again, as"
+        " docs/getting-started.md shows\n"
+    )
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_the_practice_command_makes_it_in_an_empty_folder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

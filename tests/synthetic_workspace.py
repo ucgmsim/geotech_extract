@@ -256,7 +256,6 @@ def parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "folder",
-        type=Path,
         help="a new or empty folder; the workspace and its inputs go into it",
     )
     return command
@@ -273,10 +272,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     Returns
     -------
     int
-        0 when the workspace is made; 1 when the folder holds something
-        already, and nothing was written.
+        0 when the workspace is made; 1 when no folder was given, or the
+        folder is a file or holds something already, and nothing was
+        written.
     """
-    folder = parser().parse_args(argv).folder.expanduser()
+    word = parser().parse_args(argv).folder
+    # An empty word is what the shell gives for "$PRACTICE" when PRACTICE is
+    # not set. As a path it would be the folder where the command runs.
+    if not word.strip():
+        print(
+            'Error: no folder was given. If you wrote "$PRACTICE", the name'
+            " PRACTICE is perhaps not set in this terminal: give its line again,"
+            " as docs/getting-started.md shows",
+            file=sys.stderr,
+        )
+        return 1
+    # The configuration names the inputs by this path: a short path would
+    # start at the folder where gex runs, not where this command ran.
+    folder = Path(word).expanduser().absolute()
+    if folder.is_file():
+        print(
+            f"Error: {folder} is a file, not a folder: the practice workspace is"
+            " made in a new or empty folder",
+            file=sys.stderr,
+        )
+        return 1
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
         print(
             f"Error: {folder} is not empty: the practice workspace is made in a new"
