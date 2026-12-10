@@ -172,9 +172,10 @@ Also written as: `source_sheet` (database); `sheet_name` (result files).
 
 A [sheet](#sheet) that states [supplemental
 values](#supplemental-value), such as a groundwater level, but gave no
-trace: no sounding was read from it. Curation weighs what it states with
-a sounding of its record (`geotech_extract/curate/ties.py::weighed_with`),
-and the summary with all the soundings of the record.
+trace: no sounding was read from it. Curation compares its values with
+those of a sounding of its record
+(`geotech_extract/curate/ties.py::weighed_with`), and the summary with
+those of all the other sheets of the record.
 
 Also written as: a sheet whose `cpt_id` is None, in
 `geotech_extract/curate/picture.py::Sheet`. Its findings are in the table
@@ -824,11 +825,13 @@ fixed order, and each pass decides on what the passes before it left, so
 the order is part of the result. The passes are: the quality filter; the
 predrill depth chosen again by the trace; the copies of a sounding in one
 record; the merges of records, first of soundings, then of boreholes; the
-readings of a borehole made one; the values that the sheets of a record
-agree on; the velocity profiles; the dilatometer tests.
+readings of a borehole joined into one; the values that the sheets of a
+record agree on; the velocity profiles; the dilatometer tests.
 
 Also written as: the numbered list at the head of
 `geotech_extract/curate/run.py`; "the quality filter" is the first pass.
+The sync uses the word for another thing: a pass of `gex sync verify` is
+one round of checks of the files (see [abandon](#abandon)).
 
 ### curated database
 
@@ -877,10 +880,11 @@ apart.
 
 The sheets of one record that hold one sounding: the soundings whose
 traces match, directly or through others, and the [sheets of
-values](#sheet-of-values) weighed with one of them. Curation folds
-copies of a cluster into the sounding of it that stands, and chooses each
-value beside that sounding among its own sheet and the sheets folded into
-it.
+values](#sheet-of-values) weighed with one of them. Sheets of values
+weighed with no sounding are a cluster of their own. Curation folds into
+the sounding that stands the copies that match it and lie within its
+depths; a copy that reaches deeper stays a sounding. It chooses each value
+beside that sounding among its own sheet and the sheets folded into it.
 
 Also written as: `geotech_extract/curate/soundings.py::clusters`;
 `geotech_extract/curate/values.py::of_the_cluster`.
