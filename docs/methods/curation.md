@@ -85,18 +85,18 @@ sounding. [Trace a value](../tasks/trace-a-value.md#9-a-decision-of-curation) fo
      one push. Which of two uploads is right is not for a merge to decide.
    - **Evidence:** taking no value from another sounding removed 366 values from 243 soundings
      (database of 3 December 2026). Of 175 values that sheets gave to the first sounding of a file
-     of several (102 soundings), 7 belonged by the sheet's name to another (5 December 2026); the
-     rule by names changed values on 42 soundings (9 December 2026).
+     of several soundings (102 soundings), 7 belonged by the sheet's name to another (5 December
+     2026); the rule by names changed values on 42 soundings (9 December 2026).
    - **Where:** `geotech_extract/curate/values.py::of_the_cluster`,
      `geotech_extract/curate/values.py::fill_from`, `geotech_extract/curate/values.py::record_wide`,
      `geotech_extract/curate/ties.py::weighed_with`.
 8. **A predrill depth is judged by the trace.** Where one sheet, or the sheets of one sounding
    in its record, state more than one predrill depth, curation chooses among them by the trace:
    first a depth that the trace does not contradict, then a 0, last a depth that it
-   contradicts. The trace contradicts a depth where its deepest reading is less than 0.1 m below
-   the depth, or where at least half its readings more than 0.1 m above the depth (of those with
-   a cone resistance) read more than 1 MPa. Across a merge, rule 7 holds: the sounding keeps its
-   own depth, even a 0.
+   contradicts. The trace contradicts a depth where its deepest reading does not reach 0.1 m
+   below the depth, or where at least half its readings more than 0.1 m above the depth (of those
+   with a cone resistance) read more than 1 MPa. Across a merge, rule 7 holds: the sounding keeps
+   its own depth, even a 0.
    - **Why:** the reader of the values has no trace, and takes a depth before a 0; firm ground
      above a depth shows a cone pushed from the surface, not from the bottom of a hole.
    - **Evidence:** of 281 depths taken over a 0 within a record, in 107 the 0 stood in the
@@ -116,9 +116,6 @@ sounding. [Trace a value](../tasks/trace-a-value.md#9-a-decision-of-curation) fo
    - **Evidence:** the code before filled a record's row from a merged record once in 1,148
      merges (build of 26 November 2026). No count is recorded for the stop.
    - **Where:** `geotech_extract/curate/run.py::curate`, `geotech_extract/curate/write.py::write`.
-
-The summary, `reports/record_summary.csv`, chooses a record's values by a rule of its own, which
-differs from curation's: see `geotech_extract/summary.py::_chosen`.
 
 ## Tried and not kept
 
@@ -142,11 +139,14 @@ differs from curation's: see `geotech_extract/summary.py::_chosen`.
   over 1 km (build of 26 November 2026): one of each pair is misplaced, or holds the other's file.
 - Records 13818 and 5537 each hold a copy that stands twice. Records 37071 and 11772, and 156787
   and 156604, are each one borehole in two versions of its log, left as two records.
-- Names that differ only in a last letter read as agreeing: only the readings keep such holes apart.
+- Investigation names of boreholes that differ only in a last letter read as agreeing: only their
+  readings keep such holes apart.
 - A borehole's tests come whole from one reading: 311 PDF tests in 166 records are unused (4
   December 2026); in 80 boreholes the PDF reading has more tests (26 November 2026).
 - About 780 depths that the trace contradicts, with no 0 or other depth beside them, are kept as
   stated (5 December 2026). The rule trusts the unit of the cone resistance as stored.
+- At exactly 0.1 m from a stated depth, the computer's rounding decides: a trace that ends at
+  0.3 m ends above a stated 0.2 m, and one that ends at 1.6 m does not end above 1.5 m.
 - The findings of a rejected record are only in `as_extracted.db`.
 - No record is merged for a velocity profile or a dilatometer test: one that two records hold
   stands twice, listed in `not_merged.csv`. Why is not recorded.
@@ -164,17 +164,21 @@ differs from curation's: see `geotech_extract/summary.py::_chosen`.
   curation (26 November); the predrill rule's thresholds; the rule on rounding; a copy folded
   only into a sounding it matches; logs paired test by test (5 December).
 - **Decided by the coding assistant and weighed by nobody:** a borehole's tests come from the
-  AGS file also where the PDF has more; the two readings are always folded, keeping what a
-  folded copy states (both put to the author on 26 November 2026; no answer is recorded). An
-  estimated level before an assumed one (who decided is not recorded). The code takes a trace
-  that does not reach 0.1 m below a depth as ending above it; the words written everywhere else
-  said "more than 0.1 m above", and nobody has decided which was meant.
+  AGS file also where the PDF has more; the two readings are always folded, giving the one that
+  stands what a folded copy states and it lacks (both put to the author on 26 November 2026; no
+  answer is recorded). An estimated level before an assumed one (who decided is not recorded).
+  The coding assistant wrote the code and its words in one commit (f765684, 5 December 2026).
+  The code takes a trace that does not reach 0.1 m below a depth as ending above it. The words,
+  which the author was shown, said "more than 0.1 m above". Which was meant is not recorded. On
+  the build of 10 December 2026 the trace's end decided the predrill depth of 7 soundings; in 4
+  of them the rule as written would judge the depth set aside otherwise (counted 11 December
+  2026).
 - **Carried over from the earlier code** (the author wrote it before this package; nobody
   weighed these rules again, and the author has said its rules are not decisions to preserve,
   so a maintainer may change them with less fear): the quality filter, its columns and
   `min_non_null_rows` (3): the code gives rule 2's reason, none for 3. The folding of copies
-  within a record, and the near pass: the code says copies come in one record and differ a
-  little across records. `spatial_radius_m` (50 m), `name_similarity_min` (80),
+  within a record, and the near pass: the code gives the reasons in rule 3's Why.
+  `spatial_radius_m` (50 m), `name_similarity_min` (80),
   `trace_score_max` (0.05, also within a record), `trace_resample_step_m` (0.05) and
   `containment_frac` (0.9): no reason recorded, never tuned. Identical CPT traces merged at any
   distance: the code says they are one investigation uploaded twice, wherever listed; put to

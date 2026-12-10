@@ -50,11 +50,10 @@ that a build no longer finds is retired. What to do when a build refuses is in
    file, sheet, column and header row (of an AGS file: file, group, location and test). A
    dilatometer test: its file, sheet, name and push.
    - **Why:** a borehole has at most one reading of each kind, and its PDF reading can come from
-     several files whose names change. For the other kinds no reason is recorded but that the
-     ids were first given by these keys, so they must stay
-     (`geotech_extract/db/velocities.py` says so of its own).
-     That they tell the tests of a record apart is the coding assistant's reason, from general
-     knowledge; nothing measured it.
+     several files whose names change. For the other kinds no reason is recorded; for a velocity
+     profile of a sheet, the code says only that an earlier build gave its ids by these keys, so
+     they must stay (`geotech_extract/db/velocities.py`). That they tell the tests of a record
+     apart is the coding assistant's reason, from general knowledge; nothing measured it.
    - **Evidence:** no count is recorded for the choice of the keys.
    - **Where:** `geotech_extract/db/soundings.py::load`, `geotech_extract/db/boreholes.py::load`,
      `geotech_extract/db/velocities.py::load`, `geotech_extract/db/dilatometers.py::load`.
@@ -95,9 +94,9 @@ that a build no longer finds is retired. What to do when a build refuses is in
      database then mean something else. A registry put back from an older copy lacks the ids
      given since, and would give them to other tests. A registry written after the database
      could be left behind it by a failure between the two.
-   - **Evidence:** no count is recorded. A review found that a new folder without the registry
-     of the last build would have numbered everything afresh without a word: this came with
-     commit 59673cd.
+   - **Evidence:** no count is recorded. A review by the coding assistant found that a new
+     folder without the registry of the last build would have numbered everything afresh
+     without a word: this came with commit 59673cd.
    - **Where:** `geotech_extract/db/assemble.py::refuse_to_number`,
      `geotech_extract/db/registry.py::Registry.standing`. `gex restore-registry` makes a lost
      registry again from the copy in the workspace's `as_extracted.db`, and never writes over a
@@ -114,8 +113,8 @@ that a build no longer finds is retired. What to do when a build refuses is in
      folder of files is wrong, or the code now knows readings by other keys. The clock of a
      computer can be set back.
    - **Evidence:** no count is recorded behind one in twenty: the coding assistant set it by
-     hand, and it came with commit 59673cd. A review found that a clock set back let a mass
-     retirement through (5 December 2026).
+     hand, and it came with commit 59673cd. A review by the coding assistant found that a clock
+     set back let a mass retirement through (5 December 2026).
    - **Where:** `geotech_extract/db/assemble.py::MOST_RETIRED_SHARE` (0.05, not a setting),
      `geotech_extract/db/registry.py::Registry.newly_retired`.
 
