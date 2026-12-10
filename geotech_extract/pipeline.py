@@ -2460,9 +2460,10 @@ def vs30(workspace: Workspace, config: RunConfig) -> None:
         raise PipelineError(str(error)) from error
     connection = connect_read_only(layout.vs30_estimates_db)
     try:
-        ((estimated,),) = connection.execute(
+        # count(*) gives one row, of one value.
+        estimated = connection.execute(
             "SELECT count(*) FROM vs30_estimate WHERE outcome = 'estimated'"
-        ).fetchall()
+        ).fetchone()[0]
     finally:
         connection.close()
     say(
