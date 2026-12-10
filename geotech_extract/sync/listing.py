@@ -26,11 +26,12 @@ without a stop: :func:`_parse_file` says what each does then.
 
 Last, lone surrogates. JSON may carry half of a character, a lone surrogate
 (an escape such as ``\\ud83d``: for example, a text cut in the middle of an
-emoji), which ``json.loads`` keeps and the store cannot hold. Every text :func:`parse_record` keeps but a
-file's id has each lone surrogate replaced by U+FFFD, the character that
-stands for one that cannot be read, with a warning in the log that names the
-record, the entry and the field (and nothing of the text); a file id that
-holds one is refused, as an id the store cannot hold.
+emoji), which ``json.loads`` keeps and the store cannot hold. Every text
+:func:`parse_record` keeps but a file's id has each lone surrogate replaced
+by U+FFFD, the character that stands for one that cannot be read, with a
+warning in the log that names the record, the entry and the field (and
+nothing of the text); a file id that holds one is refused, as an id the
+store cannot hold.
 """
 
 import logging
@@ -142,12 +143,13 @@ def parse_record(row: Mapping[str, Any], types: Collection[str]) -> ListedRecord
     """
     if not isinstance(row, Mapping):
         raise UnexpectedAnswer("a row of the listing is not an object")
-    # Id, Type and Files are read here by name, not by the loop over
-    # CATALOG_FIELDS below. Id and Files are also named in the request for a
-    # page (client.NzgdApi.page: $orderby, $filter and $expand), in
+    # Id and Type are read here by name, above the loop over CATALOG_FIELDS,
+    # and Files below it. Id and Type are catalog fields, so the loop reads
+    # them too; Files is not. Id and Files are also named in the request for
+    # a page (client.NzgdApi.page: $orderby, $filter and $expand), in
     # client.NzgdApi.record_exists, and in the fake API of the tests
-    # (tests/sync/fake_api.py: record, FakeNzgd._answer, FakeNzgd._page). A
-    # rename of one of them must change each of these places.
+    # (tests/sync/fake_api.py: record, FakeNzgd._answer, FakeNzgd._page). If
+    # NZGD renames Id or Files, change each of these places.
     record_id = row.get("Id")
     if not is_whole(record_id) or record_id < 1:
         raise UnexpectedAnswer(
@@ -218,9 +220,11 @@ def _parse_file(place: str, entry: object) -> ListedFile:
     # run stops if FileId or FileName is missing. The other six may be
     # missing, so a run does NOT stop when NZGD renames one of them; the
     # field is then read as missing, for every file:
-    # - LastModifiedOn or FileSize: every held file looks changed at the
-    #   source, so the plan archives and fetches every held file, and the
-    #   safeguard max_archived_files stops the run at its plan;
+    # - LastModifiedOn or FileSize: each held file looks changed at the
+    #   source, unless the store already has null for that field of it. The
+    #   plan archives and fetches each file that looks changed; if they are
+    #   more than max_archived_files (100 by default), that safeguard stops
+    #   the run at its plan;
     # - IsDeleted: read as false, so a file that NZGD flags deleted looks
     #   kept;
     # - Id, OriginalFileName or CreatedOn: kept as null, with no warning.
@@ -303,7 +307,10 @@ def _text_or_null(place: str, entry: Mapping[str, Any], name: str) -> str | None
 
 
 def _check_order(after_id: int, records: list[ListedRecord]) -> int:
-    """Check that the ids of a page ascend, each above the one before it.
+    """Check that the ids of a page ascend, and give the last id of the page.
+
+    Each id must be above the one before it, and the first above
+    ``after_id``.
 
     Parameters
     ----------
