@@ -938,15 +938,22 @@ ended). It never gets a statement, a database or a `config.toml`, so
 `gex build-db` cannot take it, and nothing of the workspace is written. A
 record's results there are those that the whole extraction gives it: no
 stage lets a record's results depend on the other records it reads
-(`tests/test_results_of_each_record.py` holds this). It is refused, in one
-line and before anything is written, where `--to` is the workspace or lies
-in its `results/`, in the folder of the source files or under `root`; where
-the folder holds anything but the `results/` of an earlier extraction of
-chosen records (which is removed and made anew, but never through a
-link); where there is no record index; where a chosen record is not in the
-index, or has no folder of source files; and where `gex extract` would
-refuse the index, in the same words. It holds the workspace's lock, and
-the sync's lock shared while it reads the mirror, as `gex extract` does.
+(`tests/test_results_of_each_record.py` holds this).
+
+Everything in `FOLDER/results` is removed first: give a new folder, or
+one that this command made. It is refused, in one line and before
+anything is removed or written, where `--to` is the workspace or lies in
+its `results/`, in the folder of the source files or under `root`; where
+it holds the workspace, the folder of the source files, the folder `root`
+names, or the registry of ids that `id_registry` names; where it holds
+anything that this command did not write: a name beside `results/`, a
+`results/` without `chosen_records.json` or that is a link, or a name in
+`results/` that it never writes there (the words name what was found:
+move it out); where there is no record index; where a chosen record is
+not in the index, or has no folder of source files; and where
+`gex extract` would refuse the index, in the same words. It holds the
+workspace's lock, and the sync's lock shared while it reads the mirror,
+as `gex extract` does.
 
 ### Comparing two extractions: `gex compare`
 

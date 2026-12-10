@@ -9,6 +9,7 @@ import json
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -71,6 +72,29 @@ def _files(folder: Path) -> dict[str, tuple[bytes, int]]:
                 path.read_bytes(),
                 path.stat().st_mtime_ns,
             )
+    return found
+
+
+def _everything(folder: Path) -> dict[str, tuple[bytes, int] | str]:
+    """Give every file, folder and link under a folder, without following a link.
+
+    A file is given with its bytes and its mtime, a link with what it
+    points to, a folder with the word ``folder``; the lock of a workspace is
+    left out. Nothing if the folder is not a folder, or is a link.
+    """
+    if not folder.is_dir() or folder.is_symlink():
+        return {}
+    found: dict[str, tuple[bytes, int] | str] = {}
+    for path in sorted(folder.rglob("*")):
+        name = path.relative_to(folder).as_posix()
+        if path.name == ".lock":
+            continue
+        if path.is_symlink():
+            found[name] = str(path.readlink())
+        elif path.is_dir():
+            found[name] = "folder"
+        else:
+            found[name] = (path.read_bytes(), path.stat().st_mtime_ns)
     return found
 
 
@@ -213,10 +237,12 @@ def test_a_record_id_below_1_is_refused(
 def _refused(practice: Workspace, to: Path, *records: int) -> str:
     """Extract records into a folder that must be refused; give the error's line.
 
-    Nothing of the workspace may change, and the folder is not made.
+    Nothing of the workspace may change, the folder is not made, and
+    nothing in it is removed or changed.
     """
     before = _files(practice.root)
     made = to.exists() or to.is_symlink()
+    held = _everything(to)
 
     result = _extract(practice, to, *records)
 
@@ -224,6 +250,7 @@ def _refused(practice: Workspace, to: Path, *records: int) -> str:
     assert result.stdout == ""
     assert _files(practice.root) == before
     assert (to.exists() or to.is_symlink()) == made
+    assert _everything(to) == held
     (line,) = result.stderr.splitlines()
     assert line.startswith("Error: ")
     return line.removeprefix("Error: ")
@@ -246,7 +273,8 @@ def test_a_destination_that_reaches_the_results_is_refused(
     assert line == (
         f"--to {to} is the workspace or is inside its results/"
         f" ({practice.results_dir}): the results of chosen records never go there,"
-        " where a build would take them with the results of every record"
+        " where a build would take them with the results of every record; give a"
+        " folder elsewhere, outside the workspace's results/"
     )
 
 
@@ -260,7 +288,7 @@ def test_a_destination_among_the_source_files_is_refused(
     assert line == (
         f"--to {to} is the folder of the source files or is inside it"
         f" ({practice.files_dir}): the results of chosen records never go there,"
-        " among the files that the stages read"
+        " among the files that the stages read; give a folder elsewhere"
     )
 
 
@@ -281,7 +309,8 @@ def test_a_destination_under_the_source_root_is_refused(
 
     assert str(refused.value) == (
         f"--to {to} is the folder of source.root or is inside it ({root}): the"
-        " results of chosen records never go there, where only gex sync writes"
+        " results of chosen records never go there, where only gex sync writes;"
+        " give a folder elsewhere"
     )
 
 
@@ -291,6 +320,78 @@ def test_a_destination_beside_the_source_root_is_taken(tmp_path: Path) -> None:
 
     pipeline._refuse_a_place_of_the_source(
         workspace, config, tmp_path / "shared" / "nzgd" / "mirror", tmp_path / "try"
+    )
+
+
+def test_a_destination_that_holds_the_workspace_is_refused_and_nothing_is_removed(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    """The workspace in the ``results/`` of an earlier chosen folder: kept whole."""
+    earlier = tmp_path / "earlier"
+    assert _extract(practice, earlier, 3).exit_code == 0
+    to = tmp_path / "x"
+    (to / "results").mkdir(parents=True)
+    shutil.copy(earlier / "results" / CHOSEN_RECORDS, to / "results")
+    inside = Workspace(to / "results" / "ws")
+    shutil.copytree(practice.root, inside.root, symlinks=True)
+
+    line = _refused(inside, to, 3)
+
+    assert line == (
+        f"--to {to} is or holds the workspace ({inside.root}): gex extract --record"
+        f" first removes everything in {to / 'results'}, so it never takes such a"
+        " folder; give a folder elsewhere"
+    )
+    assert Layout(inside).record_index.is_file()
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        "the workspace",
+        "the folder of the source files",
+        "the folder of source.root",
+        "the registry of ids",
+    ],
+)
+def test_a_destination_that_holds_a_place_of_the_workspace_or_source_is_refused(
+    tmp_path: Path, place: str
+) -> None:
+    """Each place lies inside ``--to``, which holds nothing else of them."""
+    to = tmp_path / "outer"
+    workspace = Workspace(tmp_path / "workspace")
+    source_dir = tmp_path / "files"
+    options: dict[str, str] = {}
+    if place == "the workspace":
+        workspace = Workspace(to / "workspace")
+        held = workspace.root
+    elif place == "the folder of the source files":
+        source_dir = to / "files"
+        held = source_dir
+    elif place == "the folder of source.root":
+        options = {"root": "../outer/shared"}
+        held = to / "shared"
+    else:
+        options = {"id_registry": "../outer/ids/id_registry.db"}
+        held = to / "ids" / "id_registry.db"
+    config = RunConfig("nzgd", options, {}, {})
+
+    with pytest.raises(PipelineError) as refused:
+        pipeline._refuse_a_place_of_the_source(workspace, config, source_dir, to)
+
+    assert str(refused.value) == (
+        f"--to {to} is or holds {place} ({held}): gex extract --record first"
+        f" removes everything in {to / 'results'}, so it never takes such a folder;"
+        " give a folder elsewhere"
+    )
+
+
+def test_a_destination_beside_the_registry_of_ids_is_taken(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path / "workspace")
+    config = RunConfig("nzgd", {"id_registry": "../ids/id_registry.db"}, {}, {})
+
+    pipeline._refuse_a_place_of_the_source(
+        workspace, config, workspace.root / "files", tmp_path / "try"
     )
 
 
@@ -319,17 +420,64 @@ def test_a_folder_not_made_by_this_command_is_refused(
     a_file = tmp_path / "a_file"
     a_file.write_text("text\n")
 
-    for folder in (to, of_a_workspace):
-        line = _refused(practice, folder, 3)
-        assert line == (
-            f"--to {folder} holds files that gex extract --record did not write (it has"
-            " no results/chosen_records.json): give a new or empty folder"
-        )
+    assert _refused(practice, to, 3) == (
+        f"--to {to} holds notes.txt, which gex extract --record did not write: move"
+        " it out, or give a new or empty folder"
+    )
+    assert _refused(practice, of_a_workspace, 3) == (
+        f"--to {of_a_workspace} holds a results/ without {CHOSEN_RECORDS}, which gex"
+        " extract --record did not write: move it out, or give a new or empty folder"
+    )
     assert (to / "notes.txt").read_text() == "my notes\n"
     assert (of_a_workspace / "results" / "cpt_sheets.csv").is_file()
     assert _refused(practice, a_file, 3) == (
         f"--to {a_file} is not a folder: give a new or empty folder"
     )
+
+
+def test_an_earlier_chosen_folder_with_another_file_beside_results_is_refused(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    """The words name what was found beside ``results/``, which is kept."""
+    to = tmp_path / "try"
+    assert _extract(practice, to, 3).exit_code == 0
+    (to / "notes.txt").write_text("my notes\n")
+
+    line = _refused(practice, to, 1)
+
+    assert line == (
+        f"--to {to} holds notes.txt, which gex extract --record did not write: move"
+        " it out, or give a new or empty folder"
+    )
+
+
+@pytest.mark.parametrize(
+    ("added", "named"),
+    [
+        ("notes.txt", "notes.txt"),
+        ("my_analysis/plot.csv", "my_analysis"),
+        ("statements/cpt.json", "statements"),
+        ("cpt_sheets.csv.old", "cpt_sheets.csv.old"),
+    ],
+)
+def test_an_earlier_chosen_folder_with_files_of_the_person_in_results_is_kept(
+    practice: Workspace, tmp_path: Path, added: str, named: str
+) -> None:
+    """A name in ``results/`` that this command never writes: nothing is removed."""
+    to = tmp_path / "try"
+    assert _extract(practice, to, 3).exit_code == 0
+    path = to / "results" / added
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("the person's own\n")
+
+    line = _refused(practice, to, 1)
+
+    assert line == (
+        f"--to {to} holds in results/ something that gex extract --record did not"
+        f" write ({named}): move it out, or give a new or empty folder"
+    )
+    assert path.read_text() == "the person's own\n"
+    assert (to / "results" / "spt" / "records" / "ags" / "3.json").is_file()
 
 
 def test_a_results_folder_that_is_a_link_is_refused_and_not_removed_through(
@@ -358,15 +506,106 @@ def test_an_earlier_chosen_folder_is_made_anew(
     assert _extract(practice, to, 3).exit_code == 0
     assert (to / "results" / "spt" / "records" / "ags" / "3.json").is_file()
 
+    result = _extract(practice, to, 1, more=("--only", "cpt"))
+
+    assert result.exit_code == 0, result.output
+    assert _chosen(to)["records"] == [1]
+    assert _chosen(to)["kinds"] == ["cpt"]
+    records = set(_index_rows(to / "results" / "record_index.csv.gz")["nzgd_id"])
+    assert records == {"1"}
+    # Nothing of the earlier kinds stays: what the second run does not
+    # clear is gone too.
+    assert sorted(path.name for path in (to / "results").iterdir()) == [
+        CHOSEN_RECORDS,
+        "cpt_sheets.csv",
+        "cpt_trace",
+        "failed_cpt_trace",
+        "record_index.csv.gz",
+        "supplemental_values",
+    ]
+    named = {path.name.split(".")[0] for path in to.rglob("*") if path.is_file()}
+    assert "3" not in named
+    assert "1" in named
+
+
+def test_what_a_killed_run_left_of_its_own_files_is_taken(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    """A file under its temporary name, beside a file of the folder's top."""
+    to = tmp_path / "try"
+    assert _extract(practice, to, 3).exit_code == 0
+    left = [
+        to / "results" / f"{name}.0123456789abcdef.part"
+        for name in ("cpt_sheets.csv", CHOSEN_RECORDS)
+    ]
+    for path in left:
+        path.write_text("half written\n")
+
+    result = _extract(practice, to, 1)
+
+    assert result.exit_code == 0, result.output
+    assert not any(path.exists() for path in left)
+
+
+def test_a_folder_that_holds_every_name_of_a_whole_extraction_is_taken(
+    practice: Workspace, tmp_path: Path
+) -> None:
+    """Every name at the top of a whole extraction's results/ but the statements.
+
+    So a stage that gains a file or a folder at the top of ``results/``
+    and is not named among the places of the stages (``_STAGES``) fails here.
+    """
+    to = tmp_path / "try"
+    shutil.copytree(
+        practice.results_dir,
+        to / "results",
+        symlinks=True,
+        ignore=lambda folder, names: (
+            ["statements"] if folder == str(practice.results_dir) else []
+        ),
+    )
+    assert _extract(practice, tmp_path / "earlier", 3).exit_code == 0
+    shutil.copy(tmp_path / "earlier" / "results" / CHOSEN_RECORDS, to / "results")
+
     result = _extract(practice, to, 1)
 
     assert result.exit_code == 0, result.output
     assert _chosen(to)["records"] == [1]
-    records = set(_index_rows(to / "results" / "record_index.csv.gz")["nzgd_id"])
-    assert records == {"1"}
-    named = {path.name.split(".")[0] for path in to.rglob("*") if path.is_file()}
-    assert "3" not in named
-    assert "1" in named
+
+
+@pytest.mark.parametrize("stopped_at", ["the stamp of the code", "the record index"])
+def test_a_chosen_extraction_stopped_before_its_index_leaves_a_folder_that_is_taken(
+    practice: Workspace,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stopped_at: str,
+) -> None:
+    """The file of chosen records is written before anything else in the folder."""
+    to = tmp_path / "try"
+
+    def stopping(*arguments: object, **options: object) -> None:
+        raise PipelineError("stopped")
+
+    if stopped_at == "the stamp of the code":
+        monkeypatch.setattr(pipeline.provenance, "stamp", stopping)
+    else:
+        writing = pd.DataFrame.to_csv
+
+        def stopping_at_the_index(
+            frame: pd.DataFrame, path: Any = None, *rest: Any, **options: Any
+        ) -> Any:
+            if path == Layout(Workspace(to)).record_index:
+                stopping()
+            return writing(frame, path, *rest, **options)
+
+        monkeypatch.setattr(pd.DataFrame, "to_csv", stopping_at_the_index)
+    assert _extract(practice, to, 3).exit_code == 1
+    monkeypatch.undo()
+
+    result = _extract(practice, to, 3)
+
+    assert result.exit_code == 0, result.output
+    assert _chosen(to)["ended_at"] is not None
 
 
 def test_an_empty_folder_is_taken(practice: Workspace, tmp_path: Path) -> None:

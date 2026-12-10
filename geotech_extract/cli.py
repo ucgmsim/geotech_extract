@@ -454,7 +454,7 @@ def extract(
             "--to",
             help="The folder the results of the chosen records go into, as results/ "
             "in it, laid out as a workspace's; never the workspace's own results/. "
-            "Needed with --record.",
+            "Everything in its results/ is removed first. Needed with --record.",
         ),
     ] = None,
 ) -> None:

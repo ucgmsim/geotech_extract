@@ -2170,12 +2170,16 @@ Changes that alter what the package produces or how it is used.
   (`--only`), and `results/chosen_records.json`, which names the records,
   the kinds, the workspace, its index and the code; it holds no statement,
   no database and no `config.toml`, so no build takes it. Nothing of the
-  workspace is written. A folder that is the workspace or lies in its
-  `results/`, in the folder of the source files or under `root`, a folder
-  that holds other files than an earlier extraction of chosen records, a
-  record not in the index or without a folder of source files, and an
-  index that `gex extract` refuses, are each refused in one line before
-  anything is written. The README says how, in [Trying a change on a few
+  workspace is written. Everything in `FOLDER/results` is removed first,
+  and the command removes nothing that it did not write. A folder that is
+  the workspace or lies in its `results/`, in the folder of the source
+  files or under `root`; a folder that holds the workspace, the folder of
+  the source files, the folder `root` names or the registry of ids; a
+  folder that holds anything that the command did not write, also a name
+  in its `results/`; a record not in the index or without a folder of
+  source files; and an index that `gex extract` refuses, are each refused
+  in one line before anything is removed or written. The README says
+  how, in [Trying a change on a few
   records](README.md#trying-a-change-on-a-few-records). Nothing that the
   package stores changes.
 - A researcher under an account of their own can now read a sync's data

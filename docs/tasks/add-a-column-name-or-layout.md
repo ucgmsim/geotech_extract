@@ -249,7 +249,8 @@ They must all pass.
 its own, and compare it with the workspace's results, which are still
 those from before your change. On the real data this takes minutes,
 where the whole extraction takes about 2 hours. The folder must not be
-there yet, or be one that this command made:
+there yet, or be one that this command made: everything in
+`my-record-9/results` is removed first.
 
 ```bash
 gex extract my-workspace --only cpt --record 9 --to my-record-9

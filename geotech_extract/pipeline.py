@@ -32,6 +32,7 @@ from geotech_extract.registry_place import (
 )
 from geotech_extract.result_files import CHOSEN_RECORDS
 from geotech_extract.source_places import (
+    id_registry,
     path_setting,
     source_catalog,
     source_files_dir,
@@ -1101,8 +1102,8 @@ def extract_chosen_records(
     - The results of each kind of extraction asked for.
     - ``results/chosen_records.json`` (``result_files.CHOSEN_RECORDS``):
       which records and kinds, from which index and code, and when. It is
-      written before the first kind runs, with ``ended_at`` null, and again
-      when the last kind ends.
+      written first, with ``ended_at`` null, and again when the last kind
+      ends.
 
     It gets no statement, no database and no ``config.toml``: it is not the
     results of every record, and ``gex build-db`` cannot take it. Nothing of
@@ -1119,7 +1120,8 @@ def extract_chosen_records(
     to : Path
         The folder that the results go into, as ``results/`` in it. It must
         not exist, be empty, or hold nothing but the ``results/`` of an
-        earlier extraction of chosen records, which is removed first.
+        earlier extraction of chosen records: everything in it is removed
+        first.
     only : Collection[str] or None
         The kinds of extraction to run, from ``EXTRACT_KINDS``. None or
         empty runs them all, in the order of ``EXTRACT_KINDS``.
@@ -1138,8 +1140,9 @@ def extract_chosen_records(
     PipelineError
         Before anything is written: if ``to`` is the workspace or lies in
         its ``results/``, in the folder of the source files or under
-        ``source.root`` (:func:`_refuse_a_place_of_the_source`); if ``to``
-        holds anything else than an earlier chosen folder
+        ``source.root``, or holds one of them or the registry of ids
+        (:func:`_refuse_a_place_of_the_source`); if ``to`` holds anything
+        that this command did not write
         (:func:`_refuse_a_folder_of_other_files`); if there is no record
         index, or a chosen record is not in it or has no folder of source
         files; or if the index is refused as :func:`extract` refuses it.
@@ -1172,12 +1175,6 @@ def extract_chosen_records(
         of_the_index, dict.fromkeys(kinds, statements.source_state(syncs))
     )
 
-    chosen = Layout(Workspace(to))
-    # An earlier chosen folder: the checks above made sure that results/ is
-    # a folder, not a link, and that this command wrote it.
-    _empty_folder(chosen.workspace.results_dir)
-    chosen.workspace.results_dir.mkdir(parents=True)
-    rows.to_csv(chosen.record_index, index=False)
     made = provenance.stamp()
     about: dict[str, Any] = {
         "records": chosen_ids,
@@ -1189,7 +1186,16 @@ def extract_chosen_records(
         "started_at": made.made_at,
         "ended_at": None,
     }
+    chosen = Layout(Workspace(to))
+    # The file of chosen records comes first, and stays while the rest of an
+    # earlier chosen folder is removed: a run that stops at any point leaves
+    # a folder that the next run takes. The checks above made sure that
+    # results/ is a folder, not a link, and holds nothing but what this
+    # command writes.
+    chosen.workspace.results_dir.mkdir(parents=True, exist_ok=True)
     _write_chosen_records(chosen, about)
+    _empty_a_chosen_folder(chosen)
+    rows.to_csv(chosen.record_index, index=False)
     for kind in kinds:
         _clear(chosen, kind)
         _extract_kind(chosen, source_dir, kind, parameters_of, workers)
@@ -1228,7 +1234,10 @@ def _refuse_a_place_of_the_source(
         If ``to`` is the workspace, or is or lies inside its ``results/``
         (a build would take the results with those of every record), the
         folder of the source files, or the folder ``source.root`` names
-        (where only ``gex sync`` writes).
+        (where only ``gex sync`` writes). Also if the workspace, the folder
+        of the source files, the folder ``source.root`` names or the
+        registry of ids that ``source.id_registry`` names lies inside
+        ``to``: what is in ``to/results`` is removed first.
     """
     place = to.resolve()
     results = workspace.results_dir
@@ -1236,31 +1245,49 @@ def _refuse_a_place_of_the_source(
         raise PipelineError(
             f"--to {to} is the workspace or is inside its results/ ({results}): the"
             " results of chosen records never go there, where a build would take"
-            " them with the results of every record"
+            " them with the results of every record; give a folder elsewhere,"
+            " outside the workspace's results/"
         )
     if place.is_relative_to(source_dir.resolve()):
         raise PipelineError(
             f"--to {to} is the folder of the source files or is inside it"
             f" ({source_dir}): the results of chosen records never go there, among"
-            " the files that the stages read"
+            " the files that the stages read; give a folder elsewhere"
         )
+    # Each place that --to must not hold, as the words name it.
+    held = [
+        ("the workspace", workspace.root),
+        ("the folder of the source files", source_dir),
+    ]
     if has_root(config):
         root = (workspace.root / config.source_options["root"]).resolve()
         if place.is_relative_to(root):
             raise PipelineError(
                 f"--to {to} is the folder of source.root or is inside it ({root}):"
                 " the results of chosen records never go there, where only gex sync"
-                " writes"
+                " writes; give a folder elsewhere"
+            )
+        held.append(("the folder of source.root", root))
+    if "id_registry" in config.source_options:
+        held.append(("the registry of ids", id_registry(workspace, config).resolve()))
+    for what, path in held:
+        if path.resolve().is_relative_to(place):
+            raise PipelineError(
+                f"--to {to} is or holds {what} ({path}): gex extract --record first"
+                f" removes everything in {to / 'results'}, so it never takes such a"
+                " folder; give a folder elsewhere"
             )
 
 
 def _refuse_a_folder_of_other_files(to: Path) -> None:
-    """Refuse a folder for chosen records that holds other files.
+    """Refuse a folder for chosen records that holds what this command did not write.
 
     A folder is taken when it does not exist, is empty, or holds nothing
-    but a folder ``results`` with ``results/chosen_records.json`` in it:
-    the results of an earlier extraction of chosen records, which are
-    removed and made anew.
+    but a folder ``results`` with ``results/chosen_records.json`` in it, and
+    nothing else directly in ``results/`` than what this command writes
+    there (:func:`_names_of_a_chosen_folder`): the results of an earlier
+    extraction of chosen records, which are removed and made anew. What is
+    deeper in a folder of these names is this command's too.
 
     Parameters
     ----------
@@ -1271,26 +1298,93 @@ def _refuse_a_folder_of_other_files(to: Path) -> None:
     ------
     PipelineError
         If ``to`` is not a folder, holds anything else, or its ``results``
-        is a symbolic link: a folder is never removed through a link.
+        is a symbolic link: a folder is never removed through a link. The
+        words name the first name found, in the order of the alphabet, that
+        this command did not write.
     """
     if not to.exists() and not to.is_symlink():
         return
     if not to.is_dir():
         raise PipelineError(f"--to {to} is not a folder: give a new or empty folder")
-    held = [entry.name for entry in to.iterdir()]
+    held = sorted(entry.name for entry in to.iterdir())
     if not held:
         return
+    other = [name for name in held if name != "results"]
+    if other:
+        raise PipelineError(
+            f"--to {to} holds {other[0]}, which gex extract --record did not write:"
+            " move it out, or give a new or empty folder"
+        )
     results = to / "results"
-    if held == ["results"] and results.is_symlink():
+    if results.is_symlink():
         raise PipelineError(
             f"--to {to} holds results/ as a link to another folder, which gex extract"
             " --record never removes: give a new or empty folder"
         )
-    if held != ["results"] or not (results / CHOSEN_RECORDS).is_file():
+    if not (results / CHOSEN_RECORDS).is_file():
         raise PipelineError(
-            f"--to {to} holds files that gex extract --record did not write (it has"
-            f" no results/{CHOSEN_RECORDS}): give a new or empty folder"
+            f"--to {to} holds a results/ without {CHOSEN_RECORDS}, which gex extract"
+            " --record did not write: move it out, or give a new or empty folder"
         )
+    written = _names_of_a_chosen_folder(Layout(Workspace(to)))
+    # A run killed while it wrote a file left it under its temporary name
+    # (:func:`~geotech_extract.fileio.atomic_path`).
+    its_own = re.compile(
+        rf"(?:{'|'.join(re.escape(name) for name in sorted(written))})"
+        r"(?:\.[0-9a-f]{16}\.part)?"
+    )
+    for name in sorted(entry.name for entry in results.iterdir()):
+        if not its_own.fullmatch(name):
+            raise PipelineError(
+                f"--to {to} holds in results/ something that gex extract --record did"
+                f" not write ({name}): move it out, or give a new or empty folder"
+            )
+
+
+def _names_of_a_chosen_folder(chosen: Layout) -> set[str]:
+    """Give the names that this command writes directly in a chosen folder's ``results/``.
+
+    They are taken from the places of the stages (:data:`_STAGES`), so a
+    stage's new place is among them once it is named there.
+
+    Parameters
+    ----------
+    chosen : Layout
+        The places of the chosen folder's files.
+
+    Returns
+    -------
+    set[str]
+        The first part, under ``results/``, of the record index, of
+        ``chosen_records.json`` and of each place of every stage.
+    """
+    results = chosen.workspace.results_dir
+    places = [chosen.record_index, results / CHOSEN_RECORDS]
+    for stage in _STAGES:
+        named = [*stage.emptied, *stage.made, *stage.removed]
+        named += [name for name, _ in stage.needed]
+        places += [getattr(chosen, name) for name in named]
+    return {place.relative_to(results).parts[0] for place in places}
+
+
+def _empty_a_chosen_folder(chosen: Layout) -> None:
+    """Remove everything in a chosen folder's ``results/`` but ``chosen_records.json``.
+
+    :func:`_refuse_a_folder_of_other_files` made sure that this command
+    wrote all of it. A link is removed, never what it points to.
+
+    Parameters
+    ----------
+    chosen : Layout
+        The places of the chosen folder's files.
+    """
+    for entry in chosen.workspace.results_dir.iterdir():
+        if entry.name == CHOSEN_RECORDS:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
 
 
 def _rows_of(index: Path, records: Sequence[int]) -> "pd.DataFrame":
