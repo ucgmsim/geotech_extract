@@ -1808,6 +1808,41 @@ class _Owed:
     clause: str
 
 
+def _owed_without_a_statement(
+    layout: Layout, stated: Mapping[str, Mapping[str, Any] | None]
+) -> _Owed | None:
+    """Give what is owed for the stages that have no statement, if any.
+
+    Parameters
+    ----------
+    layout : Layout
+        Where the workspace's results are.
+    stated : Mapping[str, Mapping[str, Any] | None]
+        The statement of each stage, by its kind; None where it has none.
+
+    Returns
+    -------
+    _Owed | None
+        What extracting the stages without a statement again cures; None if
+        every stage has its statement.
+    """
+    missing = [kind for kind, each in stated.items() if each is None]
+    if not missing:
+        return None
+    named = _stages_named(missing)
+    folder = layout.statement(missing[0]).parent
+    return _Owed(
+        kinds=missing,
+        before=(
+            f"there is no statement of what the results of {named} were"
+            f" made from, in {folder}: the stage stopped before it ended, or"
+            " was run by an earlier version of gex; run `"
+        ),
+        after="`",
+        clause=f"{named}, which have no statement",
+    )
+
+
 def _made_together(
     workspace: Workspace, config: RunConfig, rasters: Mapping[str, Path]
 ) -> list[str]:
@@ -1862,22 +1897,9 @@ def _made_together(
     # Then what extracting some stages again cures: every cause is named, and
     # one command that cures them all, so that it leads to a build.
     owed: list[_Owed] = []
-    missing = [kind for kind, each in stated.items() if each is None]
-    if missing:
-        named = _stages_named(missing)
-        folder = layout.statement(missing[0]).parent
-        owed.append(
-            _Owed(
-                kinds=missing,
-                before=(
-                    f"there is no statement of what the results of {named} were"
-                    f" made from, in {folder}: the stage stopped before it ended, or"
-                    " was run by an earlier version of gex; run `"
-                ),
-                after="`",
-                clause=f"{named}, which have no statement",
-            )
-        )
+    without_a_statement = _owed_without_a_statement(layout, stated)
+    if without_a_statement is not None:
+        owed.append(without_a_statement)
     of_another_index = [
         kind
         for kind, each in of_the_stages.items()
