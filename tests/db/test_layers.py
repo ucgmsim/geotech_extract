@@ -17,6 +17,12 @@ STAGES = ("cpt", "velocity", "dilatometer", "borehole")
 # that reconciles its blow counts, the words of a finding, and the choice of
 # a record's values among its findings, which curation makes as the CPT stage
 # does. A new import of a stage from the database side fails this test.
+#
+# The last entry is not of the database side: parameters, the module of the
+# settings, which both sides load. It checks the combinations of column names
+# with the CPT stage's own rule (cpt.names.lexicon), so that the settings and
+# the stage cannot disagree about which two names are one name. cpt.names is
+# light: it imports the standard library and cells.
 ALLOWED = {
     "geotech_extract.db.assemble": {"geotech_extract.borehole.results"},
     "geotech_extract.db.boreholes": {
@@ -38,6 +44,7 @@ ALLOWED = {
         "geotech_extract.cpt.supplemental_choice",
         "geotech_extract.cpt.supplemental_labels",
     },
+    "geotech_extract.parameters": {"geotech_extract.cpt.names"},
 }
 
 
@@ -132,8 +139,8 @@ def test_the_database_side_loads_no_stage_but_what_it_shares() -> None:
     of a module that itself imports a stage, loads modules that the reading
     of the imports above does not name. Each module of the database side is
     imported alone; the modules of a stage it loads must be those that the
-    modules of the database side it loads may import (``ALLOWED``), and what
-    importing those loads.
+    modules it loads may import (``ALLOWED``: modules of the database side,
+    and the module of the settings), and what importing those loads.
     """
     watched = sorted(_modules_of_the_database_side())
     shared = sorted(set().union(*ALLOWED.values()))
@@ -143,7 +150,7 @@ def test_the_database_side_loads_no_stage_but_what_it_shares() -> None:
     found = {}
     for module in watched:
         allowed = set().union(
-            *(ALLOWED.get(other, set()) for other in watched if other in loaded[module])
+            *(ALLOWED[other] for other in ALLOWED if other in loaded[module])
         )
         brought = set().union(*(loaded[other] for other in allowed))
         stages = {name for name in loaded[module] if _is_of_a_stage(name)}
