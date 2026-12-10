@@ -87,8 +87,8 @@ All the tests together, about 7,200, take from a few minutes to more than
 half an hour, by how fast and how busy the computer is. Run them all
 before each commit. While you work, run the file of tests of the part you
 change: that takes seconds. A folder can take minutes: on a busy computer
-`tests/cpt` took 15 seconds, `tests/curate` 7 minutes and `tests/sync` 13
-minutes.
+`tests/cpt` took 15 seconds and `tests/curate` 7 minutes; `tests/sync`
+takes about 8 minutes, longer on a busy machine.
 
 ### Run one test
 
@@ -1043,8 +1043,8 @@ what to run and check after.
 - Where: the recipe [Adapt to an API change](tasks/adapt-to-an-api-change.md);
   `geotech_extract/sync/client.py::NzgdApi` and
   `geotech_extract/sync/listing.py::parse_record`.
-- Tests: `tests/sync`, on the fake API (about 13 minutes on a busy
-  computer), and `tests/test_catalog_columns.py`.
+- Tests: `tests/sync`, on the fake API (about 8 minutes; longer on a
+  busy machine), and `tests/test_catalog_columns.py`.
 - Then: the recipe's step 6. Its step 7 asks NZGD, so take it only with
   the word of the person responsible for the sync.
 
@@ -1070,4 +1070,4 @@ The other files of `geotech_extract/sync/` keep the mirror, the archive
 and the store safe when a run stops at any point. Read the text at the top
 of a file before you change it. Change them only to fix a fault that a
 test of `tests/sync` shows, and run every test of `tests/sync` after:
-about 13 minutes on a busy computer.
+about 8 minutes; longer on a busy machine.

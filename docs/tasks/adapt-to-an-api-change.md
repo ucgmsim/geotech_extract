@@ -435,9 +435,10 @@ uv run pytest tests/sync/test_listing.py tests/test_catalog_columns.py
 uv run pytest
 ```
 
-The first takes seconds. On a desktop of eight cores, the tests of the
-sync (`tests/sync/`) take about 35 s, and the whole suite about two and a
-half minutes. They must all pass. Then run the checks of the repository:
+The first takes seconds. The tests of the sync (`tests/sync/`) take
+about 8 minutes; longer on a busy machine. The whole suite takes longer:
+see [Run the tests](../changing-the-code.md#2-run-the-tests). They must
+all pass. Then run the checks of the repository:
 
 ```bash
 uv run ruff check
