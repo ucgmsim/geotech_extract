@@ -1,0 +1,968 @@
+# Glossary
+
+- **What this page is for:** it says what each word of the package means,
+  and gives the other names of the same thing in tables, files and options.
+- **When you need it:** when a word in the README, in the output of a
+  command, in a table or in a result file is not clear to you.
+- **Before you start:** nothing. The words are in groups. Search the page
+  for the word you need.
+
+Each entry has one or two sentences. "Also written as" gives the names of
+the same thing in tables, columns, files and options. At the end
+of the page, [one quantity, many names](#one-quantity-many-names) puts the
+names of each value side by side.
+
+## The source and its records
+
+### source
+
+The place the records and their files come from. The package knows two
+kinds: NZGD, which `gex sync` copies to your disk, and a plain folder of
+files with a catalog.
+
+Also written as: `[source]` and its `name` in `config.toml`; the column
+`source` of the table `record`. The practice workspace names its source
+`local`.
+
+### NZGD
+
+The New Zealand Geotechnical Database. It lists investigations, each with
+its files. The sync asks NZGD's API for the list, and fetches the files
+from NZGD's file store.
+
+Also written as: `nzgd` (the name of the source in `config.toml`).
+
+### record
+
+One investigation as the source lists it: one row of the catalog, with its
+files in one folder. A record can hold several tests, or none. The
+databases hold the records that gave data; the summary has a row for every
+record of the catalog.
+
+Also written as: the table `record`; the folder `files/<id>/` of a
+workspace, or `mirror/<id>/` of the sync.
+
+### investigation name
+
+The name the source gives the investigation of a record, such as `CPT 1`
+in the practice workspace. It is a name, not a number.
+
+Also written as: `InvestigationId` (catalog, record index);
+`investigation_name` (table `record`, summary).
+
+### type
+
+What sort of investigation a record is, as a code of the source. For
+example, `DMT` is a flat dilatometer test.
+
+Also written as: `Type` (catalog), `TypeDisplay` (the type in words);
+`source_type` (table `record`, summary); `types` under `[source]` (the
+types whose files the sync copies).
+
+### catalog
+
+The list of every record of the source, with the fields of each record:
+its place, type, dates and more. The sync writes it. For a plain folder of
+files you name it yourself.
+
+Also written as: `investigation_catalog` under `[source]`;
+`state/investigation_catalog.csv.gz` in the sync's folder. Its columns
+have the names of NZGD's API (`Id`, `Type`, `Latitude`, ...).
+
+### source file
+
+A file of a record as the source gives it: a workbook, a text file, an AGS
+file or a PDF.
+
+Also written as: `source_file` (database tables); `file_name` (result
+files); `files_dir` under `[source]` (the folder of the files).
+
+### AGS file
+
+A file in the AGS format, in which investigators exchange their data. The
+package reads the SPT tests, soil layers and water readings of a borehole
+from it. It reads a CPT trace from an AGS file only when no other file of
+the record gives one.
+
+Also written as: `AGS` (`borehole.source_file_kind`); `AGS file` and `AGS
+file digitised by the source` (`cpt.trace_origin`); `AGS_file_name` (files
+of `results/spt/`).
+
+### PDF log
+
+The log of a borehole as a PDF file. The package reads the words of each
+page and where each word stands on the page.
+
+Also written as: `PDF` (`borehole.source_file_kind`).
+
+### sheet
+
+One sheet of a workbook. In the CPT stage, a text file and an AGS file
+are each read as one sheet named `0`, and a hyphen in the name of a sheet
+is stored as an underscore.
+
+Also written as: `source_sheet` (database); `sheet_name` (result files).
+
+## Ids
+
+### record id
+
+The package's own number for a record. Records are numbered from
+10,000,001. A record keeps its number from one build to the next. It is
+not NZGD's number.
+
+Also written as: `record_id` (every table of a record);
+`merged_into_record_id` and `into_record_id` (the record that stands).
+
+### NZGD's id
+
+The number NZGD gives a record. The folder of a record's files is named
+by it.
+
+Also written as: `Id` (NZGD's API, the catalog); `nzgd_id` (record index,
+result files, `location_assignments.csv.gz`); `source_record_id` (database
+and summary, written as text); the folder `files/<id>/` or `mirror/<id>/`.
+
+### test id
+
+The package's own number for a test. Each kind has its own range:
+soundings from 20,000,001, boreholes from 30,000,001, velocity profiles
+from 40,000,001 and dilatometer tests from 50,000,001. A table that holds
+several kinds of test names the test by two columns: the kind and the
+number.
+
+Also written as: `cpt_id`, `borehole_id`, `velocity_profile_id`,
+`dilatometer_id`; `test_kind` with `test_id` (tables `value_source` and
+`rejected_test`); `merged_test_id` and `into_test_id` (table
+`merged_test`).
+
+### registry of ids
+
+The file that holds every id that a build ever gave. Each build reads it
+and adds to it, so that the same record or test gets the same id in every
+build. Never hand it over as data, and never delete it: without it the
+next build cannot give the same ids.
+
+Also written as: `state/id_registry.db` (in a workspace, or in the sync's
+folder when `[source]` sets `root`); `id_registry` under `[source]` (to
+name another file); the table `id_registry` in `as_extracted.db` and
+`curated.db` (a copy).
+
+### retired id
+
+An id whose record or test a build no longer finds, for example because
+its file left the source. A retired id is never given again.
+
+Also written as: the table `retired_id`, with its `reason`.
+
+### first build
+
+The build that begins a registry of ids. Every later build needs the
+registry of the build before it. The real data of NZGD has a registry
+already, under the sync's root. If it is missing there, it is lost: make
+it again with `gex restore-registry`, and do not begin a new one. The
+option that begins a new registry is `--first-build` of `gex build-db`. It
+is right only where no registry exists for the data yet, as in the
+practice workspace.
+
+### mass retirement
+
+A build that would retire more than one in twenty of the ids of a kind.
+Such a build is refused, because so many tests gone at once can mean that
+the results of the extraction are not whole. Find the cause first, such as
+a stage that stopped or a wrong folder of files. Only if the tests are
+truly gone from the source is it right to let the build go on, with the
+option `--allow-mass-retirement` of `gex build-db`.
+
+## Tests and readings
+
+### test
+
+The package's word for any of the four kinds of test it stores: a
+sounding, a borehole, a velocity profile and a dilatometer test.
+
+Also written as: `test_kind`, with the words `cpt`, `borehole`,
+`velocity_profile` and `dilatometer`.
+
+### physical test
+
+One test as it was done in the ground, however many files or records hold
+it. The curated database has one row for each physical test.
+
+### sounding
+
+One push of a cone into the ground, with its trace. A CPT record can hold
+several soundings.
+
+Also written as: the table `cpt`; `cpt_id`; `test_kind` `cpt`; the stage
+`cpt` (`gex extract --only cpt`); `sounding_count` (summary).
+
+### push
+
+One push of the cone, or of the dilatometer blade, down one hole. A hole
+can have several pushes, one below the other. The values beside a trace
+belong to one push.
+
+Also written as: `push` (table `dilatometer`, files of
+`results/dilatometer/`).
+
+### trace
+
+The readings of a sounding by depth: the depth, the cone resistance, the
+sleeve friction and the pore pressure. They are stored in metres and MPa,
+in order of depth.
+
+Also written as: the table `cpt_reading`; the files
+`results/cpt_trace/<record>.parquet`; the table `cpt_trace_source` (the
+header, unit and factor of each column of a trace). In the column
+`outcome` of `results/cpt_sheets.csv`, a sheet that gave a trace has
+`trace`, one that gave none has `no trace`, and an AGS file that was not
+read because another file gave the trace has `not used`.
+
+### cone resistance
+
+The force on the tip of the cone, per area, in MPa.
+
+Also written as: `qc_mpa` (table `cpt_reading`); `qc_column`, `qc_header`,
+`qc_unit_stated`, `qc_factor` (`results/cpt_sheets.csv`); `qc` in a header.
+
+### sleeve friction
+
+The friction on the sleeve of the cone, in MPa.
+
+Also written as: `fs_mpa` (table `cpt_reading`); `fs_column`, `fs_header`,
+`fs_unit_stated`, `fs_factor` (`results/cpt_sheets.csv`); `fs` in a header.
+
+### pore pressure
+
+The water pressure measured just behind the cone (at the shoulder, u2),
+in MPa. A trace without it is stored with the pore pressure empty.
+
+Also written as: `u2_mpa` (table `cpt_reading`); `u_column`, `u_header`,
+`u_unit_stated`, `u_factor` (`results/cpt_sheets.csv`); `pore pressure`
+(`emptied_channel.channel`).
+
+### channel
+
+One quantity of a trace: the cone resistance, the sleeve friction or the
+pore pressure.
+
+Also written as: `channel` (table `emptied_channel`).
+
+### reading
+
+This word has two meanings. Read the words around it to know which one.
+
+1. One measurement at one depth: a row of a trace, of a velocity profile
+   or of a dilatometer test. Also written as: the tables `cpt_reading`,
+   `velocity_reading`, `dilatometer_reading`, and `reading_number`.
+2. What one file or sheet gives of a test, before curation. One sounding
+   in two sheets is two readings. The registry of ids gives each reading
+   an id. Also written as: a row of `as_extracted.db`; `kind` in the table
+   `id_registry` ("a reading of a sounding").
+
+### column name combination
+
+The names of the columns of a CPT table that are known to stand together
+in one header, such as `depth`, `qc`, `fs`, `u2`. A table is read only if
+its header names a listed combination. Where a sheet gives no trace for
+this reason, its row of `results/cpt_sheets.csv` gives the names it found.
+
+Also written as: `column_name_combinations` under `[parameters.cpt]`;
+`combination` and `combination_listed` (`results/cpt_sheets.csv`).
+
+### unit conversion
+
+A change of the unit of a column of a trace into metres or MPa. It is
+stated when the header of the column gives the unit. It is judged when the
+package works out the unit from the values.
+
+Also written as: `stated_conversions` and `judged_conversions` (table
+`cpt_trace_source`, `results/cpt_sheets.csv`);
+`explicit_unit_conversions` and `inferred_unit_conversions` (the files of
+`results/cpt_trace/`).
+
+### placeholder
+
+A number that a file writes to mean "no measurement", such as -9999. It is
+stored as an empty value.
+
+Also written as: `known_missing_value_placeholders` under
+`[parameters.cpt]`.
+
+### borehole
+
+A hole drilled to log the soil, with its SPT tests, its soil layers and
+its terms of density. A borehole record gives one borehole in the curated
+database, whether the package read its AGS file, its PDF log or both.
+
+Also written as: the table `borehole`; `borehole_id`; the stage `spt`
+(`gex extract --only spt`) and its folder `results/spt/`;
+`borehole_count` (summary).
+
+### SPT test
+
+A standard penetration test: the blows of a hammer needed to drive a
+sampler into the soil at the bottom of a borehole.
+
+Also written as: the table `spt_test`; the group `ISPT` of an AGS file.
+
+### N value
+
+The count of blows of an SPT test that the package stores as its result.
+It is empty when the test was refused.
+
+Also written as: `n_value` (table `spt_test`); `ISPT_NVAL` (AGS file);
+`nval_as_written` (as the file writes it); `N =` in a PDF log.
+
+### seating drive, main drive and increment
+
+An SPT test drives the sampler 450 mm. The seating drive is the first
+150 mm. The main drive is the next 300 mm, and its blows give the N value.
+An increment is one step of 75 mm (sometimes 150 mm) whose blows a file
+gives on their own.
+
+Also written as: `ISPT_SEAT`, `ISPT_MAIN`, `ISPT_INC1` to `ISPT_INC6`,
+`ISPT_PEN1` to `ISPT_PEN6` (AGS file); `main_drive_blows`,
+`main_drive_penetration_mm`, `main_as_written` (table `spt_test`).
+
+### refusal
+
+Where the ground stopped an SPT test before the end of its drive. It is not
+the same as a refused command or a refused value (see
+[refused](#refused)).
+
+Also written as: `refusal` (table `spt_test`), with the words `in the
+seating drive`, `in the main drive` and `reported`.
+
+### soil layer
+
+A depth range of a borehole log with its description of the soil.
+
+Also written as: the tables `soil_layer` and `soil_layer_type` (the soil
+types named in the layer, such as `sand` or `clay`); `soil_source_file`
+(table `borehole`).
+
+### density layer
+
+A depth range of a borehole log with a term of density or stiffness, such
+as `dense` or `loose`, as the log words it.
+
+Also written as: the table `density_layer` and its `density_term`;
+`density_related_keywords` under `[parameters.borehole]`.
+
+### hammer efficiency
+
+The energy ratio of the SPT hammer, in percent.
+
+Also written as: `hammer_efficiency_percent` (tables `borehole` and
+`spt_test`, summary); `hammer efficiency` (`finding.quantity`);
+`ISPT_ERAT` (AGS file).
+
+### velocity profile
+
+Wave velocities against depth, measured in a seismic CPT, a crosshole
+test or a downhole test. A profile of shear waves gives Vs, a profile of
+pressure waves gives Vp.
+
+Also written as: the tables `velocity_profile` and `velocity_reading`;
+`velocity_profile_id`; `wave_type` (`S` or `P`); the stage `velocity`;
+`vs_profile_count` and `vp_profile_count` (summary).
+
+### dilatometer test
+
+A flat dilatometer test: a blade pushed into the ground, with three
+readings of pressure at each depth (A, B and C) and the corrected
+pressures (p0, p1 and p2).
+
+Also written as: the tables `dilatometer` and `dilatometer_reading`;
+`dilatometer_id`; the type `DMT`; the stage `dilatometer`;
+`dilatometer_test_count` (summary).
+
+### sounding match
+
+How sure the package is that a velocity profile or a dilatometer test is
+of the record's own investigation. `matched`: a name in the file agrees
+with the investigation name (the name of the sheet, the name the file
+gives the test, or the location of an AGS file). `only`: the names say
+nothing, and the file gives no other profile or test. `unmatched`: the
+names say nothing, and the file gives others too. The table `vocabulary`
+gives the exact meaning for each table.
+
+Also written as: `sounding_match` (tables `velocity_profile` and
+`dilatometer`, and the files of `results/velocity/` and
+`results/dilatometer/`).
+
+## Values beside a test
+
+### supplemental value
+
+A value that a CPT file states beside its trace: the groundwater level,
+the assumed groundwater level, the collapse depth, the predrill depth, the
+cone area ratio and the termination reason. The README calls them "the
+values beside the trace".
+
+Also written as: the folder `results/supplemental_values/`; the columns of
+these values in the table `cpt`. The labels the package knows are listed
+in `geotech_extract/cpt/supplemental_labels.py`.
+
+### groundwater level
+
+The depth of the groundwater below the ground, as a file states it. It is
+measured, derived or stated; never assumed or estimated (see
+[kind of a value](#kind-of-a-value)). A borehole's groundwater level comes
+from the water readings of its AGS file.
+
+Also written as: see [one quantity, many names](#one-quantity-many-names).
+The depth of the groundwater that a model gives is another thing: see
+[model](#model).
+
+### assumed groundwater level
+
+The depth of the groundwater that the investigators assumed or estimated.
+It is stored apart from the groundwater level, so a sounding can hold
+both.
+
+Also written as: see [one quantity, many names](#one-quantity-many-names).
+
+### collapse depth
+
+The depth at which the hole was found collapsed. It is not a groundwater
+level.
+
+### predrill depth
+
+The depth to which the ground was drilled out before the sounding or the
+dilatometer test.
+
+### cone area ratio
+
+The net area ratio of the cone, between 0 and 1.
+
+### termination reason
+
+Why the sounding ended. The package keeps the words of the file, and a
+class: `target depth`, `tip resistance`, `refusal`, and others that the
+table `vocabulary` lists.
+
+### finding
+
+One value that the package found in a file, with the place it found it:
+the file, the sheet, the cell of its label, the label and the value as the
+file writes them, its kind and a note. Every finding is kept, whether or
+not it became the value stored. The row and the column count from 0, and
+they give the cell of the label, not of the value. The value stands to the
+right of the label, under it, or in the same cell. A finding of a borehole
+or of an AGS file has no row and no column.
+
+Also written as: the table `finding`, with `finding_id`, `label_row` and
+`label_column`; the files `supplemental_findings.csv` (columns `row` and
+`column`) and `dilatometer_findings.csv`; `read.findings`.
+
+### label
+
+The words in a cell that say what the value near them is, such as
+`Water level (m)`. A value is read only beside a label that the package
+lists for its quantity.
+
+Also written as: `label_as_written` (table `finding`); `label` (files of
+findings).
+
+### kind of a value
+
+What a file says about how a value was got. A groundwater level is one
+of these kinds:
+
+- `measured`: the file says the level was measured (dipped) in the hole.
+- `derived`: the file says the level was derived, for example from the
+  pore pressures.
+- `stated`: the file gives the level and does not say how it was got.
+- `estimated`: the file says the investigators estimated the level.
+- `assumed`: the file says the investigators assumed the level.
+
+The first three can become the groundwater level, in that order. The last
+two can only become the assumed groundwater level. Where a file gives no
+value, the finding has one of these kinds instead: `not given`, `not
+encountered` (no groundwater was met) or `refused` (a value was read and
+not accepted; the note says why). For a termination reason, the kind is
+its class.
+
+Also written as: `measured_gwl_kind` and `assumed_gwl_kind` (tables `cpt`
+and `dilatometer`); `kind` (table `finding`, files of findings);
+`gwl_method` and `assumed_gwl_method` (`cpt_supplemental_values.csv`);
+`groundwater_level_kind` (`supplemental_values.csv`).
+
+### value source
+
+The table that says which finding gave each value stored for a test. A
+row names the test by `test_kind` and `test_id`, the quantity, and the
+`finding_id`. The groundwater level and the assumed groundwater level both
+have the quantity `groundwater level`: the kind of the finding tells them
+apart.
+
+Also written as: the table `value_source`.
+
+## A workspace and its steps
+
+### workspace
+
+A folder that holds one project: its configuration, its results, its
+databases and its reports. You give a workspace to every `gex` command.
+`gex init` makes one. The tests make a practice workspace of made-up
+records with `tests/synthetic_workspace.py`. The examples of the README
+name a workspace `my-workspace`.
+
+### configuration
+
+The file `config.toml` in a workspace. It names the source, where its
+files are, the files of the site context, and any setting that differs
+from the defaults. It never holds a secret.
+
+Also written as: the sections `[source]`, `[source.sync]`, `[context]`,
+`[context.models]` and `[parameters]`.
+
+### parameters
+
+The settings of the methods of extraction, curation and Vs30. Their
+defaults are in `geotech_extract/resources/defaults.toml`. A workspace
+changes one under `[parameters]` in its `config.toml`.
+
+Also written as: `build_info.settings`, `curation_run.settings` and
+`vs30_run` (the settings a database was made with); `parameters` in each
+statement.
+
+### step
+
+One command of a build: `gex index`, `gex extract`, `gex build-db`,
+`gex curate`, and the optional `gex combine`, `gex summary` and `gex vs30`.
+Each step reads what the step before it wrote.
+
+### record index
+
+The table of every record of the catalog, with the place names and model
+values of each. `gex index` makes it, and every later step reads it.
+
+Also written as: `results/record_index.csv.gz`; `build_info.catalog` (the
+name and SHA-256 of the record index the build read).
+
+### location assignments
+
+The region, district, city and suburb that `gex index` gave each record.
+A record keeps them from one build to the next. Copy the file from the
+workspace of the last build into a new workspace.
+
+Also written as: `location_assignments.csv.gz` in the workspace;
+"sidecar" (in the output of `gex index`); `--new-location-assignments` of
+`gex index` (to start the file anew).
+
+### place names
+
+The region, district, city and suburb of a record. A record outside the
+boundary files, or with no place, has the names `unclassified`.
+
+Also written as: the table `record_place_name` (`site_context.db`);
+`read.place_names`; the columns `region`, `district`, `city`, `suburb`
+(record index, summary).
+
+### model
+
+A published map of a quantity: the depth of the groundwater, or Vs30.
+`gex index` reads the value of each model at the place of each record. A
+model value is not a measurement of the record.
+
+Also written as:
+
+| Model | `[context.models]` key | Column of the record index | Model in `site_context.db` and summary |
+| --- | --- | --- | --- |
+| Groundwater depth, Westerhoff 2018 | `westerhoff_2018_gwl` | `model_gwl_westerhoff_2018_m` | `westerhoff_2018_gwl` |
+| Groundwater depth, NLM 2025 | `nlm_2025_gwd` | `model_gwl_nlm_2025_m` | `nlm_2025_gwl` |
+| Its standard deviation | `nlm_2025_gw_std` | `model_gwl_nlm_2025_stddev_m` | `nlm_2025_gwl_stddev` |
+| Vs30, Foster 2019 | `foster_2019_vs30` | `model_vs30_foster_2019_m_per_s` | `foster_2019_vs30` |
+| Its standard deviation of ln Vs30 | `foster_2019_vs30` (the same file) | `model_vs30_stddev_foster_2019_ln` | `foster_2019_vs30_stddev` |
+
+The tables are `model`, `record_model_value` and the view
+`record_model_values`; `read.model_values`.
+
+### site context
+
+The place names and model values of each record of a build.
+
+Also written as: `databases/site_context.db`; `[context]` in
+`config.toml`.
+
+### stage
+
+One of the four parts of `gex extract`, each for one kind of data: `cpt`
+(traces and supplemental values), `spt` (boreholes), `velocity` (velocity
+profiles) and `dilatometer`.
+
+Also written as: `--only` of `gex extract`; "kind of extraction" (the
+help of `gex extract`); `results/statements/<stage>.json`.
+
+### results
+
+The files that `gex index` and `gex extract` write under `results/` in the
+workspace. The build reads them. Do not hand them over as the data: hand
+over the databases. [How the package works](how-it-works.md#4-the-results-gex-extract)
+lists the files.
+
+### statement
+
+A file that a step writes when it ends. It says what the step's results
+were made from, and the version and commit of the package. For a stage of
+`gex extract` that is the record index, the state of the source files and
+the settings. A step that stops leaves no statement, and `gex build-db`
+refuses results without one.
+
+Also written as: `results/statements/index.json`, `cpt.json`, `spt.json`,
+`velocity.json` and `dilatometer.json`.
+
+### build
+
+One `gex build-db` and the `gex curate` after it. The databases of one
+build share one build id.
+
+Also written as: `build_info.build_id`, made of the time of the build and
+the first seven characters of the commit (for example
+`2026-12-10T01:38:36Z-5f766b8`).
+
+### as-extracted database
+
+The database of every reading of every file, before curation. It is there
+so that you can check a decision of curation. It is not the data to use.
+
+Also written as: `databases/as_extracted.db`; the role `as extracted`
+(`build_info.role`).
+
+### curation
+
+The step that makes the curated database from the as-extracted one. It
+merges what is the same test, leaves out what is broken, and records each
+decision in a table with its reason.
+
+Also written as: `gex curate`; the table `curation_run`; the folder
+`reports/curation/`.
+
+### curated database
+
+The database with one row for each physical test. This is the database to
+use.
+
+Also written as: `databases/curated.db`; the role `curated`
+(`build_info.role`).
+
+### stands
+
+Of several records, tests or copies that hold one test, the one that is
+kept "stands". The others point at it.
+
+Also written as: `merged_into_record_id` (table `record`);
+`into_record_id` (table `merged_record`); `into_test_id` (table
+`merged_test`).
+
+### merged record
+
+A record whose test another record also holds. It keeps its row in the
+table `record`, and `merged_into_record_id` names the record that stands.
+
+Also written as: the table `merged_record`, with its `rule`
+(`identical readings` or `near-identical readings`); `merged` in the
+column `availability` of the summary.
+
+### folded copy
+
+A second reading of one test in the same record, such as one sounding in
+two sheets, or the AGS file and the PDF log of one borehole. It is folded
+into the test that stands.
+
+Also written as: the table `merged_test`, with its `rule`;
+`folded_copies` in the `evidence` of `merged_record`; "folded" in the
+output of `gex curate`. `reports/curation/borehole_readings_apart.csv`
+lists the boreholes whose two readings put their tests more than 0.5 m
+apart.
+
+### rejected
+
+A test that curation left out because its data are broken, for example a
+trace whose cone resistance has one value in every reading. A record
+whose every test was left out is rejected too.
+
+Also written as: the tables `rejected_test` and `rejected_record`;
+`rejected` in the column `availability` of the summary; "quality filter"
+(the pass of curation that rejects, in the output of `gex curate` and
+under `[parameters.curation.quality_filter]`).
+
+### emptied channel
+
+A pore pressure that has one value in every reading of a trace, so it was
+not measured. Curation stores it empty and keeps the sounding.
+
+Also written as: the table `emptied_channel`; "pore pressures held empty"
+(in the output of `gex curate`).
+
+### value conflict
+
+A value that two copies of a sounding, or two sheets of its record, give
+differently.
+
+Also written as: `reports/curation/value_conflicts.csv`.
+
+### combined database
+
+The curated database and the site context in one file. `gex combine`
+makes it from the two. It is the curated database to use, with its site
+context, for whoever wants one file.
+
+Also written as: `databases/combined.db`; the role `combined`
+(`build_info.role`); `databases/combined_with_vs30.db` (with the Vs30
+estimates, from `gex combine --with-vs30`).
+
+### summary
+
+A table with one row for each record of the catalog, with or without
+data. Its column `availability` says what became of the record: `has
+data`, `merged`, `rejected` or `no data`.
+
+Also written as: `reports/record_summary.csv`; `gex summary`.
+
+### Vs30 estimate
+
+An estimate of Vs30, the time-averaged shear wave velocity of the top
+30 m, from a sounding or from the SPT tests of a borehole, by a published
+correlation. The estimates are not part of the published database.
+
+Also written as: `databases/vs30_estimates.db`; `gex vs30`; the tables
+`vs30_estimate`, `vs30_input`, `vs30_method` and `vs30_run`; `not
+eligible` (an `outcome` with no estimate).
+
+### report
+
+A file that the package writes for a person to read. Examples:
+`results/cpt_sheets.csv` (each sheet of a CPT record and what it gave),
+the files of `reports/curation/`, and the `report.txt` of a run of the
+sync. Two other meanings: a PDF document among the files of a record, and,
+in the borehole stage, what one file gives of a borehole (one file of
+`results/spt/records/` for each report of a record).
+
+### data dictionary
+
+A table in every database with the unit and a sentence for every column.
+
+Also written as: the table `data_dictionary`.
+
+### vocabulary
+
+A table in every database with every word that a column of words can hold,
+and its meaning.
+
+Also written as: the table `vocabulary`.
+
+### build_info
+
+A table in every database that says which build the file is of, its role,
+the commit of the package that made it, and the settings.
+
+### refused
+
+This word has three uses.
+
+1. A command is refused when it cannot do what it was asked safely, or
+   would give a wrong result. It ends with one line that begins `Error:`
+   and says why. Read that line before you add an option.
+2. A value is refused when the package read it and did not accept it,
+   such as a groundwater level deeper than 100 m. It is a finding of kind
+   `refused`, and its note says why.
+3. An SPT test is refused when the ground stopped it: see
+   [refusal](#refusal). A termination reason of the class `refusal` means
+   the file says the sounding was refused and not by what.
+
+## The sync
+
+### sync
+
+The commands `gex sync run` and `gex sync verify`. They keep a copy of
+NZGD's files on your disk, for the types of record in `types`, equal to
+what NZGD lists.
+
+### root
+
+The folder under which the sync keeps a folder for each source. The
+folder of NZGD is `<root>/nzgd/`: it holds the mirror, the archive,
+staging and the state.
+
+Also written as: `root` under `[source]` in `config.toml`.
+
+### mirror
+
+The copy of NZGD's files: a folder for each record, with the files NZGD
+lists for it. `gex extract` reads the files from here. The files hold
+personal data: never hand them over.
+
+Also written as: `<root>/nzgd/mirror/<record id>/<file>`.
+
+### archive
+
+The files that a run took out of the mirror: files that NZGD replaced,
+flagged deleted or no longer lists. The sync never writes over a file and
+never deletes one: it moves it here.
+
+Also written as: `<root>/nzgd/archive/<run>/`, with a folder for each
+record and the file `manifest.tsv`.
+
+### staging
+
+The folder where a run puts the files it fetches, before they join the
+mirror.
+
+Also written as: `<root>/nzgd/staging/`.
+
+### store
+
+The sync's own database. It knows each record and file of the source,
+each run, and what each run did.
+
+Also written as: `<root>/nzgd/state/sync.sqlite`.
+
+### run
+
+One `gex sync run`, from the listing to the catalog. A run can take
+several calls: a run that stops is taken up by the next call. A run is
+named by the time it began and a number, such as `20261201T102030Z-3`.
+
+Also written as: the folder `<root>/nzgd/state/runs/<run>/`, with
+`plan.tsv`, `report.txt` and `run.log`.
+
+### phase
+
+How far a run has come. The phases are, in order: `list`, `compare`,
+`plan`, `fetch`, `apply` and `catalog`. A run ends as `planned` (a run
+with `--plan-only`), `done` or `stopped`.
+
+### listing
+
+The list of every record of NZGD with its files, which a run gets from
+NZGD's API. A listing of all of NZGD takes about 90 minutes.
+
+### plan
+
+The list of actions a run will carry out: files to fetch, to rename and to
+take to the archive, and records to mark. You can read it before anything
+moves.
+
+Also written as: `plan.tsv` and `report.txt` in the folder of the run;
+`--plan-only` of `gex sync run` (stop after the plan).
+
+### safeguard
+
+A check on a plan before it is carried out. If a plan fails the check
+(the report says that the plan "trips" the safeguard), the run stops
+before anything is fetched or moved, so that a person can read `plan.tsv`
+and `report.txt`. Two examples: more files would go to the archive than
+`max_archived_files`; or a type in `types` has no record (often a typo).
+
+The option `--allow-large-plan` of `gex sync run` carries out the plan
+that the stopped run wrote: it fetches, archives and renames every file
+the plan names. It works only within 24 hours of the start of the run. It
+is right only after a person has read the plan and found every action
+right. It is never the first answer: first find out why the plan is large,
+and fix the configuration if it is wrong.
+
+Also written as: `max_archived_files`, `max_records_gone` and
+`max_fetched_files` under `[source.sync]`.
+
+### take up
+
+A run that stops is left unfinished. The next `gex sync run` takes it up:
+it goes on from where the run stopped. A run that has not reached its
+fetch is taken up only within 24 hours of its start, and only under the
+same `types`.
+
+Also written as: `taken up` (events of the store and the run's log).
+
+### abandon
+
+To end a run that waits before its apply, with no request to NZGD and no
+file moved. The next run lists NZGD again from the start. This is right
+when the plan no longer fits the folder, for example after a mistake in
+`config.toml` that you have fixed. A run in its apply or its catalog
+cannot be abandoned: the next `gex sync run` finishes it.
+
+Also written as: `--abandon` of `gex sync run` and of `gex sync verify`;
+`abandoned by hand` (the note of the run).
+
+### half applied
+
+A run that stopped in its `apply` or `catalog` phase. The mirror is only
+partly changed and the catalog is old. `gex index` and `gex extract` are
+refused until `gex sync run` finishes the run.
+
+### held back
+
+A record whose actions a run did not carry out, for example because a
+file to archive was taken away by hand. The next run plans it again. It
+does not make the command fail.
+
+### not fetched
+
+A file that a run could not get. The next run plans it again. It does not
+make the command fail; the report names it.
+
+### verify
+
+`gex sync verify` checks files that were never checked against NZGD's
+file store, by their length, and by their MD5 where the file store gives
+one. A file that differs is only marked: the next `gex sync run` takes its
+copy to the archive and fetches it again. A verify moves no file.
+
+### file store and blob
+
+NZGD keeps the files themselves in a file store apart from its API. A
+file there is a blob. The API gives a signed link to each blob, which
+works for a few minutes.
+
+### API key
+
+The key that NZGD's API asks for. The sync reads it from the environment
+variable `NZGD_API_KEY` only. Never write it in a file.
+
+### no longer listed
+
+A record that NZGD listed before and no longer lists. The first run that
+does not find it marks it first missed; when the next run does not find it
+either, it is no longer listed, and its files go to the archive.
+
+Also written as: `no longer listed` (`record.source_status`);
+`no_longer_in_nzgd` (`State` in the catalog).
+
+### lock
+
+A small file that one command holds while it works, so that two commands
+do not change the same files at once. A command that finds a lock held is
+refused, and its line names the holder.
+
+Also written as: `<root>/nzgd/state/lock` (the source); `id_registry.lock`
+beside the registry of ids; `.lock` in a workspace.
+
+## One quantity, many names
+
+The same value has a different name in each place. The rows of this
+table are the values beside a test. Each cell gives the name in one
+place.
+
+| Quantity | Database (`cpt`, summary) | `finding.quantity`, `value_source.quantity` | `supplemental_findings.csv`, column `quantity` | `cpt_supplemental_values.csv` | `supplemental_values.csv` | As a file may write it |
+| --- | --- | --- | --- | --- | --- | --- |
+| groundwater level | `measured_gwl_m`, `measured_gwl_kind` | `groundwater level` | `groundwater_level` | `ground_water_level`, `gwl_method` | `groundwater_level`, `groundwater_level_kind` | `Water level (m)`, `GWL`, `SWL` |
+| assumed groundwater level | `assumed_gwl_m`, `assumed_gwl_kind` | `groundwater level` (kind `assumed` or `estimated`) | `groundwater_level` (kind `assumed` or `estimated`) | `assumed_ground_water_level`, `assumed_gwl_method` | `assumed_groundwater_level`, `assumed_groundwater_level_kind` | `Assumed GWL` |
+| collapse depth | `collapse_depth_m` | `collapse depth` | `collapse_depth` | `collapse_depth` | `collapse_depth` | `hole collapsed at 1.8 m` |
+| predrill depth | `predrill_depth_m` | `predrill depth` | `predrill_depth` | `predrill_depth` | `predrill_depth` | `predrill depth`, `Predrill: 1.2 m` |
+| cone area ratio | `cone_area_ratio` | `cone area ratio` | `cone_area_ratio` | `tip_net_area_ratio` | `cone_area_ratio` | `cone area ratio` |
+| termination reason | `termination_class`, `termination_as_written` | `termination reason` | `termination_reason` | `termination_reason`, `termination_reason_as_written` | `termination_reason`, `termination_reason_kind` | `Termination Reason` |
+
+A dilatometer test has the same columns as a sounding for the groundwater
+level, the assumed groundwater level, the collapse depth and the predrill
+depth (table `dilatometer`). A borehole has its own groundwater level,
+`borehole.measured_gwl_m`, which the summary calls
+`borehole_measured_gwl_m`.
+
+The ids of a record have their own names: see [NZGD's id](#nzgds-id) and
+[record id](#record-id).
