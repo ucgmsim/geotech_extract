@@ -10,10 +10,26 @@ before the database takes its place: should the build die between the two,
 the registry is ahead of the database (it knows ids of a database that
 never came), never behind it, and no id is given twice.
 
-``gex build-db`` calls :func:`build` (through
-:func:`geotech_extract.pipeline.build_databases`). :func:`build` calls one
-loader for each part of the database, in this order. To find where a table
-of ``as_extracted.db`` is written, look here:
+Where it sits in a run: ``gex build-db`` calls :func:`build` through
+:func:`geotech_extract.pipeline.build_databases`, which first calls
+:func:`refuse_to_number`. :func:`build` reads the registry of ids
+(:mod:`geotech_extract.db.registry`), checks it against the database that
+is there, and calls one loader for each part of the database, in the order
+below.
+
+When you would change it: to add a kind of test or a new result file to
+the build. ``docs/methods/the-ids.md`` says why the refusals about the
+registry are as they are.
+
+Be careful: the order of the loaders sets the numbers of the findings
+(``finding_id``), so keep it. Keep ``registry.commit()`` before the
+database takes its place. The words of the refusals here are safeguards:
+read them before you change them. ``pipeline.build_databases`` adds to some
+of them the command that cures them, and ``docs/tasks/run-a-sync-and-a-build.md``
+quotes their first words in its headings.
+
+The details follow. To find where a table of ``as_extracted.db`` is
+written, look here:
 
 - ``build_info``, ``data_dictionary``, ``vocabulary``: made with the empty
   tables (:func:`geotech_extract.db.schema.create`);
@@ -33,12 +49,6 @@ of ``as_extracted.db`` is written, look here:
 - ``curation_run``, ``merged_record``, ``merged_test``, ``rejected_test``,
   ``rejected_record``, ``emptied_channel``: empty here; curation fills these
   six in ``curated.db`` (:func:`geotech_extract.curate.write.write`).
-
-You would change this file to add a kind of test or a new result file to
-the build. Be careful: the order of the loaders sets the numbers of the
-findings (``finding_id``), so keep it. Keep ``registry.commit()`` before the
-database takes its place. The words of the refusals here are safeguards:
-read them before you change them.
 """
 
 from dataclasses import dataclass, field
