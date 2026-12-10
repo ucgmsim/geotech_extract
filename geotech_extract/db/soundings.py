@@ -239,6 +239,33 @@ def _origin(note: object) -> str:
     raise InputError(f"unknown note of where a trace is from: {text!r}")
 
 
+def refuse_a_file_of_traces_that_lacks_a_column(
+    path: Path, columns: Collection[str]
+) -> None:
+    """Refuse a file of traces that lacks a column of ``_OF_A_TRACE``.
+
+    :func:`_traces` calls this for every file as it reads it, and
+    ``assemble.refuse_first_results_of_an_earlier_version`` for the first
+    file, before a database is begun.
+
+    Parameters
+    ----------
+    path : Path
+        A file of traces of the stage.
+    columns : Collection[str]
+        The columns it has.
+
+    Raises
+    ------
+    InputError
+        If it lacks a column of ``_OF_A_TRACE``: an earlier version of the
+        stage wrote it.
+    """
+    refuse_lacking_columns(
+        f"{path.parent.name}/{path.name}", columns, _OF_A_TRACE, "cpt"
+    )
+
+
 def _traces(trace_dir: Path) -> Iterator[tuple[int, str, str, pd.DataFrame]]:
     """Go through the traces of the stage, in the order of their records.
 
@@ -261,9 +288,7 @@ def _traces(trace_dir: Path) -> Iterator[tuple[int, str, str, pd.DataFrame]]:
     """
     for path in sorted(trace_dir.glob("*.parquet"), key=lambda found: int(found.stem)):
         rows = pd.read_parquet(path)
-        refuse_lacking_columns(
-            f"{trace_dir.name}/{path.name}", rows.columns, _OF_A_TRACE, "cpt"
-        )
+        refuse_a_file_of_traces_that_lacks_a_column(path, rows.columns)
         groups: dict[tuple[Hashable, ...], pd.DataFrame] = {
             (str(file), as_stored(sheet)): trace
             for (file, sheet), trace in rows.groupby(  # ty: ignore[not-iterable]

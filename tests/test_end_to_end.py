@@ -987,27 +987,53 @@ def _without_the_note_of_a_trace(layout: Layout) -> str:
     return f"cpt_trace/{CPT}.parquet lacks the columns source_note: "
 
 
+def _without_the_record_of_the_findings(layout: Layout) -> str:
+    path = layout.supplemental_findings
+    table = pd.read_csv(path, dtype=str, keep_default_na=False)
+    table.drop(columns=["nzgd_id"]).to_csv(path, index=False)
+    return "supplemental_findings.csv lacks the columns nzgd_id: "
+
+
+def _without_the_record_of_the_water_readings(layout: Layout) -> str:
+    path = layout.spt_ags_groundwater
+    table = pd.read_csv(path, dtype=str, keep_default_na=False)
+    table.drop(columns=["nzgd_id"]).to_csv(path, index=False)
+    return "ags_groundwater_readings.csv lacks the columns nzgd_id: "
+
+
 @pytest.mark.parametrize(
     ("take_away", "kind"),
     [
         (_without_the_efficiency, "spt"),
         (_without_the_outcome, "spt"),
         (_without_the_note_of_a_trace, "cpt"),
+        (_without_the_record_of_the_findings, "cpt"),
+        (_without_the_record_of_the_water_readings, "spt"),
     ],
 )
-def test_a_result_that_lacks_what_its_stage_writes_now_is_refused_in_one_line(
-    workspace: Workspace, take_away: Callable[[Layout], str], kind: str
+def test_a_result_that_lacks_what_its_stage_writes_now_is_refused_before_a_database_is_begun(
+    workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+    take_away: Callable[[Layout], str],
+    kind: str,
 ) -> None:
     """As a stage that gained a field and was not run again leaves its results.
 
-    Before, the build stopped with a bare KeyError, or stored the column of
-    the tests empty and said nothing.
+    The line comes before a database is begun: here the first borehole
+    result of a kind and the first file of traces. Before, the build
+    stopped with a bare KeyError, or a ValueError of pandas for the two CSV
+    files, or stored the column of the tests empty and said nothing; and it
+    refused a borehole result only after every trace was read.
     """
     layout = Layout(workspace)
     _gex("index", workspace.root, "--new-location-assignments")
     _gex("extract", workspace.root)
     words = take_away(layout)
 
+    def never(*arguments: object, **options: object) -> None:
+        raise AssertionError("a database was begun")
+
+    monkeypatch.setattr(schema, "create", never)
     refused = runner.invoke(app, ["build-db", str(workspace.root), "--first-build"])
 
     assert refused.exit_code == 1
@@ -1015,7 +1041,7 @@ def test_a_result_that_lacks_what_its_stage_writes_now_is_refused_in_one_line(
         f"Error: the databases were not built: {words}it was written by an "
         f"earlier version of gex. Run `gex extract --only {kind}` again.\n"
     )
-    assert not layout.as_extracted_db.exists()
+    assert not list(layout.as_extracted_db.parent.glob("*"))
     assert not (workspace.root / "state" / "id_registry.db").exists()
 
 

@@ -57,6 +57,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
+from pyarrow import parquet
 
 from geotech_extract.borehole import results
 from geotech_extract.cells import whole_number_text
@@ -75,7 +76,7 @@ from geotech_extract.db.registry import Registry, RegistryError, Standing
 from geotech_extract.fileio import atomic_path
 from geotech_extract.files.records import read_index
 from geotech_extract.inputs import columns_of
-from geotech_extract.result_files import ACCEPTED
+from geotech_extract.result_files import ACCEPTED, FINDING_COLUMNS
 
 
 @dataclass(frozen=True)
@@ -252,11 +253,14 @@ MOST_RETIRED_SHARE = 0.05
 
 
 def refuse_results_of_an_earlier_version(inputs: Inputs) -> None:
-    """Refuse the results of a velocity or dilatometer stage that is too old to build from.
+    """Refuse a CSV file of a stage that is too old to build from.
 
-    The velocity stage did not always say what kind of file gave a profile,
-    and there was not always a dilatometer stage. A workspace whose results
-    are of before is refused here, before a database is begun, with the
+    :func:`build` calls this first, before a database is begun. The
+    velocity stage did not always say what kind of file gave a profile, and
+    there was not always a dilatometer stage. The CPT stage's findings and
+    the borehole stage's water readings are looked at here too:
+    :func:`records_with_data` reads their ``nzgd_id`` before their loaders
+    read them. A workspace whose results are of before is refused, with the
     command that makes them again.
 
     Parameters
@@ -267,10 +271,13 @@ def refuse_results_of_an_earlier_version(inputs: Inputs) -> None:
     Raises
     ------
     InputError
-        If a file of the velocity or the dilatometer stage lacks a column
-        that the build reads.
+        If a file of the velocity or the dilatometer stage, the findings of
+        the CPT stage or the water readings of the borehole stage lacks a
+        column that the build reads.
     """
     for path, needed, kind in (
+        (inputs.findings, FINDING_COLUMNS, "cpt"),
+        (inputs.groundwater_readings, findings.OF_A_WATER_READING, "spt"),
         (inputs.velocity_columns, velocities.OF_A_PROFILE, "velocity"),
         (inputs.velocity_readings, velocities.OF_A_READING, "velocity"),
         (inputs.dilatometer_tests, dilatometers.OF_A_TEST, dilatometers.KIND),
@@ -282,6 +289,48 @@ def refuse_results_of_an_earlier_version(inputs: Inputs) -> None:
         ),
     ):
         columns_of(path, needed, kind)
+
+
+def refuse_first_results_of_an_earlier_version(inputs: Inputs) -> None:
+    """Refuse a borehole result or a file of traces that is too old to build from.
+
+    :func:`build` calls this before a database is begun, after
+    :func:`refuse_results_of_an_earlier_version`. The loaders refuse such a
+    file too, but only when they come to it: a borehole result only after
+    every trace has been read, an hour or more on the real data. Here the
+    first result of each kind of borehole file is read, and the names of
+    the columns of the first file of traces, so a stage that was not run
+    again since it changed is refused at once. A later file that lacks
+    what the first has is still refused by its loader. A folder that holds
+    no result, or is not there, is not refused.
+
+    Parameters
+    ----------
+    inputs : Inputs
+        The result files.
+
+    Raises
+    ------
+    InputError
+        If the first borehole result of a kind lacks a field, or a row of it
+        lacks a column, or it is not a whole result
+        (:func:`geotech_extract.borehole.results.read`); or if the first
+        file of traces lacks a column that is read
+        (:func:`geotech_extract.db.soundings.refuse_a_file_of_traces_that_lacks_a_column`).
+    """
+    for kind in results.KINDS:
+        # Reading the first result refuses it as the loader would.
+        next(results.read(inputs.borehole_results, kind), None)
+    first = min(
+        inputs.trace_dir.glob("*.parquet"),
+        key=lambda found: int(found.stem),
+        default=None,
+    )
+    if first is not None:
+        # The names of the columns, without the rows.
+        soundings.refuse_a_file_of_traces_that_lacks_a_column(
+            first, parquet.read_schema(first).names
+        )
 
 
 _REMEDY = (
@@ -552,11 +601,14 @@ def build(
         was there stays, and the registry.
     InputError
         If a result is one that the build cannot use: written by an
-        earlier version of its stage (for the velocity and the dilatometer
-        stage this is found before a database is begun), cut short, or of
-        a record that the index does not hold.
+        earlier version of its stage, cut short, or of a record that the
+        index does not hold. A CSV file of a stage, the first borehole
+        result of each kind and the first file of traces are looked at
+        before a database is begun; a later borehole result or file of
+        traces when its loader comes to it.
     """
     refuse_results_of_an_earlier_version(inputs)
+    refuse_first_results_of_an_earlier_version(inputs)
     registry = _registry(database, registry_path, first_build)
     index = read_index(inputs.record_index, empty_only=True)
     database.parent.mkdir(parents=True, exist_ok=True)

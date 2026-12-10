@@ -91,7 +91,7 @@ _RANK_OF_A_KIND = {
 """Which of several findings for one column holds: a level that was measured
 before one derived, before one stated; one estimated before one assumed."""
 
-_OF_A_WATER_READING = (
+OF_A_WATER_READING = (
     "nzgd_id",
     "AGS_file_name",
     "source",
@@ -523,7 +523,7 @@ def load_borehole(
     first = _next_id(connection)
     ids = itertools.count(first)
     for row in read_as_text(
-        groundwater_path, _OF_A_WATER_READING, "spt", whole=("nzgd_id",)
+        groundwater_path, OF_A_WATER_READING, "spt", whole=("nzgd_id",)
     ).to_dict("records"):
         number = int(row["nzgd_id"])
         usable, adopted = _yes(row["usable"]), _yes(row["adopted"])

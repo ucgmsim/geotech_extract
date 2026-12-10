@@ -1,5 +1,6 @@
 """The whole as-extracted database is built from the results of the stages."""
 
+import json
 import os
 import shutil
 import sqlite3
@@ -1058,6 +1059,10 @@ def test_the_velocity_files_of_these_tests_have_the_columns_the_stage_writes(
         ("dilatometer_tests", "push"),
         ("dilatometer_readings", "depth_m"),
         ("dilatometer_findings", "test_name"),
+        # Read when the records that have data are looked for: before, a
+        # file without it stopped the build with an error of pandas.
+        ("findings", "nzgd_id"),
+        ("groundwater_readings", "nzgd_id"),
     ],
 )
 def test_results_of_an_earlier_version_are_refused_before_a_database_is_begun(
@@ -1081,6 +1086,58 @@ def test_results_of_an_earlier_version_are_refused_before_a_database_is_begun(
         workspace.database.read_bytes(),
         Registry(workspace.registry).rows(),
     ) == before
+
+
+@pytest.mark.parametrize("which", ["AGS", "PDF", "traces"])
+def test_a_first_result_of_an_earlier_version_is_refused_before_a_database_is_begun(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch, which: str
+) -> None:
+    """The first borehole result of each kind, and the first file of traces.
+
+    Before, the loader refused it only when it came to it: a borehole
+    result after every trace was read, an hour or more on the real data.
+    """
+    workspace.build("b1")
+    before = (workspace.database.read_bytes(), Registry(workspace.registry).rows())
+    if which == "traces":
+        path = workspace.inputs.trace_dir / f"{CPT}.parquet"
+        pd.read_parquet(path).drop(columns=["u"]).to_parquet(path)
+        words, kind = f"traces/{CPT}.parquet lacks the columns u", "cpt"
+    else:
+        path = workspace.inputs.borehole_results / which.lower() / f"{BOREHOLE}.json"
+        result = json.loads(path.read_text(encoding="utf-8"))
+        del result["casing_diameter_mm"]
+        path.write_text(json.dumps(result), encoding="utf-8")
+        words, kind = f"{path} lacks the fields casing_diameter_mm", "spt"
+
+    def never(*arguments: object, **options: object) -> None:
+        raise AssertionError("a database was begun")
+
+    monkeypatch.setattr(schema, "create", never)
+    with pytest.raises(InputError) as raised:
+        workspace.build("b2")
+
+    assert str(raised.value) == (
+        f"{words}: it was written by an earlier version of gex. "
+        f"Run `gex extract --only {kind}` again."
+    )
+    assert (
+        workspace.database.read_bytes(),
+        Registry(workspace.registry).rows(),
+    ) == before
+
+
+def test_no_borehole_result_and_no_file_of_traces_is_not_refused(
+    tmp_path: Path,
+) -> None:
+    """The early look finds nothing to look at: no folder, or an empty one."""
+    inputs = Workspace(tmp_path).inputs
+    for folder in (inputs.trace_dir, inputs.borehole_results):
+        shutil.rmtree(folder)
+    assemble.refuse_first_results_of_an_earlier_version(inputs)
+    for folder in (inputs.trace_dir, inputs.borehole_results / "ags"):
+        folder.mkdir(parents=True)
+    assemble.refuse_first_results_of_an_earlier_version(inputs)
 
 
 def test_the_dilatometer_tests_of_the_stage_are_in_the_database(
