@@ -60,6 +60,26 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     folder before it can go on`, `a person must fix its folder before the
     run can go on`, `fix the folders and give gex sync run again` and
     `until a person fixes it`.
+  - `gex index` says what it counted in the words of the glossary. `Records
+    given place names in the location assignments
+    (location_assignments.csv.gz): <n>` was `Newly classified IDs appended
+    to sidecar: <n>`; under it come `NZGD's ids:`, `of which had the place
+    names unclassified before:` and `of which have the place names
+    unclassified (no place, or outside the boundary files):`. `Records not
+    in the record index before (<n>):` was `IDs added since previous
+    index`; `Columns of the catalog whose values changed since the record
+    index before (column: NZGD's ids):` was `Catalog-column changes since
+    previous index`; `Records with no value of each model (no place, or a
+    place outside the model's map):` was `NaN model-value counts:`.
+  - The three refusals of `gex index` say what is wrong and what to do:
+    `the catalog <path> lists <n> records more than once` (was `catalog has
+    duplicate nzgd_id values`), `the catalog lacks <n> records of the record
+    index that is there now`, with `Check root in config.toml` (was
+    `previously indexed nzgd_id values would disappear (preservation
+    invariant violated)`), and `the place names of a record in the location
+    assignments would change`, a fault of the code (was `append-only
+    violation: an existing sidecar row changed`). Each says that nothing was
+    written, and whom to tell.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of

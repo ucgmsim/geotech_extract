@@ -153,22 +153,37 @@ def build_record_index(
     write_csv_gz(index_df, index_path)
 
     say(f"Wrote {index_path} ({len(index_df):,} rows).")
-    say(f"Newly classified IDs appended to sidecar: {len(new_rows)}")
+    say(
+        "Records given place names in the location assignments"
+        f" ({assignments_path.name}): {len(new_rows)}"
+    )
     if len(new_rows):
-        say(f"  IDs: {new_rows['nzgd_id'].tolist()}")
+        say(f"  NZGD's ids: {new_rows['nzgd_id'].tolist()}")
         again = [i for i in new_rows["nzgd_id"].tolist() if i in known_before]
         if again:
-            say(f"  of which had no location before: {again}")
+            say(f"  of which had the place names unclassified before: {again}")
         fully_unclassified = new_rows[
             (new_rows[LOCATION_COLUMNS] == UNCLASSIFIED).all(axis=1)
         ]
-        say(f"  of which fully unclassified: {fully_unclassified['nzgd_id'].tolist()}")
+        say(
+            "  of which have the place names unclassified (no place, or outside the"
+            f" boundary files): {fully_unclassified['nzgd_id'].tolist()}"
+        )
     if added_ids:
-        say(f"IDs added since previous index ({len(added_ids)}): {added_ids[:50]}")
+        say(
+            f"Records not in the record index before ({len(added_ids)}):"
+            f" {added_ids[:50]}"
+        )
     if changed:
-        say("Catalog-column changes since previous index (column: changed IDs):")
+        say(
+            "Columns of the catalog whose values changed since the record index"
+            " before (column: NZGD's ids):"
+        )
         for col, ids in changed.items():
             shown = ids if len(ids) <= 20 else ids[:20] + ["..."]
             say(f"  {col}: {shown}")
-    say("NaN model-value counts:")
+    say(
+        "Records with no value of each model (no place, or a place outside the"
+        " model's map):"
+    )
     say(index_df[MODEL_COLUMNS].isna().sum().to_string())

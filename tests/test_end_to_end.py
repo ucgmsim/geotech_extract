@@ -215,11 +215,11 @@ def test_a_catalog_the_index_cannot_be_built_from_is_refused_in_one_line(
         _gex("index", workspace.root, "--new-location-assignments")
         rows.iloc[1:].to_csv(catalog, index=False)
         arguments = ["index", str(workspace.root)]
-        words = "Error: 1 previously indexed nzgd_id values would disappear"
+        words = "Error: the catalog lacks 1 record of the record index"
     else:
         pd.concat([rows, rows.iloc[:1]]).to_csv(catalog, index=False)
         arguments = ["index", str(workspace.root), "--new-location-assignments"]
-        words = "Error: catalog has duplicate nzgd_id values"
+        words = f"Error: the catalog {catalog} lists 1 record more than once"
 
     refused = runner.invoke(app, arguments)
 

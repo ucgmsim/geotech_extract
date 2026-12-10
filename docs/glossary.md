@@ -734,7 +734,7 @@ A record keeps them from one build to the next. Copy the file from the
 workspace of the last build into a new workspace.
 
 Also written as: `location_assignments.csv.gz` in the workspace;
-"sidecar" (in the output of `gex index`); `--new-location-assignments` of
+"sidecar" (in the code of `gex index`); `--new-location-assignments` of
 `gex index` (to start the file anew).
 
 ### place names

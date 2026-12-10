@@ -84,10 +84,20 @@ def load_catalog(path: Path) -> pd.DataFrame:
     df = pd.read_csv(path, low_memory=False, dtype=as_text).rename(
         columns={"Id": "nzgd_id"}
     )
-    duplicates = sorted(df.loc[df["nzgd_id"].duplicated(), "nzgd_id"].unique())
+    duplicates = sorted(df.loc[df["nzgd_id"].duplicated(), "nzgd_id"].unique().tolist())
     if duplicates:
-        raise PipelineError(f"catalog has duplicate nzgd_id values: {duplicates[:20]}")
+        raise PipelineError(
+            f"the catalog {path} lists {_records(len(duplicates))} more than once"
+            f" (NZGD's ids: {duplicates[:20]}): a record index cannot be made from"
+            " it, and nothing was written. Tell the person who looks after the"
+            " data."
+        )
     return df
+
+
+def _records(count: int) -> str:
+    """Count records in words, for a refusal: ``1 record``, ``2 records``."""
+    return f"{count} record" if count == 1 else f"{count} records"
 
 
 def _not_given(first: pd.Series, second: pd.Series) -> pd.Series:
@@ -210,7 +220,13 @@ def update_sidecar(
     before = located.sort_values("nzgd_id").reset_index(drop=True)
     after = combined[combined["nzgd_id"].isin(before["nzgd_id"])].reset_index(drop=True)
     if not after.equals(before):
-        raise PipelineError("append-only violation: an existing sidecar row changed")
+        raise PipelineError(
+            "the place names of a record in the location assignments would change:"
+            " a record keeps its place names from one build to the next, so"
+            " nothing was written. This is a fault of the code"
+            " (geotech_extract/context/build.py::update_sidecar): tell the person"
+            " who looks after the code."
+        )
     return combined, new_rows
 
 
@@ -219,8 +235,11 @@ def check_id_superset(old_ids: pd.Series, new_ids: pd.Series) -> None:
     missing = sorted(set(old_ids) - set(new_ids))
     if missing:
         raise PipelineError(
-            f"{len(missing)} previously indexed nzgd_id values would disappear "
-            f"(preservation invariant violated): {missing[:20]}"
+            f"the catalog lacks {_records(len(missing))} of the record index that"
+            f" is there now (NZGD's ids: {missing[:20]}): a record never leaves the"
+            " record index, so nothing was written. Check root in config.toml: the"
+            " catalog of another data folder lacks records. Then tell the person"
+            " who looks after the data."
         )
 
 

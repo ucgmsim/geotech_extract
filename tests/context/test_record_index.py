@@ -126,10 +126,19 @@ def test_builds_the_index_and_extends_the_assignments(
         "Records with no place at all (1): [3]",
         "Sampling model rasters...",
         f"Wrote {inputs.index} (4 rows).",
-        "Newly classified IDs appended to sidecar: 3",
-        "  IDs: [2, 3, 4]",
-        "  of which fully unclassified: [3, 4]",
-        "NaN model-value counts:",
+        (
+            "Records given place names in the location assignments"
+            f" ({inputs.assignments.name}): 3"
+        ),
+        "  NZGD's ids: [2, 3, 4]",
+        (
+            "  of which have the place names unclassified (no place, or outside the"
+            " boundary files): [3, 4]"
+        ),
+        (
+            "Records with no value of each model (no place, or a place outside the"
+            " model's map):"
+        ),
         "model_gwl_westerhoff_2018_m         1",
         "model_gwl_nlm_2025_m                1",
         "model_gwl_nlm_2025_stddev_m         1",
@@ -207,9 +216,12 @@ def test_a_record_that_gains_a_place_gains_its_location(
     assert assignments.loc[4].tolist() == ["unclassified"] * 4
     said = capsys.readouterr().out.splitlines()
     assert said[2:5] == [
-        "Newly classified IDs appended to sidecar: 1",
-        "  IDs: [3]",
-        "  of which had no location before: [3]",
+        (
+            "Records given place names in the location assignments"
+            f" ({inputs.assignments.name}): 1"
+        ),
+        "  NZGD's ids: [3]",
+        "  of which had the place names unclassified before: [3]",
     ]
 
 
@@ -239,9 +251,15 @@ def test_a_rebuild_reports_what_changed_since_the_previous_index(
     assert printed[:6] == [
         "Sampling model rasters...",
         f"Wrote {inputs.index} (3 rows).",
-        "Newly classified IDs appended to sidecar: 0",
-        "IDs added since previous index (1): [5]",
-        "Catalog-column changes since previous index (column: changed IDs):",
+        (
+            "Records given place names in the location assignments"
+            f" ({inputs.assignments.name}): 0"
+        ),
+        "Records not in the record index before (1): [5]",
+        (
+            "Columns of the catalog whose values changed since the record index"
+            " before (column: NZGD's ids):"
+        ),
         "  Remarks: [2]",
     ]
 
@@ -262,7 +280,7 @@ def test_names_that_are_all_numbers_are_kept_as_written_and_not_said_to_change(
     index = pd.read_csv(inputs.index, dtype=str, keep_default_na=False)
     assert index["InvestigationId"].tolist() == ["01", "1.50"]
     printed = capsys.readouterr().out
-    assert "Catalog-column changes" not in printed
+    assert "Columns of the catalog whose values changed" not in printed
 
 
 def test_a_missing_assignments_file_is_refused_and_nothing_is_written(
@@ -285,7 +303,7 @@ def test_a_record_may_not_disappear_from_an_existing_index(inputs: Inputs) -> No
     index_before = inputs.index.read_bytes()
 
     _write_catalog(inputs.catalog, {1: INSIDE})
-    with pytest.raises(PipelineError, match="would disappear"):
+    with pytest.raises(PipelineError, match="a record never leaves the record index"):
         inputs.build()
 
     assert inputs.index.read_bytes() == index_before

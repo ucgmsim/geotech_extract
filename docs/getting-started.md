@@ -110,7 +110,7 @@ uv run gex index "$PRACTICE/workspace" --new-location-assignments
 ```text
 Records with no place at all (1): [5]
 Wrote .../gex-practice/workspace/results/record_index.csv.gz (9 rows).
-  of which fully unclassified: [4, 5]
+  of which have the place names unclassified (no place, or outside the boundary files): [4, 5]
 ```
 
 Record 5 has no place in the catalog, and record 4 lies outside the

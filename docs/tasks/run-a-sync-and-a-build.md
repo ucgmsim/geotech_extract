@@ -219,10 +219,10 @@ gex index "$NEW" --new-location-assignments
 Records with no place at all (1): [5]
 Sampling model rasters...
 Wrote <NEW>/results/record_index.csv.gz (9 rows).
-Newly classified IDs appended to sidecar: 9
-  IDs: [1, 2, 3, 4, 5, 6, 7, 8, 9]
-  of which fully unclassified: [4, 5]
-NaN model-value counts:
+Records given place names in the location assignments (location_assignments.csv.gz): 9
+  NZGD's ids: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  of which have the place names unclassified (no place, or outside the boundary files): [4, 5]
+Records with no value of each model (no place, or a place outside the model's map):
 model_gwl_westerhoff_2018_m         1
 model_gwl_nlm_2025_m                1
 model_gwl_nlm_2025_stddev_m         1
@@ -517,12 +517,12 @@ gex index "$NEW"
      (named by NZGD's id) neither a latitude and longitude nor Northings
      and Eastings. They stay in the index, with the place names
      `unclassified`.
-   - `Newly classified IDs appended to sidecar`: the "sidecar" is
-     `location_assignments.csv.gz`. The records new since the last build
-     got their place names. `fully unclassified` records are outside the
-     boundary files, or have no place.
-   - `NaN model-value counts`: for each model, how many records have no
-     value (no place, or a place outside the model's map).
+   - `Records given place names in the location assignments`: the records
+     new since the last build got their place names, in
+     `location_assignments.csv.gz`. Those with the place names
+     `unclassified` are outside the boundary files, or have no place.
+   - `Records with no value of each model`: for each model, how many
+     records have no value (no place, or a place outside the model's map).
 
    In December 2026 the index had 220,899 rows, about 22,600 records were
    placed by their Northings and Eastings, and the step took about

@@ -53,8 +53,13 @@ def test_load_catalog_rejects_duplicate_ids(tmp_path):
     """Duplicate Id values in the catalog abort the build."""
     path = tmp_path / "cat.csv.gz"
     pd.DataFrame({"Id": [1, 1], "Type": ["SCP", "SCP"]}).to_csv(path, index=False)
-    with pytest.raises(PipelineError, match="^catalog has duplicate nzgd_id values"):
+    with pytest.raises(PipelineError) as refused:
         build.load_catalog(path)
+    assert str(refused.value) == (
+        f"the catalog {path} lists 1 record more than once (NZGD's ids: [1]): a"
+        " record index cannot be made from it, and nothing was written. Tell the"
+        " person who looks after the data."
+    )
 
 
 def _places(rows: list[tuple]) -> pd.DataFrame:
@@ -145,11 +150,14 @@ def test_a_record_with_no_place_either_way_is_named_and_left(northing_easting):
 def test_check_id_superset():
     """A disappearing ID raises; pure additions pass."""
     build.check_id_superset(pd.Series([1, 2]), pd.Series([1, 2, 3]))
-    with pytest.raises(
-        PipelineError,
-        match=r"^1 previously indexed nzgd_id values would disappear \(preservation",
-    ):
+    with pytest.raises(PipelineError) as refused:
         build.check_id_superset(pd.Series([1, 2]), pd.Series([1, 3]))
+    assert str(refused.value) == (
+        "the catalog lacks 1 record of the record index that is there now (NZGD's"
+        " ids: [2]): a record never leaves the record index, so nothing was"
+        " written. Check root in config.toml: the catalog of another data folder"
+        " lacks records. Then tell the person who looks after the data."
+    )
 
 
 def test_a_sidecar_row_that_would_change_is_refused(
@@ -176,8 +184,15 @@ def test_a_sidecar_row_that_would_change_is_refused(
 
     monkeypatch.setattr(build, "classify_locations", also_the_located)
 
-    with pytest.raises(PipelineError, match="^append-only violation"):
+    with pytest.raises(PipelineError) as refused:
         build.update_sidecar(sidecar, _catalog([1, 2]), district_gdf, suburbs_gdf)
+    assert str(refused.value) == (
+        "the place names of a record in the location assignments would change: a"
+        " record keeps its place names from one build to the next, so nothing was"
+        " written. This is a fault of the code"
+        " (geotech_extract/context/build.py::update_sidecar): tell the person who"
+        " looks after the code."
+    )
 
 
 def test_update_sidecar_appends_only_missing_ids():
