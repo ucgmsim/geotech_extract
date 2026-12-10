@@ -52,6 +52,10 @@ DELIMITER_SAMPLE_CHARACTERS = 20_000
 """How much of a text file is looked at to choose its delimiter."""
 
 
+# These words are stored: a change of them changes a result file. They are
+# the reason of a file of the dilatometer and velocity stages, and, through
+# NotReadError (cpt/grids.py), of a CPT file in results/failed_cpt_trace/ and
+# results/cpt_sheets.csv.
 class UnreadableFileError(Exception):
     """Raised when a file cannot be read as the kind of file it is."""
 

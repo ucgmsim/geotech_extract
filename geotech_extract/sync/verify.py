@@ -27,14 +27,15 @@ refusals are headings of the recipe ``docs/tasks/recover-a-stopped-sync.md``.
 The tests are in ``tests/sync/test_verify.py``.
 
 The details follow. A file adopted into the mirror from a folder held before
-the sync (by ``gex sync baseline``, which an earlier version had) was never
-checked against the blob NZGD's file store serves for it (its ``checked_at`` is
-NULL); a file the sync fetched was checked as it came. :func:`verify` makes one
-pass over the records that hold such a file, asking the API for each record's
-links and the file store for each such file's blob (a ``HEAD``), and notes what
-it found by :func:`~geotech_extract.sync.check.check_held`: the same (the
-file's ``checked_at`` and ETag), an upload as it was (passed by, noted), or a
-file that differs, which is only *marked* to fetch: the next ``gex sync run``
+the sync (by the command gex sync baseline, which an earlier version had and
+this one has not) was never checked against the blob NZGD's file store serves
+for it (its ``checked_at`` is NULL); a file the sync fetched was checked as
+it came. :func:`verify` makes one pass over the records that hold such a
+file, asking the API for each record's links and the file store for each
+such file's blob (a ``HEAD``), and notes what it found by
+:func:`~geotech_extract.sync.check.check_held`: the same (the file's
+``checked_at`` and ETag), an upload as it was (passed by, noted), or a file
+that differs, which is only *marked* to fetch: the next ``gex sync run``
 takes its copy to the archive and fetches the file anew. A verify changes no
 file of the mirror, the archive or staging.
 

@@ -128,6 +128,9 @@ _AGS_ROWS_BEFORE_THE_DATA = 2
 _AGS_TEST_COLUMN = "SCPG_TESN"
 
 
+# These words are stored: a change of them changes a result file. The
+# category and the details go to the files of results/failed_cpt_trace/, the
+# details also to the reason of results/cpt_sheets.csv (cpt/record.py).
 class NotReadError(Exception):
     """Raised when a file gives no sheets.
 
