@@ -155,7 +155,8 @@ record_summary.csv: 8 records
 The databases are now in `databases/` of the workspace. To read them,
 see [Reading the databases](../README.md#reading-the-databases) in the
 README. To learn what each step did, read
-[How the package works](how-it-works.md).
+[How the package works](how-it-works.md). To build the real data, read
+[Run a sync and a build](tasks/run-a-sync-and-a-build.md).
 
 ## 4. What you must never delete
 

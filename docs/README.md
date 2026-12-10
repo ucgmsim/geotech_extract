@@ -12,7 +12,7 @@
 | --- | --- |
 | install the package, and try a build on made-up records | [Getting started](getting-started.md) |
 | know where a value in a database came from (a value looks wrong) | [Trace a value](tasks/trace-a-value.md) |
-| teach the package a new column name or file layout (a sheet gave no trace, a workbook is refused) | [Add a column name or a layout](tasks/add-a-column-name-or-layout.md) |
+| teach the package a new column name of a CPT table, or a new label of a supplemental value (a sheet gave no trace, a label was not read) | [Add a column name or a layout](tasks/add-a-column-name-or-layout.md) |
 | update the data: run the sync and a build, and hand the databases over | [Run a sync and a build](tasks/run-a-sync-and-a-build.md) |
 | fix a sync that stopped | [Recover a stopped sync](tasks/recover-a-stopped-sync.md) |
 | fix the sync after NZGD changed its API | [Adapt to an API change](tasks/adapt-to-an-api-change.md) |
@@ -63,17 +63,24 @@ check:
   options and their values; and each option written alone;
 - each name or phrase in lower case written in backticks, such as
   `merged_test` or `not given`: it must be a table, a column, a word of the
-  vocabulary, a setting, a file, a column of a result file, or words the
-  code writes. The note on the old database is left out here, as it names
-  that database;
+  vocabulary, a setting, a file, a column of a result file, words the
+  code writes, a name the code defines (a function, a class, a constant),
+  or a script that the page tells you to save just before the script. A
+  name that ends with `_`, such as `model_`, must begin such names. The
+  note on the old database is left out here, as it names that database;
 - each section of `config.toml` written in backticks, such as `[source]`,
   each path of a workspace or of the sync's folder, such as
   `results/cpt_sheets.csv`, and each name of the module
   `geotech_extract/read.py`, such as `read.place_names`: it must exist;
+- each Python block: it must compile, and what it imports must be there,
+  down to each name it takes from the package or its tests. A line such as
+  `import sqlite3` in a sentence is checked the same way. The scripts are
+  not run;
 - the queries of the SQL blocks, which run on a practice build;
 - the steps of [Getting started](getting-started.md), which run.
 
 They do not check a word with capitals, a number, or a label as a file
-writes it, nor a command of another program such as uv or git, nor that a
-name is the right one where it stands, nor whether a sentence is true. If you rename a function, a table or an option that a
-guide names, a test fails: change the guide too.
+writes it, nor a command of another program such as uv or git, nor what a
+script does when it runs, nor that a name is the right one where it
+stands, nor whether a sentence is true. If you rename a function, a table
+or an option that a guide names, a test fails: change the guide too.
