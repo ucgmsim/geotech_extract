@@ -4,13 +4,20 @@ import multiprocessing
 import re
 import signal
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
 import geotech_extract
+from geotech_extract import parameters
+from geotech_extract.borehole import ags_miner, miner
+from geotech_extract.config import load_defaults
+from geotech_extract.cpt import run as cpt_run
+from geotech_extract.dilatometer import run as dilatometer_run
 from geotech_extract.pools import imap_with_progress, worker_pool
+from geotech_extract.velocity import run as velocity_run
 
 
 def _sigterm_is_the_default(_task: int) -> bool:
@@ -231,3 +238,101 @@ def test_the_bar_begins_with_the_name_of_its_stage(
         assert list(results) == [0, 1, 2]
 
     assert capsys.readouterr().err.lstrip("\r").startswith("cpt: ")
+
+
+class _BarOpenedError(Exception):
+    """Stops a stage where it opens its bar, with the name it gave the bar."""
+
+
+def _no_bar(*_arguments: object, stage: str | None = None, **_options: object) -> None:
+    raise _BarOpenedError(stage)
+
+
+def _no_records(folder: Path) -> Path:
+    """Write a record index of no records: a stage opens its bar all the same."""
+    index = folder / "index.csv"
+    index.write_text("nzgd_id,Type,InvestigationId\n")
+    return index
+
+
+def _defaults() -> dict:
+    return load_defaults()["parameters"]
+
+
+def _cpt(folder: Path) -> None:
+    cpt_run.extract_cpt_soundings(
+        _no_records(folder),
+        folder,
+        folder / "traces",
+        folder / "failed",
+        folder / "sheets.csv",
+        folder / "values.csv",
+        folder / "findings.csv",
+        folder / "record_values.csv",
+        folder / "unread.csv",
+        parameters.cpt_parameters(_defaults()),
+    )
+
+
+def _velocity(folder: Path) -> None:
+    velocity_run.extract_velocity_profiles(
+        _no_records(folder),
+        folder,
+        folder / "columns.csv",
+        folder / "readings.csv",
+        parameters.velocity_parameters(_defaults()),
+    )
+
+
+def _dilatometer(folder: Path) -> None:
+    dilatometer_run.extract_dilatometer_tests(
+        _no_records(folder),
+        folder,
+        folder / "tests.csv",
+        folder / "readings.csv",
+        folder / "findings.csv",
+        folder / "as_reported.csv",
+        folder / "sheets.csv",
+    )
+
+
+def _ags_files(folder: Path) -> None:
+    ags_miner.mine_borehole_log(
+        [],
+        folder / "results",
+        folder / "log.csv",
+        folder / "warnings",
+        folder / "groundwater.csv",
+        parameters.borehole_parameters(_defaults()),
+    )
+
+
+def _pdf_logs(folder: Path) -> None:
+    miner._mine_files([(1, folder / "1.pdf")], (0.0, 100.0), {}, {})
+
+
+@pytest.mark.parametrize(
+    ("module", "run", "name"),
+    [
+        (cpt_run, _cpt, "cpt"),
+        (velocity_run, _velocity, "velocity"),
+        (dilatometer_run, _dilatometer, "dilatometer"),
+        (ags_miner, _ags_files, "spt (AGS files)"),
+        (miner, _pdf_logs, "spt (PDF logs)"),
+    ],
+    ids=["cpt", "velocity", "dilatometer", "ags", "pdf"],
+)
+def test_the_bar_of_each_stage_is_named_for_its_stage(
+    module: ModuleType,
+    run: Callable[[Path], None],
+    name: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The bar is stopped where the stage opens it: nothing is read or run.
+    monkeypatch.setattr(module, "imap_with_progress", _no_bar)
+
+    with pytest.raises(_BarOpenedError) as opened:
+        run(tmp_path)
+
+    assert opened.value.args == (name,)
