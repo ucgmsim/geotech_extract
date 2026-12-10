@@ -10,7 +10,7 @@ from tests.vs30.making import default_unit_weights, soil_log
 WATER_KN_PER_M3 = 9.81
 
 
-def audit(value: float) -> object:
+def printed(value: float) -> object:
     """A value of a worked example, computed apart from the package from the
     published equations and printed to three or four decimals: to 5e-5
     relative."""
@@ -512,7 +512,7 @@ def test_the_stress_of_the_worked_example(soil: str, stress_kpa: float) -> None:
         unit_weights=default_unit_weights(),
     )
 
-    assert found == audit(stress_kpa)
+    assert found == printed(stress_kpa)
 
 
 def test_no_layers_is_clay_throughout() -> None:
@@ -521,7 +521,7 @@ def test_no_layers_is_clay_throughout() -> None:
     )
 
     # The worked SPT example: clay (16/18) gives 59.066 kPa.
-    assert found == audit(59.066)
+    assert found == printed(59.066)
 
 
 def test_a_layer_the_water_cuts_is_split_there() -> None:

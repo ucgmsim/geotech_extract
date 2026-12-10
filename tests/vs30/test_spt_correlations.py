@@ -13,7 +13,7 @@ from geotech_extract.vs30 import spt, spt_correlations
 # enter a refusal row.
 N60_EXAMPLE = 22.31
 N60_REFUSAL = 66.9375
-AUDIT_REL = 5e-5
+ROUNDED_FIGURE_REL = 5e-5
 
 
 @pytest.mark.parametrize(
@@ -30,7 +30,7 @@ def test_brandenberg_matches_the_worked_example(
     group: str, stress_kpa: float, expected: float
 ) -> None:
     value = spt_correlations.brandenberg_2010(N60_EXAMPLE, stress_kpa, group)
-    assert value == pytest.approx(expected, rel=AUDIT_REL)
+    assert value == pytest.approx(expected, rel=ROUNDED_FIGURE_REL)
 
 
 @pytest.mark.parametrize(
@@ -55,7 +55,7 @@ def test_kwak_matches_the_worked_examples(
     group: str, n_value: float, n60: float, stress_kpa: float, expected: float
 ) -> None:
     value = spt_correlations.kwak_2015(n60, n_value, stress_kpa, group)
-    assert value == pytest.approx(expected, rel=AUDIT_REL)
+    assert value == pytest.approx(expected, rel=ROUNDED_FIGURE_REL)
 
 
 @pytest.mark.parametrize("group", list(spt_correlations.KWAK_COEFFICIENTS))
@@ -65,7 +65,7 @@ def test_kwak_at_n_0_matches_the_worked_example(group: str, n60: float) -> None:
     # (p. 1925), the push case, one row for SG1-7: b0 4.537, b1 0, b2 0.033.
     # Whatever the group, and N60 is not taken.
     value = spt_correlations.kwak_2015(n60, 0.0, 59.066, group)
-    assert value == pytest.approx(106.87, rel=AUDIT_REL)
+    assert value == pytest.approx(106.87, rel=ROUNDED_FIGURE_REL)
 
 
 @pytest.mark.parametrize("stress_kpa", [5.0, 35.0, 180.0])
@@ -232,4 +232,4 @@ def test_kwak_silt_refusal_row_matches_the_worked_example() -> None:
     # The worked example's SG4 silt at N = 60: 237.65 at 69.676 kPa (Kwak et
     # al. 2015, Table 3, the row from N = 50).
     value = spt_correlations.kwak_2015(N60_REFUSAL, 60.0, 69.676, "silt")
-    assert value == pytest.approx(237.65, rel=AUDIT_REL)
+    assert value == pytest.approx(237.65, rel=ROUNDED_FIGURE_REL)

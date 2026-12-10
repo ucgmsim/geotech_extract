@@ -101,7 +101,7 @@ def test_andrus_2007_holocene() -> None:
     # 1, qt in kPa, Ic of Robertson and Wride (1998). The worked examples'
     # published values took Robertson 2009's Ic: the test computes the
     # printed equation with the stepped Ic, and bounds the published value.
-    for inputs, audit in ((EXAMPLE_A, 172.39), (EXAMPLE_B, 117.96)):
+    for inputs, published in ((EXAMPLE_A, 172.39), (EXAMPLE_B, 117.96)):
         state = example(*inputs)
         ic = stepped_ic_of_qt(state)
         equation = 2.27 * state.qt_kpa**0.412 * ic**0.989 * state.depth_m**0.033
@@ -109,14 +109,14 @@ def test_andrus_2007_holocene() -> None:
         vs = cone_correlations.andrus_2007_holocene(state)
 
         assert vs == pytest.approx(equation, rel=1e-9)
-        assert vs[-1] == pytest.approx(audit, rel=5e-3)
+        assert vs[-1] == pytest.approx(published, rel=5e-3)
 
 
 def test_andrus_2007_pleistocene() -> None:
     # Andrus et al. (2007) eq. 7, 2.62 qt^0.395 Ic^0.912 D^0.124 SF, with the
     # Pleistocene SF of 1.12 (Table 2); the worked examples' published values
     # took Robertson 2009's Ic, as in the Holocene test.
-    for inputs, audit in ((EXAMPLE_A, 215.41), (EXAMPLE_B, 151.25)):
+    for inputs, published in ((EXAMPLE_A, 215.41), (EXAMPLE_B, 151.25)):
         state = example(*inputs)
         ic = stepped_ic_of_qt(state)
         equation = 2.62 * state.qt_kpa**0.395 * ic**0.912 * state.depth_m**0.124 * 1.12
@@ -124,7 +124,7 @@ def test_andrus_2007_pleistocene() -> None:
         vs = cone_correlations.andrus_2007_pleistocene(state)
 
         assert vs == pytest.approx(equation, rel=1e-9)
-        assert vs[-1] == pytest.approx(audit, rel=5e-3)
+        assert vs[-1] == pytest.approx(published, rel=5e-3)
 
 
 def test_andrus_2007_tertiary_cooper_marl() -> None:

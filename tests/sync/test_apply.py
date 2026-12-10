@@ -3196,7 +3196,7 @@ def _begun(
     return begun
 
 
-def _probe_p3(
+def _record_begun_then_stopped(
     layout: SourceLayout, store: Store, run: Run, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A reviewer's probe: record 3's old copy archived, its fetch moved in, a
@@ -3229,7 +3229,7 @@ def test_a_record_begun_is_not_left(
     source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch, call: int
 ) -> None:
     layout, store, run = source
-    _probe_p3(layout, store, run, monkeypatch)
+    _record_begun_then_stopped(layout, store, run, monkeypatch)
     before = _state(layout, store, run)
 
     assert _begun(store, run, layout, {2}) == {3}
@@ -3245,7 +3245,7 @@ def test_a_record_begun_is_finished_and_then_none_is_begun(
     source: tuple[SourceLayout, Store, Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     layout, store, run = source
-    _probe_p3(layout, store, run, monkeypatch)
+    _record_begun_then_stopped(layout, store, run, monkeypatch)
 
     assert carry_out(store, run, layout, _now, fetched={2}, leave={5}) == 4
 
@@ -3325,7 +3325,9 @@ def test_after_a_stop_the_record_begun_is_named_and_none_once_taken_up(
 # A record has begun only where the folder proves a move.
 
 
-def _p6(layout: SourceLayout, store: Store, run: Run, case: str) -> None:
+def _nothing_moved_staged_file_lost(
+    layout: SourceLayout, store: Store, run: Run, case: str
+) -> None:
     """A reviewer's probe: nothing moved; record 3's staged file lost."""
     same = case == "the new bytes as the old"
     write(layout, "mirror/3/x.pdf", b"same" if same else b"old X")
@@ -3355,7 +3357,7 @@ def test_a_fetch_whose_staged_file_is_lost_has_not_begun_and_its_record_is_left(
     source: tuple[SourceLayout, Store, Run], case: str
 ) -> None:
     layout, store, run = source
-    _p6(layout, store, run, case)
+    _nothing_moved_staged_file_lost(layout, store, run, case)
     words = (
         "staging is not a folder"
         if case == "staging a file"

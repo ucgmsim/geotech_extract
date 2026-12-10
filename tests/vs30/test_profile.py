@@ -22,7 +22,7 @@ from geotech_extract.vs30.profile import (
 # ln Vs30, and two usable readings.
 PROFILE_LN_STDDEV = 0.2
 MIN_READINGS = 2
-AUDIT_REL = 5e-5
+ROUNDED_FIGURE_REL = 5e-5
 
 DOES_NOT_REACH_30_M = "the profile does not reach 30 m"
 REACHES_30_M = "the profile reaches 30 m"
@@ -173,7 +173,7 @@ def test_the_average_shares_a_depth_between_its_readings() -> None:
 
     by_hand = 10.0 / (2.5 / 110.0 + 1.5 / 150.0 + 4.0 / 400.0 + 2.0 / 260.0)
     assert value == pytest.approx(by_hand, rel=1e-12)
-    assert value == pytest.approx(198.34, rel=AUDIT_REL)
+    assert value == pytest.approx(198.34, rel=ROUNDED_FIGURE_REL)
     # Of three readings at 2 m, the middle one holds no thickness.
     three = time_averaged_velocity(
         np.array([2.0, 2.0, 2.0]), np.array([100.0, 900.0, 300.0]), 5.0
@@ -258,7 +258,9 @@ def test_boore_2004_from_15_m() -> None:
 
     results = estimates(depth_m, vs_m_per_s)
 
-    assert results[BOORE_2004].vs30_m_per_s == pytest.approx(249.51, rel=AUDIT_REL)
+    assert results[BOORE_2004].vs30_m_per_s == pytest.approx(
+        249.51, rel=ROUNDED_FIGURE_REL
+    )
     ln_stddev = math.hypot(1.0263 * PROFILE_LN_STDDEV, math.log(10) * 0.045925)
     assert results[BOORE_2004].ln_stddev == pytest.approx(ln_stddev, rel=1e-6)
     assert results[BOORE_2004].reason is None
@@ -276,7 +278,9 @@ def test_boore_2011_and_boore_2004_from_10_m() -> None:
 
     results = estimates(depth_m, vs_m_per_s)
 
-    assert results[BOORE_2011].vs30_m_per_s == pytest.approx(331.00, rel=AUDIT_REL)
+    assert results[BOORE_2011].vs30_m_per_s == pytest.approx(
+        331.00, rel=ROUNDED_FIGURE_REL
+    )
     assert results[BOORE_2004].vs30_m_per_s == pytest.approx(257.2, rel=5e-4)
     assert_no_estimate(results[DIRECT], DOES_NOT_REACH_30_M)
 
@@ -288,7 +292,9 @@ def test_boore_2011_from_5_m() -> None:
 
     results = estimates(depth_m, vs_m_per_s)
 
-    assert results[BOORE_2011].vs30_m_per_s == pytest.approx(328.67, rel=AUDIT_REL)
+    assert results[BOORE_2011].vs30_m_per_s == pytest.approx(
+        328.67, rel=ROUNDED_FIGURE_REL
+    )
     assert_no_estimate(results[DIRECT], DOES_NOT_REACH_30_M)
     assert_no_estimate(results[BOORE_2004], SHALLOWER_THAN_10_M)
 
@@ -300,7 +306,7 @@ def test_a_constant_profile_to_30_m_is_its_velocity() -> None:
 
     results = estimates(depth_m, vs_m_per_s)
 
-    assert results[DIRECT].vs30_m_per_s == pytest.approx(210.00, rel=AUDIT_REL)
+    assert results[DIRECT].vs30_m_per_s == pytest.approx(210.00, rel=ROUNDED_FIGURE_REL)
     assert results[DIRECT].ln_stddev == PROFILE_LN_STDDEV
     assert results[DIRECT].reason is None
 

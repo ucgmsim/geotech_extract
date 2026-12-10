@@ -101,7 +101,7 @@ OLD_CODE_FOLDER = os.environ.get("GEX_VS_CALC_DIR", "")
 # The seeds of every random draw: of the soundings, the boreholes, the logs
 # and the profiles.
 SEEDS = (20261203, 777, 555, 31, 4242)
-AUDIT = 0  # the "seed" of the worked examples A to D among the readings
+WORKED_EXAMPLES_SEED = 0  # the "seed" of the worked examples A to D among the readings
 
 PA_KPA = 100.0
 WATER_KN_PER_M3 = 9.81
@@ -355,7 +355,7 @@ def stresses_of_both(
 # Made-up inputs
 
 
-def the_audits_examples() -> list[MadeUpSounding]:
+def worked_examples() -> list[MadeUpSounding]:
     """The worked uniform soundings A to D (tests/vs30/making.py)."""
     examples = {
         "A": (8.0, 0.05, 0.05, 6.0, 1.0),
@@ -668,7 +668,8 @@ def cone_readings(old: SimpleNamespace) -> pd.DataFrame:
     value by every correlation in both codes.
     """
     frames = [
-        readings_of_both(old, sounding, AUDIT) for sounding in the_audits_examples()
+        readings_of_both(old, sounding, WORKED_EXAMPLES_SEED)
+        for sounding in worked_examples()
     ]
     for seed in SEEDS:
         frames += [
@@ -720,7 +721,7 @@ def test_the_package_does_not_import_vs_calc() -> None:
 def test_the_harness_gives_the_figures_of_the_worked_examples(
     cone_readings: pd.DataFrame,
 ) -> None:
-    examples = cone_readings[cone_readings["seed"] == AUDIT]
+    examples = cone_readings[cone_readings["seed"] == WORKED_EXAMPLES_SEED]
     last = examples.groupby("sounding").last()
     # Hegazy and Mayne (2006), the worked examples: the old code's figure
     # against the published one (the stepped normalisation from qc, with the
@@ -1532,7 +1533,7 @@ def test_the_first_reading_has_its_pore_pressure_only_in_the_new(
         0.0,
         0.8,
     )
-    both = readings_of_both(old, sounding, AUDIT)
+    both = readings_of_both(old, sounding, WORKED_EXAMPLES_SEED)
     first, second = both.iloc[0], both.iloc[1]
     assert first["effective_old"] == first["total_old"]
     assert first["effective_new"] == pytest.approx(

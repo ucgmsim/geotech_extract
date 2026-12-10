@@ -25,7 +25,7 @@ ARRAY_FIELDS = (
 )
 
 
-def audit(value: float) -> object:
+def printed(value: float) -> object:
     """A value of a worked example, computed apart from the package from the
     published equations and printed to three or four decimals: to 5e-5
     relative."""
@@ -135,9 +135,9 @@ def test_robertson_2009_normalisation_of_examples_a_and_b() -> None:
         )
 
         if n is not None:
-            assert n_found == audit(n)
-        assert qtn_found[-1] == audit(qtn)
-        assert ic_found[-1] == audit(ic)
+            assert n_found == printed(n)
+        assert qtn_found[-1] == printed(qtn)
+        assert ic_found[-1] == printed(ic)
         assert (n_found, qtn_found[-1], ic_found[-1]) == pytest.approx(
             by_hand, rel=1e-6
         )
@@ -145,8 +145,8 @@ def test_robertson_2009_normalisation_of_examples_a_and_b() -> None:
     # Example C without a limit: Robertson (2009) puts no limit on
     # (pa/s'v)^n, so the 1.7 of the old code does not apply.
     qtn_found, ic_found = cone.robertson_2009_normalisation(example(*EXAMPLE_C))
-    assert qtn_found[-1] == audit(151.6538)
-    assert ic_found[-1] == audit(1.6425)
+    assert qtn_found[-1] == printed(151.6538)
+    assert ic_found[-1] == printed(1.6425)
 
 
 def test_a_readings_normalisation_does_not_depend_on_its_companions() -> None:
@@ -185,8 +185,8 @@ def test_stepped_normalisation_of_hegazy_examples() -> None:
             state, resistance_kpa=state.qc_kpa
         )
 
-        assert q1n_found[-1] == audit(q1n)
-        assert ic_found[-1] == audit(ic)
+        assert q1n_found[-1] == printed(q1n)
+        assert ic_found[-1] == printed(ic)
 
 
 def test_stepped_normalisation_without_the_limit_binding() -> None:
@@ -196,8 +196,8 @@ def test_stepped_normalisation_without_the_limit_binding() -> None:
 
     # Example C by Hegazy and Mayne without the limit of 1.7: eq. 3,
     # (pa/s'v)^0.5 = 1.93, under a limit of 2.
-    assert q1n[-1] == audit(154.531)
-    assert ic[-1] == audit(1.6361)
+    assert q1n[-1] == printed(154.531)
+    assert ic[-1] == printed(1.6361)
 
 
 def stepped_by_hand(
@@ -346,7 +346,7 @@ def test_the_first_step_is_eq_2c_as_printed() -> None:
     assert PA_KPA / effective > 1.7
     assert ic_first <= 2.6
     q1n, _ = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
-    assert q1n[-1] == audit(136.000)
+    assert q1n[-1] == printed(136.000)
 
 
 def test_an_ic_of_exactly_the_bound_goes_on_to_the_next_step(
@@ -388,8 +388,8 @@ def test_the_first_reading_below_the_water_has_its_pore_pressure() -> None:
     assert state.pore_pressure_kpa[0] == pytest.approx(WATER_KN_PER_M3 * 1.5)
     # Computed apart from the package, at 1.50 m: sigma_v 27.459, sigma'_v
     # 12.744.
-    assert state.total_stress_kpa[0] == audit(27.459)
-    assert state.effective_stress_kpa[0] == audit(12.744)
+    assert state.total_stress_kpa[0] == printed(27.459)
+    assert state.effective_stress_kpa[0] == printed(12.744)
 
 
 def test_pore_pressure_is_zero_above_the_water() -> None:
