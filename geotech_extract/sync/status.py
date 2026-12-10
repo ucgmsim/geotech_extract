@@ -26,18 +26,22 @@ one.
 import contextlib
 import json
 import os
-import pwd
 import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from geotech_extract.config import RunConfig
-from geotech_extract.locks import held_alone
+from geotech_extract.locks import Note, held_alone
 from geotech_extract.sql import read_only_uri
 from geotech_extract.sync import common, model, take_up
 from geotech_extract.sync.errors import SyncStop
-from geotech_extract.sync.layout import SourceLayout, configured_types, source_layout
+from geotech_extract.sync.layout import (
+    SourceLayout,
+    _account,
+    configured_types,
+    source_layout,
+)
 from geotech_extract.sync.listing import EVENT_LISTED
 from geotech_extract.sync.schema import MIGRATIONS, SCHEMA_VERSION
 from geotech_extract.times import utc_seconds
@@ -245,7 +249,7 @@ def read_status(
         return status
     try:
         with contextlib.closing(_open_store(layout.store)) as store:
-            adoption = _read_store(store, layout, status)
+            adoption, by_itself = _read_store(store, layout, status)
     except sqlite3.Error as error:
         holders = held_alone(layout.lock)
         if holders is not None:
@@ -256,19 +260,20 @@ def read_status(
     holders = held_alone(layout.lock)
     if holders is not None:
         return _working(_blank(layout, configured), holders)
-    _decide(status, adoption, now)
+    _decide(status, adoption, by_itself, now)
     return status
 
 
-def _working(status: dict[str, Any], holders: list[str]) -> dict[str, Any]:
+def _working(status: dict[str, Any], holders: list[Note]) -> dict[str, Any]:
     """Say that a ``gex sync`` command holds the lock alone: the store is not read.
 
     Parameters
     ----------
     status : dict[str, Any]
         The status as :func:`_blank` makes it; set in place.
-    holders : list[str]
-        The holders of the lock, as ``locks.held_alone`` names them.
+    holders : list[Note]
+        The notes of the holders of the lock, as ``locks.held_alone`` gives
+        them.
 
     Returns
     -------
@@ -276,9 +281,44 @@ def _working(status: dict[str, Any], holders: list[str]) -> dict[str, Any]:
         The status, its state ``working``.
     """
     status["working_now"] = True
-    status["held_by"] = holders
+    held_by = []
+    for note in holders:
+        held_by.append(
+            {"command": _command(note.holder), "pid": note.pid, "since": note.since}
+        )
+    status["held_by"] = held_by
     _set(status, "working", "wait", False)
     return status
+
+
+def _command(holder: str) -> str:
+    """Name the command that holds the lock, without its options or workspace.
+
+    A holder's words are the command line, such as ``gex sync run --abandon
+    <workspace>``; an option there may be one that ends a run, which status
+    never shows.
+
+    Parameters
+    ----------
+    holder : str
+        The holder's words, from its note.
+
+    Returns
+    -------
+    str
+        ``gex sync run`` or ``gex sync verify`` if the words begin so;
+        otherwise the words before the first that begins with ``-`` or holds
+        a ``/``.
+    """
+    for command in (model.RUN_COMMAND, model.VERIFY_COMMAND):
+        if holder == command or holder.startswith(f"{command} "):
+            return command
+    words = []
+    for word in holder.split():
+        if word.startswith("-") or "/" in word:
+            break
+        words.append(word)
+    return " ".join(words)
 
 
 def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
@@ -427,25 +467,6 @@ def _cannot_read(layout: SourceLayout, error: sqlite3.Error) -> str:
     )
 
 
-def _account(uid: int) -> str:
-    """Name an account by its number.
-
-    Parameters
-    ----------
-    uid : int
-        The account's number (a file's owner, or this process's).
-
-    Returns
-    -------
-    str
-        Its name, or its number if it has none on this machine.
-    """
-    try:
-        return pwd.getpwuid(uid).pw_name
-    except KeyError:
-        return str(uid)
-
-
 def _check_version(store: sqlite3.Connection, path: Path) -> None:
     """Refuse a store that is not a sync store of this schema version.
 
@@ -534,7 +555,7 @@ def _run_row(
 
 def _read_store(
     store: sqlite3.Connection, layout: SourceLayout, status: dict[str, Any]
-) -> str | None:
+) -> tuple[str | None, bool]:
     """Fill the status with what the store says of its runs.
 
     Parameters
@@ -548,9 +569,11 @@ def _read_store(
 
     Returns
     -------
-    str or None
+    tuple[str or None, bool]
         The words of ``model.adoption_left`` if a run of kind ``baseline``
-        has not ended (an adoption begun by an earlier version); else None.
+        has not ended (an adoption begun by an earlier version), else None;
+        and whether the next run gets past the last stop of the run shown
+        with no person (:func:`_got_past_by_itself`; true if there is none).
 
     Raises
     ------
@@ -565,8 +588,9 @@ def _read_store(
     ended = _run_row(store, "kind = ? AND ended_at IS NOT NULL", kind_run)
     done = _run_row(store, "kind = ? AND phase = ?", kind_run, model.DONE)
     run = unfinished if unfinished is not None else ended
+    by_itself = True
     if run is not None:
-        _fill_run(store, layout, status["run"], run)
+        by_itself = _fill_run(store, layout, status["run"], run)
     if done is not None:
         status["last_done"] = {
             "name": done["name"],
@@ -592,8 +616,8 @@ def _read_store(
         }
     baseline = _run_row(store, "kind = ? AND ended_at IS NULL", model.KIND_BASELINE)
     if baseline is None:
-        return None
-    return model.adoption_left(baseline["package_version"])
+        return None, by_itself
+    return model.adoption_left(baseline["package_version"]), by_itself
 
 
 def _fill_run(
@@ -601,7 +625,7 @@ def _fill_run(
     layout: SourceLayout,
     shown: dict[str, Any],
     run: Mapping[str, Any],
-) -> None:
+) -> bool:
     """Fill the status's ``run`` with a run, its last stop and its files.
 
     Parameters
@@ -614,6 +638,12 @@ def _fill_run(
         The status's ``run``, filled in place.
     run : Mapping[str, Any]
         The run's columns, as :func:`_run_row` gives them.
+
+    Returns
+    -------
+    bool
+        Whether the next run gets past the run's last stop with no person,
+        told from the stop's words whole (:func:`_got_past_by_itself`).
     """
     ended = run["ended_at"] is not None
     shown["name"] = run["name"]
@@ -624,9 +654,11 @@ def _fill_run(
     shown["ended_as"] = run["phase"] if ended else None
     shown["note"] = run["note"] or None
     shown["types"] = list(run["types"])
-    stop = _last_stop(store, run["run_id"])
-    if stop is not None:
-        shown["stopped_by"], shown["stop_words"], shown["stopped_at"] = stop
+    stopped_by, words, stopped_at = _last_stop(store, run["run_id"])
+    if stopped_by is not None:
+        shown["stopped_by"] = stopped_by
+        shown["stop_words"] = _first_sentence(words) or None
+        shown["stopped_at"] = stopped_at
     if not ended and run["phase"] not in model.CARRYING_OUT_PHASES:
         as_begun = model.Run(
             run_id=run["run_id"],
@@ -647,9 +679,12 @@ def _fill_run(
             shown[key] = str(folder / file)
     if _has_event(store, run["run_id"], EVENT_LISTED):
         shown["listed_of_type"] = _listed_of_type(store, run["run_id"], run["types"])
+    return _got_past_by_itself(stopped_by, words)
 
 
-def _last_stop(store: sqlite3.Connection, run_id: int) -> tuple[str, str, str] | None:
+def _last_stop(
+    store: sqlite3.Connection, run_id: int
+) -> tuple[str | None, str, str | None]:
     """Read the stop that ended a run's last call, if it noted one.
 
     Parameters
@@ -661,12 +696,12 @@ def _last_stop(store: sqlite3.Connection, run_id: int) -> tuple[str, str, str] |
 
     Returns
     -------
-    tuple[str, str, str] or None
-        The name of the stop's class, its words (empty if it had none) and
-        when it stopped, from the run's last event of kind ``stopped``; None
-        if the run was taken up or ended by hand after that event, or has
-        none: its last call was cut off with no word (a crash, a kill, a
-        power cut), or a person ended it.
+    tuple[str or None, str, str or None]
+        The name of the stop's class, its words whole (empty if it had
+        none) and when it stopped, from the run's last event of kind
+        ``stopped``; ``(None, "", None)`` if the run was taken up or ended by
+        hand after that event, or has none: its last call was cut off with
+        no word (a crash, a kill, a power cut), or a person ended it.
     """
     last = store.execute(
         "SELECT at, kind, words FROM event WHERE run_id = ? AND kind IN (?, ?, ?)"
@@ -679,12 +714,38 @@ def _last_stop(store: sqlite3.Connection, run_id: int) -> tuple[str, str, str] |
         ),
     ).fetchone()
     if last is None or last[1] != common.EVENT_STOPPED:
-        return None
+        return None, "", None
     at, _, words = last
     # The words are "in phase <phase>, <Class>" and, if it said any, ": <words>".
     _, _, after_phase = words.partition(", ")
     stopped_by, _, said = after_phase.partition(": ")
     return stopped_by, said, at
+
+
+def _first_sentence(words: str) -> str:
+    """Give the first sentence of a stop's words, without an option that ends a run.
+
+    A stop at the plan names, after its first sentence, the options that
+    would carry the plan out or end the run (:data:`_DANGEROUS_OPTIONS`):
+    status never shows them, in its lines or its JSON. The report gives
+    the words whole, with what each option does.
+
+    Parameters
+    ----------
+    words : str
+        The stop's words, whole.
+
+    Returns
+    -------
+    str
+        The words up to the first ``". "``, cut before any such option,
+        without a full stop at the end; empty if there are none.
+    """
+    first, _, _ = words.partition(". ")
+    for option in _DANGEROUS_OPTIONS:
+        if option in first:
+            first = first[: first.index(option)].rstrip(" ,;:(")
+    return first.rstrip(".")
 
 
 def _has_event(store: sqlite3.Connection, run_id: int, kind: str) -> bool:
@@ -746,13 +807,16 @@ def _listed_of_type(
     return counts
 
 
-def _got_past_by_itself(run: Mapping[str, Any]) -> bool:
+def _got_past_by_itself(stopped_by: str | None, words: str) -> bool:
     """Tell whether the next run gets past a run's last stop with no person.
 
     Parameters
     ----------
-    run : Mapping[str, Any]
-        The status's ``run``.
+    stopped_by : str or None
+        The name of the stop's class; None if the run's last call noted no
+        stop.
+    words : str
+        The stop's words, whole.
 
     Returns
     -------
@@ -762,12 +826,11 @@ def _got_past_by_itself(run: Mapping[str, Any]) -> bool:
         :data:`GOT_PAST_BY_ITSELF`, or it is NZGD's request to slow down;
         False for any other class, a class unknown here among them.
     """
-    stopped_by = run["stopped_by"]
     if stopped_by is None:
         return True
     if stopped_by in GOT_PAST_BY_ITSELF:
         return True
-    return stopped_by == "SyncStop" and _is_a_slow_down(run["stop_words"])
+    return stopped_by == "SyncStop" and _is_a_slow_down(words)
 
 
 def _is_a_slow_down(words: str) -> bool:
@@ -793,7 +856,9 @@ def _is_a_slow_down(words: str) -> bool:
     return request.startswith("GET ") and rest.startswith("429; ")
 
 
-def _decide(status: dict[str, Any], adoption: str | None, now: float) -> None:
+def _decide(
+    status: dict[str, Any], adoption: str | None, by_itself: bool, now: float
+) -> None:
     """Decide the state, what the next run does, and whether a person must look.
 
     The three are decided here together, once, and :func:`_set` derives the
@@ -806,6 +871,8 @@ def _decide(status: dict[str, Any], adoption: str | None, now: float) -> None:
         The status, its runs read; set in place.
     adoption : str or None
         The words of an adoption that has not ended, if any.
+    by_itself : bool
+        Whether the next run gets past the run's last stop with no person.
     now : float
         The time, in seconds since the epoch.
     """
@@ -816,7 +883,6 @@ def _decide(status: dict[str, Any], adoption: str | None, now: float) -> None:
     if run["name"] is None:
         _set(status, "no_run_yet", "begin_a_new_run", False)
         return
-    by_itself = _got_past_by_itself(run)
     if run["ended_at"] is not None:
         if run["ended_as"] == model.DONE:
             _set(status, "done", "begin_a_new_run", False)
@@ -1012,8 +1078,14 @@ def _state_words(status: Mapping[str, Any]) -> str:
     if state == "no_run_yet":
         return f"no run of {model.RUN_COMMAND} has begun here yet."
     if state == "working":
-        holders = "; ".join(status["held_by"]) or "a process that left no note"
-        return f"a gex sync command works on this data folder now: {holders}."
+        holders = []
+        for holder in status["held_by"]:
+            holders.append(
+                f"{holder['command']} (process {holder['pid']}, since"
+                f" {holder['since']})"
+            )
+        named = "; ".join(holders) or "a process that left no note"
+        return f"a gex sync command works on this data folder now: {named}."
     if state == "done":
         return "the last run ended as done."
     if state == "planned":
@@ -1102,20 +1174,12 @@ def _why(status: Mapping[str, Any]) -> str | None:
             "it was cut off (a crash, a kill or a power cut) before it could note"
             " why; the next run takes it up where it was."
         )
-    # The rest of the words names options before it explains them: the
-    # report gives them whole, with what each does.
-    first, _, rest = run["stop_words"].partition(". ")
-    more = bool(rest)
-    for option in _DANGEROUS_OPTIONS:
-        if option in first:
-            first = first[: first.index(option)].rstrip(" ,;:(")
-            more = True
-    first = first.rstrip(".")
-    if not first:
+    # The first sentence only (:func:`_first_sentence`): the report, whose
+    # path follows, gives the words whole.
+    words = run["stop_words"]
+    if not words:
         return f"{run['stopped_by']}."
-    if more:
-        return f"{run['stopped_by']}: {first}; the report gives the rest."
-    return f"{run['stopped_by']}: {first}."
+    return f"{run['stopped_by']}: {words}."
 
 
 def _type_lines(status: Mapping[str, Any]) -> list[str]:

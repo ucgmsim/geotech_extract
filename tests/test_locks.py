@@ -229,7 +229,7 @@ CHILD = """
 import sys
 from pathlib import Path
 
-from geotech_extract.locks import LockHeldError, held_alone, hold
+from geotech_extract.locks import LockHeldError, hold
 
 try:
     with hold(Path(sys.argv[1]), shared=True, holder="the child"):
@@ -327,11 +327,9 @@ def test_held_alone_names_the_holder_of_a_lock_held_alone(tmp_path: Path) -> Non
         assert tree(tmp_path) == before
 
     assert found is not None
-    (words,) = found
-    assert words.startswith(
-        f"gex sync run /made/up/workspace (process {os.getpid()}, since "
-    )
-    assert re.search(TIME, words)
+    (note,) = found
+    assert (note.holder, note.pid) == ("gex sync run /made/up/workspace", os.getpid())
+    assert re.fullmatch(TIME, note.since)
 
 
 def test_held_alone_by_a_holder_that_left_no_note_is_an_empty_list(
@@ -361,7 +359,7 @@ def test_held_alone_passes_over_the_note_of_an_ended_process_and_keeps_it(
         found = held_alone(lock)
 
     assert found is not None
-    assert [words.split(" (")[0] for words in found] == ["the writer"]
+    assert [note.holder for note in found] == ["the writer"]
     # A probe writes nothing: it does not tidy the notes as a refusal does.
     assert ghost.exists()
     assert len(notes(lock)) == 2
@@ -394,6 +392,6 @@ def test_held_alone_reads_a_lock_its_caller_cannot_write(tmp_path: Path) -> None
                 each.chmod(0o755)
             lock.chmod(0o644)
     assert held is not None
-    assert held[0].startswith("gex sync run /made/up/workspace (process ")
+    assert held[0].holder == "gex sync run /made/up/workspace"
     with hold(lock, shared=False, holder="after"):
         assert held_alone(lock) is not None

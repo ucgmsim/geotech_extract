@@ -1234,7 +1234,7 @@ For a run that stopped at its plan, say, it prints:
 Data folder: /srv/geotech_data/nzgd
 State: run 20261201T102030Z-3 stopped, and waits for a person: the next run cannot get past its stop by itself.
 Run: 20261201T102030Z-3, begun 2026-12-01T10:20:30Z, at phase plan.
-Why: SyncStop: run 20261201T102030Z-3 stops at its plan, which trips 1 safeguard: no record of type SPC is listed; the report gives the rest.
+Why: SyncStop: run 20261201T102030Z-3 stops at its plan, which trips 1 safeguard: no record of type SPC is listed.
 Types: configured now DMT, RC, SPC; the last run that ended as done, 20261130T020000Z-2, kept DMT, RC, SCP.
   Configured now but not kept by that run: SPC. Kept by that run but not configured now: SCP.
   Records listed of each type: by run 20261201T102030Z-3, DMT 76, RC 30650, SPC 0; by run 20261130T020000Z-2, DMT 76, RC 30650, SCP 46102.
@@ -1313,7 +1313,7 @@ one is added.
 | `state` | One of the states above. |
 | `needs_a_person` | `true` if a person must look before the next run can get on. |
 | `working_now` | `true` if a `gex sync` command holds the source's lock alone now. |
-| `held_by` | The commands that hold it, each with its process and since when (a list, maybe empty); `null` when none does. |
+| `held_by` | The commands that hold it, a list (maybe empty) of objects: `command`, the command without its options or workspace (`gex sync run`); `pid`, its process; `since`, since when it holds the lock. `null` when none does. |
 | `next_action` | What the next `gex sync run` will do, one of those above. |
 | `next` | The same, in words for a person. |
 | `run` | The run of kind `run` that has not ended, else the last that ended; its keys are `null` if there is none, and while the state is `working` (the store is not read then). |
@@ -1326,7 +1326,7 @@ one is added.
 | `run.note` | Why it was ended as stopped (`abandoned`, `abandoned by hand`, the listing in doubt). |
 | `run.types` | The types of record it kept. |
 | `run.stopped_by` | The class of its last stop (`SyncStop`, `KeyboardInterrupt`, `FailuresInARow`, ...); `null` if its last call noted no stop. |
-| `run.stop_words` | The words of that stop, whole, as the run printed them. |
+| `run.stop_words` | The first sentence of that stop's words, without an option that carries out or ends a run; the report (`run.report`) gives them whole. |
 | `run.stopped_at` | When it stopped, in UTC. |
 | `run.take_up_until` | For a run not ended and before its fetch: until when the next run takes it up. |
 | `run.report` | Its `report.txt`, if it is there. |

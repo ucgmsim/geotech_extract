@@ -296,9 +296,13 @@ def test_a_typo_in_types_waits_for_a_person_and_shows_the_type_with_no_record(
         None,
         "SyncStop",
     )
-    assert run["stop_words"].startswith(f"run {run['name']} stops at its plan")
-    # The JSON keeps the stop's words whole, the options they name included.
-    assert "--allow-large-plan" in run["stop_words"]
+    # The stop's first sentence: the rest, which names the options that would
+    # carry the plan out or end the run, is in the report.
+    assert run["stop_words"] == (
+        f"run {run['name']} stops at its plan, which trips 2 safeguards: records"
+        " with files in the mirror that left the configured types: 4, more than"
+        " the limit of 0; no record of type SPC is listed"
+    )
     assert run["take_up_until"] == utc_text(NOW + model.TAKEN_UP_WITHIN)
     assert run["listed_of_type"] == {"DMT": 1, "RC": 2, "SPC": 0}
     assert found["last_done"]["listed_of_type"] == {"DMT": 1, "RC": 2, "SCP": 4}
@@ -311,8 +315,7 @@ def test_a_typo_in_types_waits_for_a_person_and_shows_the_type_with_no_record(
     assert why == (
         f"Why: SyncStop: run {run['name']} stops at its plan, which trips 2"
         " safeguards: records with files in the mirror that left the configured"
-        " types: 4, more than the limit of 0; no record of type SPC is listed;"
-        " the report gives the rest."
+        " types: 4, more than the limit of 0; no record of type SPC is listed."
     )
     text = "\n".join(lines)
     assert "SPC 0" in text
@@ -405,7 +408,7 @@ def test_a_command_that_holds_the_lock_alone_is_working_and_status_does_not_wait
 ) -> None:
     workspace, config = copy("done")
     layout = _layout(workspace, config)
-    holder = f"gex sync run {workspace.root}"
+    holder = f"gex sync run --abandon {workspace.root}"
 
     with hold(layout.lock, shared=False, holder=holder):
         began = time.monotonic()
@@ -418,11 +421,19 @@ def test_a_command_that_holds_the_lock_alone_is_working_and_status_does_not_wait
     assert found["working_now"] is True
     # The store, which the command is writing, is not read.
     assert found["run"]["name"] is found["runs_since_last_done"] is None
+    # The holder is named by its command, without its options or workspace.
     (held_by,) = found["held_by"]
-    assert held_by.startswith(f"{holder} (process {os.getpid()}, since ")
+    assert held_by == {
+        "command": "gex sync run",
+        "pid": os.getpid(),
+        "since": held_by["since"],
+    }
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", held_by["since"])
     lines = status.status_lines(found)
-    assert any(line.startswith("State: a gex sync command works") for line in lines)
-    assert any(holder in line for line in lines)
+    assert lines[1] == (
+        f"State: a gex sync command works on this data folder now: gex sync run"
+        f" (process {os.getpid()}, since {held_by['since']})."
+    )
     # A reader such as gex extract holds the lock shared: no sync command works.
     with hold(layout.lock, shared=True, holder="gex extract /made/up/workspace"):
         found = _read(workspace, config)
@@ -445,7 +456,7 @@ def test_a_command_that_takes_the_lock_while_the_store_is_read_is_working(
 
     with contextlib.ExitStack() as later:
 
-        def a_run_begins(*arguments: Any) -> str | None:
+        def a_run_begins(*arguments: Any) -> tuple[str | None, bool]:
             later.enter_context(hold(layout.lock, shared=False, holder="gex sync run"))
             if fails:
                 raise sqlite3.OperationalError(
@@ -459,7 +470,7 @@ def test_a_command_that_takes_the_lock_while_the_store_is_read_is_working(
             found = _read(workspace, config)
 
     assert (found["state"], found["next_action"]) == ("working", "wait")
-    assert found["held_by"][0].startswith("gex sync run (process ")
+    assert found["held_by"][0]["command"] == "gex sync run"
     assert found["run"]["name"] is None
     assert _keys(found) == list(KEYS)
 
@@ -1064,24 +1075,28 @@ def test_a_store_with_no_run_yet_is_no_run_yet(tmp_path: Path) -> None:
     assert found["configured_not_in_last_done"] is None
 
 
-def test_why_names_no_option_even_in_the_first_sentence_of_a_stop(
+def test_a_stop_that_names_an_option_in_its_first_sentence_shows_none(
     copy: Callable[[str], tuple[Workspace, RunConfig]],
 ) -> None:
     workspace, config = copy("stopped-at-plan")
-    found = _read(workspace, config)
     for option in DANGEROUS:
-        found["run"]["stop_words"] = f"made up: give gex sync run {option} to go on"
+        with Store(_layout(workspace, config).store) as store:
+            store.add_event(
+                2,
+                "stopped",
+                f"in phase plan, SyncStop: made up: give gex sync run {option} to go"
+                " on. Then more",
+                now=utc_text(NOW + HOUR),
+            )
 
-        (why,) = [
-            line for line in status.status_lines(found) if line.startswith("Why:")
-        ]
+        found = _read(workspace, config)
 
-        assert why == (
-            "Why: SyncStop: made up: give gex sync run; the report gives the rest."
-        )
+        assert found["run"]["stop_words"] == "made up: give gex sync run"
+        shown = json.dumps(found) + "\n".join(status.status_lines(found))
+        for each in DANGEROUS:
+            assert each not in shown
 
 
-@needs_permissions
 def test_status_reads_a_folder_it_cannot_write_as_one_it_can(
     copy: Callable[[str], tuple[Workspace, RunConfig]],
 ) -> None:
@@ -1178,7 +1193,9 @@ def _in_state(
         states.run_once(workspace, config, states.now_site(clock), clock, abandon=True)
     if state == "working":
         lock = _layout(workspace, config).lock
-        with hold(lock, shared=False, holder="gex sync run made-up"):
+        with hold(
+            lock, shared=False, holder=f"gex sync run --abandon {workspace.root}"
+        ):
             return _read(workspace, config)
     return _read(workspace, config)
 
@@ -1202,10 +1219,9 @@ def test_status_names_no_option_that_carries_out_or_ends_a_run(
 ) -> None:
     found = _in_state(state, copy, tmp_path)
 
-    text = "\n".join(status.status_lines(found))
+    shown = json.dumps(found) + "\n".join(status.status_lines(found))
     for option in DANGEROUS:
-        assert option not in text
-        assert option not in found["next"]
+        assert option not in shown
 
 
 def test_the_readme_lists_every_key_of_the_json() -> None:

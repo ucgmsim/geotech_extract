@@ -14,10 +14,11 @@ leaves its note behind; a refusal passes over the notes of processes that
 have ended, and removes them. The notes assume that every holder runs on
 this machine: a process id means nothing elsewhere.
 
-:func:`held_alone` only looks: it tells whether one holds the lock alone at
-this instant, and who, for ``gex sync status``. It opens the lock file for
-reading only, and makes, writes and removes nothing, so that an account that
-may read a sync's folder but not write in it can ask.
+:func:`held_alone` looks, for ``gex sync status``: it tells whether one
+holds the lock alone at this instant, and who. It opens the lock file for
+reading only, holds the lock shared for an instant, without waiting, and
+makes, writes and removes nothing, so that an account that may read a sync's
+folder but not write in it can ask.
 """
 
 import fcntl
@@ -45,8 +46,8 @@ class LockHeldError(RuntimeError):
 
 
 @dataclass(frozen=True)
-class _Note:
-    """What a holder of a lock says of itself.
+class Note:
+    """What a holder of a lock says of itself, in its note beside the lock.
 
     Parameters
     ----------
@@ -124,7 +125,7 @@ def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None
         os.close(descriptor)
 
 
-def held_alone(path: Path) -> list[str] | None:
+def held_alone(path: Path) -> list[Note] | None:
     """Tell, without waiting and without writing, whether one holds a lock alone.
 
     The lock file is opened for reading only, without following a symbolic
@@ -144,11 +145,11 @@ def held_alone(path: Path) -> list[str] | None:
 
     Returns
     -------
-    list[str] or None
+    list of Note or None
         None if the lock file is not there, or the lock is not held alone.
-        Otherwise the words of each holder whose process is alive, its
-        process id and since when it holds the lock, in the order they took
-        it; an empty list if the holder left no note.
+        Otherwise the note of each holder whose process is alive (its words,
+        its process id and since when it holds the lock), in the order they
+        took it; an empty list if the holder left no note.
 
     Raises
     ------
@@ -164,38 +165,11 @@ def held_alone(path: Path) -> list[str] | None:
         try:
             fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
-            return _holders_alive(_notes_folder(path))
+            return _holders(_notes_folder(path), remove_dead=False)
         # Granted: closing the file, below, lets it go.
         return None
     finally:
         os.close(descriptor)
-
-
-def _holders_alive(folder: Path) -> list[str]:
-    """Read, without removing any, the notes of the holders whose process is alive.
-
-    Parameters
-    ----------
-    folder : Path
-        The folder of the notes; it may be absent.
-
-    Returns
-    -------
-    list[str]
-        For each such holder, ``<its words> (process <id>, since <time>)``,
-        in the order they took the lock. Notes that cannot be read, and those
-        of processes that have ended, are passed over and left as they are.
-    """
-    alive: list[_Note] = []
-    for path in sorted(folder.glob("*.json")):
-        note = _read_note(path)
-        if note is not None and _process_exists(note.pid):
-            alive.append(note)
-    alive.sort(key=lambda note: (note.since, note.pid, note.holder))
-    words = []
-    for note in alive:
-        words.append(f"{note.holder} (process {note.pid}, since {note.since})")
-    return words
 
 
 def _mode(shared: bool) -> str:
@@ -264,7 +238,7 @@ def _refusal(path: Path, *, shared: bool) -> str:
     str
         The words of the refusal.
     """
-    present = _present_holders(_notes_folder(path))
+    present = _holders(_notes_folder(path), remove_dead=True)
     if present:
         held_by = "; ".join(
             f"{note.holder} (process {note.pid}, since {note.since})"
@@ -277,39 +251,43 @@ def _refusal(path: Path, *, shared: bool) -> str:
     )
 
 
-def _present_holders(folder: Path) -> list[_Note]:
+def _holders(folder: Path, *, remove_dead: bool) -> list[Note]:
     """Read the notes of the holders whose process is alive.
 
-    Notes that cannot be read are passed over and left; those of processes
-    that have ended are passed over and removed, if they can be.
+    Notes that cannot be read are passed over and left. Those of processes
+    that have ended are passed over too; a refusal removes them, if it can,
+    and :func:`held_alone`, which writes nothing, leaves them.
 
     Parameters
     ----------
     folder : Path
         The folder of the notes; it may be absent.
+    remove_dead : bool
+        True to remove the notes of processes that have ended.
 
     Returns
     -------
-    list of _Note
+    list of Note
         The notes, in the order their holders took the lock.
     """
-    present: list[_Note] = []
+    present: list[Note] = []
     for path in sorted(folder.glob("*.json")):
         note = _read_note(path)
         if note is None:
             continue
         if not _process_exists(note.pid):
-            # A refusal is not to fail on tidying, such as in a folder of
-            # another user.
-            with suppress(OSError):
-                path.unlink()
-                _logger.debug("removed %s: process %d has ended", path, note.pid)
+            if remove_dead:
+                # A refusal is not to fail on tidying, such as in a folder of
+                # another user.
+                with suppress(OSError):
+                    path.unlink()
+                    _logger.debug("removed %s: process %d has ended", path, note.pid)
             continue
         present.append(note)
     return sorted(present, key=lambda note: (note.since, note.pid, note.holder))
 
 
-def _read_note(path: Path) -> _Note | None:
+def _read_note(path: Path) -> Note | None:
     """Read a holder's note.
 
     Parameters
@@ -319,7 +297,7 @@ def _read_note(path: Path) -> _Note | None:
 
     Returns
     -------
-    _Note or None
+    Note or None
         The note, or None if it is gone or does not hold a holder's words, a
         process id and a time.
     """
@@ -338,7 +316,7 @@ def _read_note(path: Path) -> _Note | None:
         or not 0 < pid <= _LARGEST_PROCESS_ID
     ):
         return None
-    return _Note(holder=holder, pid=pid, since=since)
+    return Note(holder=holder, pid=pid, since=since)
 
 
 def _process_exists(pid: int) -> bool:
