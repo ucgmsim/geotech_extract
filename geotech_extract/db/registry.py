@@ -586,13 +586,13 @@ class Registry:
         """
         candidates = set(self._held_before.values())
         reached = {build: self._builds_after(build) for build in self._known_after}
-        if any(build in later for build, later in reached.items()):
+        order_goes_round = any(build in later for build, later in reached.items())
+        if order_goes_round:
             return max(candidates)
-        latest = [
-            build
-            for build in candidates
-            if not reached.get(build, set()) & (candidates - {build})
-        ]
+        latest = []
+        for build in candidates:
+            if not reached.get(build, set()) & (candidates - {build}):
+                latest.append(build)
         return max(latest or candidates)
 
     def standing(self, database: Path) -> Standing:
