@@ -545,11 +545,18 @@ gex restore-registry "$LAST"
 
 ## What to hand over, and what never leaves the group
 
+Each file that a build leaves in `$NEW/databases/` and `$NEW/reports/`
+is named in one of the two lists below.
+
 Hand over, from `$NEW/databases/`:
 
 - `curated.db` and `site_context.db`, together; or `combined.db`, which
   holds both in one file. This is the data to use. Each file describes
   itself in its tables `data_dictionary`, `vocabulary` and `build_info`.
+- The table `id_registry` inside these databases goes with them: it is
+  part of the data. It is a copy of the registry of ids as of this build,
+  and gives, for each id, the record and the reading it stands for. Its
+  `data_dictionary` describes it.
 - If asked: `$NEW/reports/record_summary.csv`, with one row for each record
   of the catalog.
 - If asked: the Vs30 estimates (`vs30_estimates.db`, or
@@ -557,17 +564,21 @@ Hand over, from `$NEW/databases/`:
   database.
 - To people who used the old single database: the page
   [Moving from the old database](../migrating-from-the-old-shape.md).
-- Only to a person who wants to check a decision of curation, and say so:
-  `as_extracted.db` and the files of `$NEW/reports/curation/`. They are
-  not the data to use.
+- `as_extracted.db` and the files of `$NEW/reports/curation/`: only to a
+  person who asks why curation merged, folded or kept something. Say
+  that they are not the data to use. They never go with the databases to
+  everyone.
 
 Never hand over these. They never leave the group:
 
 - The sync's folder, `<root>/nzgd/`. The mirror and the archive hold
   NZGD's files, and the reports among them hold personal data. The store
   and the catalog are the sync's own records.
-- The registry of ids. It is not data. Every later build needs it, to
-  give each record and test the same id again.
+- The file of the registry of ids, `<root>/nzgd/state/id_registry.db`,
+  and its dated copies (step 15). The databases already hold its ids, in
+  the table `id_registry`. The file is the tool of the builds: a build
+  made with a copy of it elsewhere, or a copy put back here later, gives
+  the same ids to other tests. Every later build here reads it.
 - The `results/` folder of a workspace. The databases are made from it;
   it is not the data.
 - The API key. It goes in no file and no message.
