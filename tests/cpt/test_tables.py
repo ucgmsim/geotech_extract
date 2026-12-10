@@ -1680,3 +1680,34 @@ def test_the_column_of_each_quantity(
             "listed" if listed else "unlisted",
             *(c.index for c in by_quantity.values()),
         ) == chosen
+
+
+def test_of_two_headers_that_give_no_table_the_reason_of_the_upper_is_kept() -> None:
+    # The upper header has no rows of numbers under it. The lower one, far
+    # below, names no sleeve friction. Each is tried, from the top: the reason
+    # stored is that of the first tried.
+    grid = [
+        ["Depth (m)", "qc (MPa)", "fs (MPa)"],
+        *[["a note"] for _ in range(10)],
+        ["Depth (m)", "qc (MPa)"],
+        *_data(2),
+    ]
+
+    found = _no_table(grid)
+
+    assert (found.reason, found.names_row) == (tables.NO_DATA, 0)
+
+
+def test_of_two_rows_that_name_as_many_quantities_the_upper_is_shown() -> None:
+    # No row names two of the depth, the cone resistance and the sleeve
+    # friction, so no row is a header. Two rows name one quantity each: the
+    # reason shows the upper one.
+    grid = [["Project", "A road"], ["Depth (m)", "x"], ["qc (MPa)", "y"], *_data(2)]
+
+    found = _no_table(grid)
+
+    assert (found.reason, found.names_row, found.header) == (
+        tables.NO_NAMES,
+        1,
+        ("Depth (m)", "x"),
+    )
