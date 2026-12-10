@@ -1737,14 +1737,11 @@ def _each_test_once(spt_table: pd.DataFrame) -> tuple[list[results.SptTest], int
         stated = [_what_it_states(stored[at]) for at in rows]
         # The first test that states each value that any test of the place
         # states, and states it as they do, is kept.
-        kept = next(
-            (
-                place
-                for place, values in enumerate(stated)
-                if all(_states_all_of(values, other) for other in stated)
-            ),
-            None,
-        )
+        kept = None
+        for place, values in enumerate(stated):
+            if all(_states_all_of(values, other) for other in stated):
+                kept = place
+                break
         if kept is None:
             continue
         left_out.update(at for place, at in enumerate(rows) if place != kept)
