@@ -1536,6 +1536,13 @@ def build_databases(
         if any(provenance.of_other_code(each, made.git_commit) for each in stated)
         else made.git_commit
     )
+    # What the extraction was run with: each section of the parameters that
+    # a stage is run with. Curation records its own settings with its run.
+    run_with = {}
+    for stage in _STAGES:
+        for section in stage.settings:
+            if section in config.parameters:
+                run_with[section] = config.parameters[section]
     info = schema.BuildInfo(
         build_id=f"{made.made_at}-{made.git_commit[:7]}",
         package_version=made.package_version,
@@ -1544,19 +1551,7 @@ def build_databases(
         catalog=(
             f"{layout.record_index.name} sha256:{sha256_file(layout.record_index)}"
         ),
-        # What the extraction was run with: curation records its own
-        # settings with its run.
-        settings=canonical_json(
-            {
-                "source": config.source,
-                "parameters": {
-                    section: config.parameters[section]
-                    for stage in _STAGES
-                    for section in stage.settings
-                    if section in config.parameters
-                },
-            }
-        ),
+        settings=canonical_json({"source": config.source, "parameters": run_with}),
     )
     try:
         if not being_begun(registry):
