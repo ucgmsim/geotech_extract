@@ -1,11 +1,34 @@
 # geotech_extract
 
+**New here? Start with [docs/README.md](docs/README.md).** It tells you
+which page to read for your task. This README is the reference: it
+describes every command, rule and table.
+
 Tools for extracting Cone Penetration Test (CPT) traces, borehole and SPT
 data, measured velocity profiles and flat dilatometer tests from heterogeneous
 investigation source files (XLS, XLSX, CSV, TXT, AGS and PDF) into
 standardised SQLite databases. The package is not tied to one data
 provider: the [New Zealand Geotechnical Database](https://www.nzgd.org.nz/)
 is one supported data source, and a plain folder of files is another.
+
+## Contents
+
+- [Status](#status)
+- [Usage](#usage): the commands of a build and `config.toml`; then how each
+  kind of data is read, in this order: CPT traces, the values beside a
+  trace, boreholes from AGS files, boreholes from PDF logs, velocity
+  profiles, dilatometer tests; then the statements of each step.
+- [Keeping a mirror of NZGD](#keeping-a-mirror-of-nzgd): the sync.
+  - [Checking held files against NZGD's file store](#checking-held-files-against-nzgds-file-store)
+- [The databases](#the-databases): the files of a build, and which to use.
+  - [Ids](#ids)
+  - [What curation decides](#what-curation-decides)
+  - [Reading the databases](#reading-the-databases)
+  - [Vs30 estimates (optional)](#vs30-estimates-optional)
+  - [The summary and the reports](#the-summary-and-the-reports)
+  - [Earlier versions](#earlier-versions)
+- [Development](#development)
+- [Licence](#licence)
 
 ## Status
 
@@ -1237,7 +1260,9 @@ They are of one build: `build_info.build_id` is the same in each.
   `soil_layer`, `soil_layer_type` and `density_layer`), a measured
   velocity profile (`velocity_profile`, `velocity_reading`) and a flat
   dilatometer test (`dilatometer`, `dilatometer_reading`), each under its
-  record (`record`). This is the database to use.
+  record (`record`). This is the database to use, and the one to hand
+  over: with `site_context.db` beside it, or in one file with it,
+  `combined.db` (below).
 - `as_extracted.db` holds every reading of every file, before anything was
   merged or left out, under the same ids. It is there to check a decision.
 - `site_context.db` holds the names of each record's place
@@ -1246,8 +1271,10 @@ They are of one build: `build_info.build_id` is the same in each.
   each model). It joins to the others by `record_id`.
 
 `gex combine` makes one file of the curated database and the site context
-(`databases/combined.db`, or the file given with `--output`), for handing
-on; it never writes over a file.
+(`databases/combined.db`, or the file given with `--output`). It holds the
+tables of both, with the site context's rows of the records that
+`curated.db` holds: it is the curated database to use, in one file with its
+site context, for whoever wants one file. It never writes over a file.
 
 Each file describes itself. `data_dictionary` has the unit and a sentence
 for every column, `vocabulary` lists every word that a column of words can
