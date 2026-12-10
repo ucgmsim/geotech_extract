@@ -82,11 +82,11 @@ that a build no longer finds is retired. What to do when a build refuses is in
      looked up in either.
 7. **A registry is never begun anew, and is written before the database.** A build with no
    registry is refused. Beside a database it is refused even with `--first-build`, and its words
-   say to make the registry again. Elsewhere `--first-build` begins a new registry: that is
-   right only where no registry exists for the data yet, as in the practice workspace. On the
-   real data the refusal means that the registry is lost or `root` is wrong: do not give the
-   option, and read [The registry of ids is
-   missing](../tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing). A first build
+   say to stop and tell the person who looks after the data, then how the registry is made
+   again. Elsewhere `--first-build` begins a new registry: that is right only where no registry
+   exists for the data yet, as in the practice workspace. On the real data the refusal means
+   that the registry is lost or `root` is wrong: do not give the option, and read [The registry
+   of ids is missing](../tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing). A first build
    with a registry is refused. A build beside a database checks that the registry holds what
    that database holds, and refuses one that is behind it or disagrees with it. A registry that
    this account cannot write is refused at once, before any work.

@@ -894,7 +894,9 @@ number, a name or a path.
 - `a database is at <path> and no registry of ids at <path>`: the build of
   the new workspace already ended once, so it has one.
 
-Both messages name `gex restore-registry`. The first names it with
+Both messages say first to stop and tell the person who looks after the
+data: the registry is lost, or the configuration names the wrong place.
+Both name `gex restore-registry`. The first names it with
 `<workspace of the last build>`, because the new workspace has no
 database to make the registry from. The first also ends by naming the
 option that begins a new registry: on the real data it is wrong. Do
