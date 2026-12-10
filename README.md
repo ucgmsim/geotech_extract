@@ -272,8 +272,11 @@ level`, `SWL`, `predrill depth`, `cone area ratio`, `termination reason`,
 ...) and is the whole of its cell, apart from its case and a closing colon,
 and in the place that goes with a label: the next filled cell to its right,
 the cell under it, or after it in its own cell (`Predrill: 1.2 m`). Free
-text is read only under a label of remarks (`comments`, `remarks`, `notes`,
-...). There a number is a groundwater level only where it follows a word
+text is read under a label of remarks (`comments`, `remarks`, `notes`,
+...), in the place of a level's value (`SWL | collapsed at 1.7 m`), and in
+a cell under no label that is, as a whole, one sentence that gives an
+estimated or assumed level (`Groundwater level estimated to be at 1.8 m`).
+In a remark a number is a groundwater level only where it follows a word
 for the water directly, or with a joining word between (`SWL 1.3 m`, `GWL
 dipped at 2.1 m`, `water level @ 0.9 m`), in the same sentence, and the
 sentence does not say that no level was got ("not measured", "unable to
@@ -305,8 +308,10 @@ one of:
 
 A cell of origin is read by the words in it, and belongs to the level that
 stands in the same place from its own label: beside the levels of two
-pushes stand two origins. An origin of `unknown` leaves the level `stated`;
-a level whose origin is not understood is refused.
+pushes stand two origins. An origin of `unknown` gives no level
+(`not given`): the program that writes it puts the depth of the hole in
+the level's field. An origin such as `n/a` leaves the level `stated`; a
+level whose origin is not understood is refused.
 
 Where a sheet gives no level, the finding says why: `not given` (the field
 is empty, or says `not measured`, or holds what a logging program left in
