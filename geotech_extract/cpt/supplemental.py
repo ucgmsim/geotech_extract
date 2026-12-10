@@ -1644,27 +1644,29 @@ class _Reader:
         collapsed = labels.COLLAPSE.search(words) is not None
         collapse = _collapse_depth(words, alone) if collapsed else None
         if collapse is not None:
-            self._add(COLLAPSE_DEPTH, collapse[0], labels.STATED, at, collapse[1])
-        dry = (
-            labels.NOT_ENCOUNTERED_WORDS
-            if alone
-            else labels.NOT_ENCOUNTERED_IN_A_REMARK
-        ).search(words) is not None
+            collapse_metres, collapse_note = collapse
+            self._add(COLLAPSE_DEPTH, collapse_metres, labels.STATED, at, collapse_note)
+        if alone:
+            dry_words = labels.NOT_ENCOUNTERED_WORDS
+        else:
+            dry_words = labels.NOT_ENCOUNTERED_IN_A_REMARK
+        dry = dry_words.search(words) is not None
         level = None if dry else _level_in_words(words, alone)
-        if level is not None and level[0][0] == 0:
-            self._not_given(GROUNDWATER_LEVEL, at, ZERO_NOT_MEASURED)
-        elif level is not None:
-            said = level[1]
-            stated = (
-                labels.ESTIMATED
-                if labels.SAYS_ESTIMATED.search(said)
-                else labels.ASSUMED
-                if labels.SAYS_ASSUMED.search(said)
-                else labels.MEASURED
-                if labels.SAYS_MEASURED.search(said)
-                else kind
-            )
-            self._add(GROUNDWATER_LEVEL, level[0][0], stated, at, level[0][1])
+        if level is not None:
+            (metres, note), said = level
+            if metres == 0:
+                self._not_given(GROUNDWATER_LEVEL, at, ZERO_NOT_MEASURED)
+            else:
+                # The words of the level may say how it was found.
+                if labels.SAYS_ESTIMATED.search(said):
+                    stated = labels.ESTIMATED
+                elif labels.SAYS_ASSUMED.search(said):
+                    stated = labels.ASSUMED
+                elif labels.SAYS_MEASURED.search(said):
+                    stated = labels.MEASURED
+                else:
+                    stated = kind
+                self._add(GROUNDWATER_LEVEL, metres, stated, at, note)
         elif dry:
             self._add(
                 GROUNDWATER_LEVEL,
