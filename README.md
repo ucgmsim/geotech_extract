@@ -1838,12 +1838,15 @@ registry is written by the account that owns it.
   the same readings. A build that would retire more than one in twenty of
   the ids of a kind is refused, since so many readings gone at once mean
   extraction results that are not whole;
-  `--allow-mass-retirement` lets it through. What a build would retire is
-  counted of the ids that the last build held, also where that build let go
-  of more ids than it held. The last build is the one known to have come
-  after the others, whatever the clocks said: a build that last held an id
-  another gave came after it. Of builds that never held each other's ids,
-  it is the latest by its id, which begins with the time of the build.
+  `--allow-mass-retirement` lets it through. That is right only when those
+  tests have truly left the source: the tests the build does not find leave
+  its databases, and their ids are listed as retired. What a build would
+  retire is counted of the ids that the last build held, also where that
+  build let go of more ids than it held. The last build is the one known
+  to have come after the others, whatever the clocks said: a build that
+  last held an id another gave came after it. Of builds that never held
+  each other's ids, it is the latest by its id, which begins with the time
+  of the build.
   Where the registry holds two builds each before the other (only a
   registry edited by hand, or two made one, can), its order is not used:
   the latest build id of all is the last build.
@@ -1942,10 +1945,10 @@ its temporary names goes with the next run, which removes it at its start.
   A sounding's trace contradicts a stated predrill depth where at least
   half of its readings more than 0.1 m above the depth (of those with a
   cone resistance) read more than 1 MPa, firm ground where a hole should
-  be, or where its deepest reading lies less than 0.1 m below the depth, or
-  above it. A trace with no reading above the depth, with weak or little
-  resistance above it (an open hole, loose fill), or with no cone
-  resistance there, does not contradict it. A sheet that itself states a 0 and a depth is
+  be, or where its deepest reading does not reach 0.1 m below the depth. A
+  trace with no reading above the depth, with weak or little resistance
+  above it (an open hole, loose fill), or with no cone resistance there,
+  does not contradict it. A sheet that itself states a 0 and a depth is
   judged by its own trace, and a sheet of values by the sounding of its
   file it is weighed with (the one its name ties it to, whether it stands
   or not, else the first of the file that stands, or the first of the file

@@ -239,10 +239,11 @@ read.resolve_record(con, 2)
   20,000,001, `borehole_id` at 30,000,001 and `velocity_profile_id` at
   40,000,001, so an id says what it is of. A reading has the same id in
   every build and in both databases; an id that is retired is never given
-  again. The old `cpt_id` and `spt_id` were renumbered by every build: do
-  not carry them over. The file of old ids against new ones that comes with
-  the first build of the new shape translates the ids of the last old
-  database.
+  to another reading: the same reading takes it again if a later build
+  finds it again. The old `cpt_id` and `spt_id` were renumbered by every
+  build: do not carry them over. The file of old ids against new ones that
+  comes with the first build of the new shape translates the ids of the
+  last old database.
 - **A record is known by `source` and `source_record_id`.** The number of
   the record at NZGD is `source_record_id`, as text, where `source` is
   `nzgd`.
