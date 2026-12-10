@@ -257,14 +257,16 @@ def depth_scales(lines: Sequence[TextLine]) -> list[DepthScale]:
     ]
     of_columns: list[list[tuple[float, float]]] = []
     with_strays: list[list[tuple[float, float]]] = []
-    for place in (
-        lambda line: line.x0,
-        lambda line: (line.x0 + line.x1) / 2,
-        lambda line: line.x1,
-    ):
-        for column in _columns(
-            [(place(line), line.middle, value) for line, value in numbers]
-        ):
+    # The labels of a scale may line up by their left ends, their middles or
+    # their right ends: the numbers are put into columns each way, in that
+    # order.
+    by_left_ends = [(line.x0, line.middle, value) for line, value in numbers]
+    by_middles = [
+        ((line.x0 + line.x1) / 2, line.middle, value) for line, value in numbers
+    ]
+    by_right_ends = [(line.x1, line.middle, value) for line, value in numbers]
+    for placed in (by_left_ends, by_middles, by_right_ends):
+        for column in _columns(placed):
             found = _labels_on_one_line(column)
             if found is not None and found.labels not in of_columns:
                 of_columns.append(found.labels)
@@ -281,20 +283,21 @@ def depth_scales(lines: Sequence[TextLine]) -> list[DepthScale]:
     best = scales[0]
     # A log may carry a second column that counts from another datum (a
     # level, or a depth below a mark above the ground): it is drawn like the
-    # depths, and has greater numbers.
+    # depths, and has greater numbers. So a scale drawn like the best one,
+    # with at least half its labels, as sure, and with numbers less by
+    # _ANOTHER_DATUM_M or more, may be the depths below the ground.
+    may_be_from_the_ground = [best]
+    for scale in scales[1:]:
+        if (
+            _are_drawn_alike(scale, best)
+            and 2 * scale.labels >= best.labels
+            and _is_not_a_chance(scale) >= _is_not_a_chance(best)
+            and best.depth(0.0) - scale.depth(0.0) >= _ANOTHER_DATUM_M
+        ):
+            may_be_from_the_ground.append(scale)
+    # Of those, the one that begins shallowest, then the one with more labels.
     from_the_ground = min(
-        (
-            scale
-            for scale in scales
-            if scale is best
-            or (
-                _are_drawn_alike(scale, best)
-                and 2 * scale.labels >= best.labels
-                and _is_not_a_chance(scale) >= _is_not_a_chance(best)
-                and best.depth(0.0) - scale.depth(0.0) >= _ANOTHER_DATUM_M
-            )
-        ),
-        key=lambda scale: (scale.shallowest, -scale.labels),
+        may_be_from_the_ground, key=lambda scale: (scale.shallowest, -scale.labels)
     )
     return [
         from_the_ground,
