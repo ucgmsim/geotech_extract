@@ -13,8 +13,12 @@ sounding. [Trace a value](../tasks/trace-a-value.md#9-a-decision-of-curation) fo
 
 ## The rules, and why
 
-1. **Three databases, each for one use.** `curated.db` has one row for each physical test: it
-   is the one to use. `as_extracted.db` holds every reading of every file, under the same ids.
+1. **Three databases, each for one use.** `curated.db` aims at one row for each physical test:
+   it is the one to use. Curation does not see every copy, so some tests stand twice there: a
+   copy of a sounding within its record, one borehole in two versions of its log, and a velocity
+   profile or a dilatometer test that two records hold (see [What it cannot
+   do](#what-it-cannot-do)). `as_extracted.db` holds every reading of every file, under the same
+   ids.
    `site_context.db` holds the place names and model values of the records.
    - **Why:** a plain query must not count a test twice, nor need a filter; anyone can check a
      decision. Place names and model values come from others' maps: a new map must not force a
