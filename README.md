@@ -67,6 +67,12 @@ ids; see [Ids](#ids). The databases are described under
 database will find what moved where in
 [docs/migrating-from-the-old-shape.md](docs/migrating-from-the-old-shape.md).
 
+`gex --version` prints the version of the package. `gex init` writes a
+starter `config.toml` only where the workspace has none; with
+`--source <name>` it names that source in it (`local` if not given; letters,
+digits, `_`, `.` and `-` only). `gex extract --workers <n>` sets how many
+processes a stage runs at once; without it, each stage has its own number.
+
 `config.toml` names the data source and, under `[source]`, where its files are
 (`files_dir`, with one sub-folder per record), its catalog of records
 (`investigation_catalog`) and its registry of ids (`id_registry`; see

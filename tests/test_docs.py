@@ -1221,6 +1221,36 @@ def test_a_gex_command_of_a_guide_is_known() -> None:
     assert not problems, "\n".join(problems)
 
 
+def test_every_gex_command_and_option_is_in_the_readme() -> None:
+    """Each command of gex, and each of its long options but --help, is in the README.
+
+    The rule of the repository says that a new option goes into the README:
+    this holds it. A command is found as ``gex <its words>``, and an option
+    as itself, anywhere in the README. A hidden command is passed over.
+    """
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    missing = []
+    commands = [([], get_command(app))]
+    while commands:
+        words, command = commands.pop()
+        if command.hidden:
+            continue
+        name = " ".join(["gex", *words])
+        if words and not re.search(rf"{re.escape(name)}(?![\w-])", readme):
+            missing.append(name)
+        for parameter in command.params:
+            for option in (*parameter.opts, *parameter.secondary_opts):
+                if option == "--help" or not option.startswith("--"):
+                    continue
+                if not re.search(rf"(?<![\w-]){re.escape(option)}(?![\w-])", readme):
+                    missing.append(f"{name} {option}")
+        if isinstance(command, TyperGroup):
+            commands.extend(
+                ([*words, word], each) for word, each in command.commands.items()
+            )
+    assert not missing, "not in README.md: " + ", ".join(sorted(missing))
+
+
 def test_a_practice_command_of_a_guide_is_known() -> None:
     """A practice command names a module of the tests, and that module takes its words.
 
