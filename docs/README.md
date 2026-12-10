@@ -53,6 +53,8 @@
   - [Boreholes from PDF logs](methods/boreholes-from-pdf-logs.md)
   - [Velocity profiles](methods/velocity-profiles.md)
   - [Dilatometer tests](methods/dilatometer-tests.md)
+  - [Curation](methods/curation.md)
+  - [The ids](methods/the-ids.md)
   - [Vs30 estimates](methods/vs30.md)
   - [The sync's safeguards](methods/the-syncs-safeguards.md)
 - [Changing the code](changing-the-code.md): set up, run the tests, and
