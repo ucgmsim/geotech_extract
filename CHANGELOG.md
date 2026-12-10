@@ -655,9 +655,9 @@ Changes that alter what the package produces or how it is used.
   - The third (a group without the record's hole) now says that the group
     names another hole, or other holes, but not the record's own, and that
     the record gets no rows from it. It no longer prints the record's hole,
-    which is written in the file and is part of the investigation name: it
-    says that the record's row of `results/spt/ags_log.csv` names it under
-    `matched_LOCA_ID`.
+    which is written in the file and is often part of the investigation
+    name: it says that the record's row of `results/spt/ags_log.csv` names
+    it under `matched_LOCA_ID`.
   - `No SPT ISPT_MAIN or ISPT_NVAL values found in <file>, creating empty
     SPT measurements` is now `Record <id>: no SPT test is kept from its AGS
     file`, with the headings that would have given one. It says that the
