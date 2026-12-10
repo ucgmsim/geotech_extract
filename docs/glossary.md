@@ -80,8 +80,8 @@ Also written as: `[source]` and its `name` in `config.toml`; the column
 ### NZGD
 
 The New Zealand Geotechnical Database. It lists investigations, each with
-its files. The sync asks NZGD's API for the list, and fetches the files
-from NZGD's file store.
+its files. The sync asks NZGD's [API](#api) for the list, and fetches the
+files from NZGD's file store.
 
 Also written as: `nzgd` (the name of the source in `config.toml`).
 

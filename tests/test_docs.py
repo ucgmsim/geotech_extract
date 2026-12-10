@@ -392,6 +392,11 @@ def _problem_with(words: list[str], whole: bool) -> str | None:
         What is wrong with the command; None if ``gex`` accepts it.
     """
     words = list(words)
+    # get_command gives the command that typer makes of the app, as click,
+    # the library under typer, sees it. gex and gex sync are groups
+    # (TyperGroup): their .commands maps the name of each command under them
+    # to that command. make_context reads the words as the command would,
+    # and raises the error gex would print, without running anything.
     command = get_command(app)
     path = ["gex"]
     while isinstance(command, TyperGroup) and words and words[0] in command.commands:
