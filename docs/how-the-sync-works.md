@@ -101,8 +101,9 @@ refuse until a person finishes or ends it with that earlier version. See
 `geotech_extract/sync/model.py::KIND_BASELINE` and
 `geotech_extract/sync/model.py::adoption_left`.
 
-A verify waits for an unfinished run, but a run does not wait for a
-verify (`geotech_extract/sync/common.py::refuse_while_another_waits`).
+A verify is refused while a run has not ended; a run is never refused
+because of a verify
+(`geotech_extract/sync/common.py::refuse_while_another_waits`).
 
 ## 2. The phases
 
@@ -483,7 +484,7 @@ record, so they are logged at level DEBUG, and `run.log` leaves them out:
 | `stopped` | `geotech_extract/sync/common.py` | A call stopped. Its words: `in phase <phase>, <Class>: <words>`. |
 | `stopped at record` | `geotech_extract/sync/stops.py` | A record stopped the run, the first time (section 6). |
 | `abandoned by hand` | `geotech_extract/sync/common.py` | `--abandon` ended the run. |
-| `fetched`, `not fetched`, `links not had`, `empty blob`, `links asked again` | `geotech_extract/sync/fetch.py` | What happened to each file to fetch, and to the links of each record. |
+| `fetched`, `not fetched`, `links not had`, `empty blob`, `links asked again` | `geotech_extract/sync/fetch.py`; `links not had` also `geotech_extract/sync/verify.py` | What happened to each file to fetch, and to the links of each record. |
 | `the same as its blob`, `upload as it was`, `differs from its blob`, `blob not had`, `no link`, `held file missing` | `geotech_extract/sync/check.py` | A held file was checked against its blob. |
 | `fetched file lost`, `archived copy differs`, `record held back` | `geotech_extract/sync/apply_run.py` | The look before the apply found a problem. |
 | `ring broken`, `manifest mended` | `geotech_extract/sync/apply.py` | The engine moved a ring of renames aside, or mended the manifest. |
@@ -608,7 +609,7 @@ one record. Passing records by would only hide them. The same rule holds in
 
 | The promise | How the code keeps it | Tests that pin it |
 | --- | --- | --- |
-| No file of the mirror is deleted or written over without a copy in the archive. | Every move is made by `geotech_extract/fileio.py::move_new`, which refuses a name that exists. A file leaves the mirror only into the archive. The sync removes only two things: an empty folder, and what the sweep clears from staging. | `tests/test_fileio.py::test_move_new_refuses_an_existing_target`, `tests/sync/test_apply.py::test_a_staged_file_is_moved_onto_the_name_of_the_copy_it_replaces`, `tests/sync/test_apply.py::test_an_archive_whose_place_holds_another_file_is_refused_before_any_move`, `tests/sync/test_run_whole.py::test_a_run_carries_out_changes_renames_and_departures` |
+| No file of the mirror is deleted or written over without a copy in the archive. | Every move is made by `geotech_extract/fileio.py::move_new`, which refuses a name that exists. A file leaves the mirror only into the archive. The sync removes only three things: an empty folder, what the sweep clears from staging, and the old name of a file whose move was cut between its link and its unlink (the file stays at its new name). | `tests/test_fileio.py::test_move_new_refuses_an_existing_target`, `tests/sync/test_apply.py::test_a_staged_file_is_moved_onto_the_name_of_the_copy_it_replaces`, `tests/sync/test_apply.py::test_an_archive_whose_place_holds_another_file_is_refused_before_any_move`, `tests/sync/test_run_whole.py::test_a_run_carries_out_changes_renames_and_departures` |
 | A run whose apply has begun can only be finished, and a stop anywhere can be taken up. | `--abandon` and `--plan-only` are refused for it; it is taken up whatever its age and types, with no key; readers of the mirror are refused until it ends. | `tests/sync/test_run_whole.py::test_abandon_is_refused_and_changes_nothing`, `tests/sync/test_run_whole.py::test_a_run_at_its_catalog_refuses_plan_only_and_abandon_and_needs_no_key`, `tests/sync/test_run_whole.py::test_a_run_at_apply_is_taken_up_with_no_key_and_its_own_types`, `tests/sync/test_run_whole.py::test_a_run_killed_anywhere_and_run_again_ends_as_an_untouched_run`, `tests/sync/test_apply.py::test_a_stop_at_any_move_is_taken_up`, `tests/test_cli.py::test_extract_is_refused_while_a_run_of_the_source_is_half_applied`, `tests/sync/test_status.py::test_status_says_what_the_next_run_does` (a run at its apply, 25 hours old) |
 | A refused call changes no run. | Every refusal comes before a row of a run is written (section 3). | `tests/sync/test_run_whole.py::test_the_flag_without_a_plan_written_before_is_refused_and_asks_nothing`, `tests/sync/test_run_whole.py::test_plan_only_on_a_run_at_fetch_is_refused_and_the_run_left_as_it_is`, `tests/sync/test_run_whole.py::test_abandon_is_refused_and_changes_nothing`, `tests/sync/test_run.py::test_a_second_run_while_the_lock_is_held_is_refused`, `tests/sync/test_run.py::test_a_run_is_refused_while_a_baseline_is_unfinished`, `tests/sync/test_status.py::test_a_run_refused_before_it_begins_leaves_status_as_it_was` (no key), `tests/sync/test_run_whole.py::test_a_run_at_its_catalog_refuses_plan_only_and_abandon_and_needs_no_key` (`--abandon` refused at the catalog) |
 | The key is written nowhere. | `geotech_extract/credentials.py::redact` on every event, note, report and line of the log. | `tests/sync/test_run_whole.py::test_nothing_written_holds_a_link_or_the_key`, `tests/sync/test_run.py::test_nothing_written_holds_the_key` |
@@ -752,6 +753,11 @@ changed:
 - `tests/sync/test_apply.py` and `tests/sync/test_apply_run.py`: the moves;
 - `tests/sync/test_status.py`: `gex sync status`;
 - the file named after each module for the rest.
+
+Two files are the exception. After a change of
+`geotech_extract/sync/run.py` or `geotech_extract/sync/take_up.py`, run
+`tests/sync` whole, though it takes over ten minutes: what they decide is
+tested in several files.
 
 ```bash
 uv run pytest tests/sync/test_run_whole.py
