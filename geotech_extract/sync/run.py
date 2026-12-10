@@ -171,6 +171,8 @@ _NOTHING_TO_ABANDON = (
 )
 _SHOWN_IDS = 10
 """How many ids of records the finding of the records that answer names."""
+_RECOVER = "docs/tasks/recover-a-stopped-sync.md"
+"""The recipe that a stop at a plan sends a person to, by its sections."""
 
 
 def run(
@@ -831,7 +833,10 @@ class _Running:
             with it, if the plan is not the one written before (it is written
             now in its place). The run stays at ``PLAN``. The words name the
             plan, its report, the time until which the flag is taken, and
-            the other ways on.
+            the other ways on. Those of the first say, in this order, what the
+            safeguards found, what to read and the two settings to check, the
+            other ways on, and last the flag, with the one case it is right
+            for.
         """
         run_dir = self.layout.run_dir(self.run.name)
         where = (
@@ -868,11 +873,21 @@ class _Running:
                 )
             return
         if found:
+            # What was found, what to read, the two settings that most often
+            # make a plan large, and last the flag with its one case: with a
+            # typo in types, the flag would archive every file of a type.
             raise SyncStop(
                 f"run {self.run.name} stops at its plan, which trips {trips}."
-                f" Nothing was fetched or moved. Read {where}; to carry it out,"
-                f" give {flag}: it takes the run up, makes the plan again from the"
-                f" same listing, and carries it out only if it is this plan. {ways}"
+                f" Nothing was fetched or moved. Read {where}, with section 2 of"
+                f" {_RECOVER}. Check types in config.toml against the newest run"
+                " that ended as done (section 1, step 4 of that page): a typo"
+                " there makes the plan archive every file of a type. Check root in"
+                " config.toml: the line Data folder: of gex sync status must show"
+                " the folder of the real mirror. If either is wrong, fix it, and do"
+                f" not carry this plan out. Other ways on: {ways}. Only if every"
+                f" action of the plan is right, give {flag}: it takes the run up,"
+                " makes the plan again from the same listing, and carries it out"
+                " only if it is this plan (section 3 of that page)."
             )
 
 

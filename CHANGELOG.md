@@ -121,6 +121,15 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
     practice workspace and a new set of data, `the first build with a
     registry of its own, set under id_registry before it`, as the run
     recipe's box allows.
+  - The stop of `gex sync run` at a plan that trips a safeguard named the
+    option `--allow-large-plan` before any advice to read. After `Nothing
+    was fetched or moved.` it now says, in this order: read the plan and
+    its report, with section 2 of the recover recipe; check `types` and
+    `root` in `config.toml`, and do not carry the plan out if either is
+    wrong; the other ways on (`--abandon`, `--plan-only`); and last,
+    `Only if every action of the plan is right, give gex sync run
+    --allow-large-plan until <time> ...`. Its first sentence, which
+    `gex sync status` shows after `Why:`, is the same.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of
