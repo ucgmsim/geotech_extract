@@ -2178,6 +2178,28 @@ Changes that alter what the package produces or how it is used.
   recipe Add a column name or a layout shows that nothing
   else changed with it, in place of `diff -rq`. Nothing that a build stores
   changes.
+- `gex compare A.db B.db` compares two databases and says what differs: the
+  schema, by the names of what differs; the tables on one side only; and
+  for each table that differs, its rows paired by their primary key (the
+  keys only in A, only in B and whose rows changed, the first 20 of each,
+  and the columns changed with their counts), or by their place where the
+  table has no key of its own. It leaves out the columns that say when and
+  by which build a row was made (`compare_outputs.BUILD_COLUMNS`, which a
+  test holds to the databases of a build), and says which it left out. When
+  both hold `id_registry`, a line `ids of A that B does not keep: <n> of <n>`
+  counts the ids of A that B does not give to the same record of the same
+  source by the same build; any number but 0 makes the two different. With
+  `--ids-only` it compares that alone, in seconds. It opens each database
+  read-only and writes nothing anywhere, so it needs no right to write in
+  the folder of either: a researcher compares their build with the last
+  shared build, which another account owns. It reads both tables side by
+  side in the order of their key, 10,000 rows at a time, never by a query
+  that sorts or copies a table; on a made-up table of two million rows it
+  takes about 5 seconds and the memory of a small table. With `--no-values`
+  it prints no key that holds text. What it cannot compare (a file that is
+  not a database, the same database twice, a database and a folder, a
+  table that cannot be read) ends with the exit status 2, never `Equal.`.
+  Nothing that a build stores changes.
 - A practice data folder: a data folder whose `<root>/nzgd/` holds the file
   `practice-folder.txt` is a made-up sync, for practice. `gex sync run` and
   `gex sync verify` never read the API key for it: where they would read

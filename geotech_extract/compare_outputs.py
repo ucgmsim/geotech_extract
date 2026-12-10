@@ -1,8 +1,10 @@
-"""Compare two folders of results of an extraction, and say what differs.
+"""Compare two folders of results, or two databases, and say what differs.
 
 ``gex compare BEFORE AFTER`` calls :func:`compare`. It is how a change is
-checked: keep a copy of ``results/`` before the change, extract again, and
-compare the copy (A) with the new results (B). It writes nothing.
+checked: keep a copy of ``results/`` and ``databases/`` before the change,
+extract and build again, and compare the copy (A) with the new results or
+the new database (B). It writes nothing, and needs no right to write in the
+folders of A and B.
 
 How two folders of results are compared (:func:`compare_results`):
 
@@ -39,16 +41,44 @@ file written without its header line is read with a row of values as its
 header. No key of a JSON file of the results is taken from a source file:
 the keys are those of the code (a record's own file), of the settings and of
 the files of the context that the workspace names (a statement).
+
+How two databases are compared (:func:`compare_databases`):
+
+- Each is opened read-only, so that nothing is written beside it
+  (``sql.connect_writing_nothing``).
+- The schema: the tables, indexes, views and triggers, by their names and
+  their SQL, and the numbers ``user_version`` and ``application_id``. A
+  difference is said by the names of what differs, never by its SQL.
+- Each table of both, in the columns of both but those that say when and by
+  which build a row was made (``BUILD_COLUMNS``). It is equal when its rows
+  are equal, value for value, in the order SQLite stores them. Both tables
+  are read side by side, ``BATCH`` rows at a time, so that the memory used
+  does not grow with the table.
+- A table that differs is read again, both sides in the order of its
+  primary key, and walked side by side (:func:`_walk_by_key`): the keys only
+  in A, only in B, and those whose rows changed, and the columns changed.
+  No query builds a temporary table: on a table of tens of millions of
+  rows, that would be gigabytes of the disk. A table without a key of its
+  own is walked by the place of its rows (:func:`_walk_by_place`).
+- When both hold the table ``id_registry``, the line ``ids of A that B does
+  not keep`` (:func:`_ids_not_kept`). ``gex compare --ids-only`` compares
+  that alone (:func:`compare_ids`).
+
+With ``values=False`` no value of a row is printed: no key of a table that
+holds text, only keys that are whole numbers (ids). Names of tables and
+columns are printed: in the package's databases they come from the code.
 """
 
 import filecmp
 import gzip
 import json
+import sqlite3
 import zlib
 from pathlib import Path
 
 import pandas as pd
 
+from geotech_extract import sql
 from geotech_extract.fileio import sha256_file
 from geotech_extract.pipeline import EXTRACT_KINDS
 from geotech_extract.result_files import CHOSEN_RECORDS, CSV_COLUMNS
@@ -86,24 +116,85 @@ KINDS_IN_ORDER = ("cpt", "spt", "velocity", "dilatometer", "statements", "index"
 """The kinds, in the order of their lines in the report: each kind of
 ``KIND_OF`` once, then ``other``."""
 
+# Each column below says when a row was made, by which code, or in which
+# build. So it differs between any two builds of the same data, and would
+# hide what a change of the code did to the data. Why each is here:
+BUILD_COLUMNS = {
+    # The id of the build, the version and the commit of the package that
+    # made it, and the time it was made.
+    "build_info": ("build_id", "package_version", "git_commit", "built_at"),
+    # When curation started and finished, and the version and the commit of
+    # the package that ran it.
+    "curation_run": ("started_at", "finished_at", "package_version", "git_commit"),
+    # When gex vs30 made the estimates, the version and the commit of the
+    # package, and the builds of curated.db and site_context.db that it read
+    # (their build ids, and when that curation started).
+    "vs30_run": (
+        "made_at",
+        "package_version",
+        "git_commit",
+        "curated_build_id",
+        "curation_started_at",
+        "site_context_build_id",
+    ),
+    # The build that gave each id, and the last build that held it. Whether B
+    # keeps every id of A, given by the same build, is the line of its own
+    # "ids of A that B does not keep" (KEPT_ID_COLUMNS).
+    "id_registry": ("first_build_id", "last_build_id"),
+}
+"""The columns that two databases are compared without, by their table.
+
+A test holds each name to the databases that the practice workspace builds,
+so that a table or a column renamed in the package fails it."""
+
+CATALOG_OF_A_BUILD = "curated.db build "
+"""How ``build_info.catalog`` begins in the database of the Vs30 estimates:
+``curated.db build <build id>``, the build of curated.db that the estimates
+were made from. It differs between two builds as the build id does, so where
+every catalog of both sides begins so, ``catalog`` is left out too."""
+
+KEPT_ID_COLUMNS = (
+    "kind",
+    "id",
+    "source",
+    "source_record_id",
+    "source_created_at",
+    "first_build_id",
+)
+"""The columns of ``id_registry`` that make an id of A kept in B: B has the
+same kind and number, for the same record of the same source (made at the
+same time), given by the same build. A file that the source renamed or
+changed keeps its id, so ``reading_key`` and ``fingerprint`` are not
+compared, nor ``last_build_id``."""
+
+BATCH = 10_000
+"""The most rows read from a table at a time, on each side."""
+
+SQLITE_HEADER = b"SQLite format 3\x00"
+"""The first 16 bytes of every SQLite database."""
+
 
 class CompareError(RuntimeError):
     """Two folders that cannot be compared. The words say why."""
 
 
 def compare(
-    before: Path, after: Path, *, values: bool = True
+    before: Path, after: Path, *, values: bool = True, ids_only: bool = False
 ) -> tuple[bool, list[str]]:
-    """Compare two folders of results, and say what differs.
+    """Compare two folders of results, or two databases, and say what differs.
 
     Parameters
     ----------
     before : Path
-        A: a folder of results, or a folder that holds ``results/``.
+        A: a folder of results, a folder that holds ``results/``, or a
+        database.
     after : Path
         B: the same, to compare with A.
     values : bool
-        False to print no value taken from a file.
+        False to print no value taken from a file or a database.
+    ids_only : bool
+        True to compare only whether B keeps every id of A
+        (:func:`compare_ids`): two databases only.
 
     Returns
     -------
@@ -113,9 +204,10 @@ def compare(
     Raises
     ------
     CompareError
-        If a path is not there, or is not a folder, or the two cannot be
-        compared (see :func:`compare_results`), or a file or a folder cannot
-        be read.
+        If a path is not there, or is neither a file nor a folder; if one is
+        a folder and the other a file; if ``ids_only`` is given two folders;
+        or if the two cannot be compared (see :func:`compare_results` and
+        :func:`compare_databases`), or a file or a folder cannot be read.
     """
     for path in (before, after):
         if path.is_symlink() and not path.exists():
@@ -123,20 +215,31 @@ def compare(
         if not path.exists():
             raise CompareError(f"{path} is not there")
     for path in (before, after):
-        if not path.is_dir():
+        if not path.is_dir() and not path.is_file():  # a named pipe would never end
+            raise CompareError(f"{path} is neither a file nor a folder")
+    give = "give two folders of results, or two databases"
+    if before.is_dir() and after.is_dir():
+        if ids_only:
             raise CompareError(
-                f"{path} is not a folder: give two folders of results, or two"
-                " folders that hold results/"
+                "--ids-only compares the ids of two databases: give two databases,"
+                " such as the as_extracted.db of each build"
             )
-    try:
-        return compare_results(before, after, values=values)
-    except OSError as error:
-        # Only the name of the file and the words of the system: never what
-        # the file holds.
-        words = f"{error.filename or 'a file of the results'} cannot be read"
-        if error.strerror:
-            words += f": {error.strerror}"
-        raise CompareError(words) from error
+        try:
+            return compare_results(before, after, values=values)
+        except OSError as error:
+            # Only the name of the file and the words of the system: never
+            # what the file holds.
+            words = f"{error.filename or 'a file of the results'} cannot be read"
+            if error.strerror:
+                words += f": {error.strerror}"
+            raise CompareError(words) from error
+    if before.is_dir():
+        raise CompareError(f"{before} is a folder and {after} is a file: {give}")
+    if after.is_dir():
+        raise CompareError(f"{before} is a file and {after} is a folder: {give}")
+    if ids_only:
+        return compare_ids(before, after)
+    return compare_databases(before, after, values=values)
 
 
 def _leads_to_nothing(path: Path) -> str:
@@ -1591,3 +1694,1202 @@ def _chosen_lines(
             f" of {side} were extracted from (another SHA-256)"
         )
     return lines
+
+
+# Two databases ----------------------------------------------------------------
+
+
+def compare_databases(
+    before: Path, after: Path, *, values: bool = True
+) -> tuple[bool, list[str]]:
+    """Compare two databases, and say what differs.
+
+    The lines, in order: ``A (before):`` and ``B (after):``, the databases;
+    ``schema: equal``, or ``schema: differs`` and a line for each difference
+    (:func:`_schema_lines`); ``tables:``, how many tables are in both and
+    which are on one side only; a line for each table of both that differs
+    (:func:`_compare_table`); ``build rows, left out:``, the columns of
+    ``BUILD_COLUMNS`` that were not compared; when both hold the table
+    ``id_registry``, ``ids of A that B does not keep: <n> of <n>``; last,
+    ``Equal.`` or ``Different: ...``.
+
+    Parameters
+    ----------
+    before : Path
+        A: a database.
+    after : Path
+        B: a database, to compare with A.
+    values : bool
+        False to print no key of a table that holds text.
+
+    Returns
+    -------
+    tuple[bool, list[str]]
+        Whether the two are equal, and the lines of the report. They are
+        equal when their schemas are, every table of either is in both and
+        equal, and B keeps every id of A.
+
+    Raises
+    ------
+    CompareError
+        If the two are one database, a file is not a database or cannot be
+        read without writing beside it (:func:`_open_both`), neither holds a
+        table, or a table cannot be read.
+    """
+    connections = _open_both(before, after)
+    try:
+        return _compare_open_databases(before, after, connections, values)
+    finally:
+        for connection in connections:
+            connection.close()
+
+
+def compare_ids(before: Path, after: Path) -> tuple[bool, list[str]]:
+    """Say how many ids of A that B does not keep, and nothing else.
+
+    Parameters
+    ----------
+    before : Path
+        A: a database of a build, such as its ``as_extracted.db``.
+    after : Path
+        B: a database of another build, to compare with A.
+
+    Returns
+    -------
+    tuple[bool, list[str]]
+        Whether B keeps every id of A, and one line:
+        ``ids of A that B does not keep: <n> of <n>``.
+
+    Raises
+    ------
+    CompareError
+        If the two cannot be opened (:func:`_open_both`), or a database
+        holds no table ``id_registry``, or it cannot be read.
+    """
+    connections = _open_both(before, after)
+    try:
+        for connection, path in zip(connections, (before, after), strict=True):
+            if "id_registry" not in _tables(_schema(connection, path)):
+                raise CompareError(
+                    f"{path} holds no table id_registry: --ids-only compares the ids"
+                    " of two builds, such as the as_extracted.db of each"
+                )
+        not_kept, ids = _ids_not_kept(connections, (before, after))
+    finally:
+        for connection in connections:
+            connection.close()
+    return not_kept == 0, [_ids_line(not_kept, ids)]
+
+
+def _open_both(before: Path, after: Path) -> list[sqlite3.Connection]:
+    """Open two databases that are not one, each so that nothing is written beside it.
+
+    Parameters
+    ----------
+    before, after : Path
+        A and B.
+
+    Returns
+    -------
+    list[sqlite3.Connection]
+        The connection of A, then that of B; the caller closes them.
+
+    Raises
+    ------
+    CompareError
+        If the two are one file (also through a link), or a database cannot
+        be opened (:func:`_open_database`).
+    """
+    if before.samefile(after):
+        raise CompareError(
+            f"{before} and {after} are the same database: compare a copy kept before"
+            " a change, or the last build, with the database after it"
+        )
+    connections = []
+    try:
+        for path in (before, after):
+            connections.append(_open_database(path))
+    except CompareError:
+        for connection in connections:
+            connection.close()
+        raise
+    return connections
+
+
+def _open_database(path: Path) -> sqlite3.Connection:
+    """Open a database read-only, so that nothing is written beside it, nor elsewhere.
+
+    It is opened as the package opens what it only reads
+    (``sql.connect_writing_nothing``): ``immutable``, so that SQLite makes
+    no file beside it and works in a folder this account may not write in.
+    What SQLite would sort is kept in memory (``temp_store``), and never
+    written in the system's folder of temporary files.
+
+    Parameters
+    ----------
+    path : Path
+        The database.
+
+    Returns
+    -------
+    sqlite3.Connection
+        A connection that cannot write; the caller closes it.
+
+    Raises
+    ------
+    CompareError
+        If the file cannot be read, is not a SQLite database, or has beside
+        it a log or a journal with changes in it: SQLite could read those
+        only by writing beside the database.
+    """
+    try:
+        with path.open("rb") as file:
+            header = file.read(len(SQLITE_HEADER))
+    except OSError as error:
+        raise CompareError(f"{path} cannot be read: {error.strerror}") from error
+    if header != SQLITE_HEADER:
+        raise CompareError(
+            f"{path} is not a SQLite database: give two folders of results, or two"
+            " databases"
+        )
+    if sql.left_by_a_command_cut_off(path):
+        raise CompareError(
+            f"{path} cannot be read without writing: beside it is a log or a journal"
+            " with changes in it, of a command that writes the database now or was"
+            " cut off"
+        )
+    try:
+        connection = sql.connect_writing_nothing(path, timeout=5.0)
+    except sqlite3.Error as error:
+        raise CompareError(_cannot_be_read(path, None, error)) from error
+    try:
+        connection.execute("PRAGMA temp_store = MEMORY")
+    except sqlite3.Error as error:
+        connection.close()
+        raise CompareError(_cannot_be_read(path, None, error)) from error
+    return connection
+
+
+def _cannot_be_read(path: Path, table: str | None, error: sqlite3.Error) -> str:
+    """Say that a database, or a table of it, cannot be read, and what SQLite said.
+
+    Parameters
+    ----------
+    path : Path
+        The database.
+    table : str or None
+        The table; None for the database as a whole.
+    error : sqlite3.Error
+        What SQLite said. Its words name no value of a row.
+
+    Returns
+    -------
+    str
+        The words of the error.
+    """
+    if table is None:
+        return f"{path} cannot be read: {error}"
+    return f"the table {table} of {path} cannot be read: {error}"
+
+
+def _execute(
+    connection: sqlite3.Connection, path: Path, statement: str, table: str | None
+) -> sqlite3.Cursor:
+    """Run a statement that reads a database.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The database, open.
+    path : Path
+        Its file, for the words of an error.
+    statement : str
+        The statement.
+    table : str or None
+        The table it reads, for the words of an error; None for none.
+
+    Returns
+    -------
+    sqlite3.Cursor
+        The cursor of its rows.
+
+    Raises
+    ------
+    CompareError
+        If SQLite cannot run it.
+    """
+    try:
+        return connection.execute(statement)
+    except sqlite3.Error as error:
+        raise CompareError(_cannot_be_read(path, table, error)) from error
+
+
+def _reader(
+    connection: sqlite3.Connection, path: Path, statement: str, table: str | None
+) -> dict:
+    """Begin to read the rows of a statement, ``BATCH`` at a time (see :func:`_next_row`).
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The database, open.
+    path : Path
+        Its file, for the words of an error.
+    statement : str
+        The statement, a SELECT.
+    table : str or None
+        The table it reads, for the words of an error.
+
+    Returns
+    -------
+    dict
+        ``cursor``; ``rows``, the rows of the batch read last; ``place``, the
+        place in it of the next row to give; ``count``, the rows given so
+        far; and ``path`` and ``table``.
+    """
+    cursor = _execute(connection, path, statement, table)
+    return {
+        "cursor": cursor,
+        "rows": [],
+        "place": 0,
+        "count": 0,
+        "path": path,
+        "table": table,
+    }
+
+
+def _next_batch(reader: dict) -> list[tuple]:
+    """Read the next ``BATCH`` rows of a reader.
+
+    Parameters
+    ----------
+    reader : dict
+        What :func:`_reader` gave.
+
+    Returns
+    -------
+    list[tuple]
+        The rows; none when every row has been read.
+
+    Raises
+    ------
+    CompareError
+        If SQLite cannot read them.
+    """
+    try:
+        return reader["cursor"].fetchmany(BATCH)
+    except sqlite3.Error as error:
+        raise CompareError(
+            _cannot_be_read(reader["path"], reader["table"], error)
+        ) from error
+
+
+def _next_row(reader: dict) -> tuple | None:
+    """Give the next row of a reader, and read the next batch when it needs one.
+
+    Parameters
+    ----------
+    reader : dict
+        What :func:`_reader` gave.
+
+    Returns
+    -------
+    tuple or None
+        The row; None when every row has been given.
+    """
+    if reader["place"] == len(reader["rows"]):
+        reader["rows"] = _next_batch(reader)
+        reader["place"] = 0
+        if not reader["rows"]:
+            return None
+    row = reader["rows"][reader["place"]]
+    reader["place"] += 1
+    reader["count"] += 1
+    return row
+
+
+def _quoted(name: str) -> str:
+    """Write the name of a table or a column as SQL reads it, whatever it holds.
+
+    Parameters
+    ----------
+    name : str
+        The name.
+
+    Returns
+    -------
+    str
+        The name between double quotes; a double quote in it is written twice.
+    """
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _selected(columns: list[str]) -> str:
+    """Write the columns that a SELECT gives.
+
+    Parameters
+    ----------
+    columns : list of str
+        The columns.
+
+    Returns
+    -------
+    str
+        Their names, quoted, with a comma between two; ``1`` for no column,
+        so that each row still gives a row (and the rows are counted).
+    """
+    if not columns:
+        return "1"
+    return ", ".join(_quoted(column) for column in columns)
+
+
+def _in_stored_order(table: str, columns: list[str]) -> str:
+    """Write the SELECT of some columns of a table, its rows in the order SQLite reads them.
+
+    Parameters
+    ----------
+    table : str
+        The table.
+    columns : list of str
+        The columns.
+
+    Returns
+    -------
+    str
+        The statement.
+    """
+    return f"SELECT {_selected(columns)} FROM {_quoted(table)}"
+
+
+def _in_key_order(table: str, key: list[str], others: list[str]) -> str:
+    """Write the SELECT of a table's key and other columns, its rows in the order of the key.
+
+    The primary key of a table has an index, kept in this order, so SQLite
+    reads the rows in it and sorts nothing. ``COLLATE BINARY`` makes SQLite
+    order text by its bytes, as :func:`_as_sqlite_orders` does.
+
+    Parameters
+    ----------
+    table : str
+        The table.
+    key : list of str
+        The columns of its primary key, in their order in the key.
+    others : list of str
+        The other columns to give, after the key.
+
+    Returns
+    -------
+    str
+        The statement.
+    """
+    order = ", ".join(f"{_quoted(column)} COLLATE BINARY" for column in key)
+    return f"SELECT {_selected(key + others)} FROM {_quoted(table)} ORDER BY {order}"
+
+
+def _schema(connection: sqlite3.Connection, path: Path) -> dict:
+    """Read the schema of a database, and the columns of each of its tables.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The database, open.
+    path : Path
+        Its file, for the words of an error.
+
+    Returns
+    -------
+    dict
+        ``entries``: the SQL of each table, index, view and trigger, by its
+        type and its name (an index that SQLite made for a table's key or
+        a UNIQUE rule is part of its table, and not listed); ``columns``:
+        the columns of each table, each as its name, its declared type and
+        its place in the primary key (0 for none); ``user_version`` and
+        ``application_id``.
+    """
+    entries = {}
+    reader = _reader(
+        connection, path, "SELECT type, name, sql FROM sqlite_master", None
+    )
+    row = _next_row(reader)
+    while row is not None:
+        kind, name, text = row
+        if text is not None:
+            entries[(kind, name)] = text
+        row = _next_row(reader)
+    columns = {}
+    for kind, name in entries:
+        if kind == "table":
+            statement = f"PRAGMA table_info({_quoted(name)})"
+            columns[name] = []
+            # Each row: its place, name, type, NOT NULL, default, place in the key.
+            for row in _execute(connection, path, statement, name).fetchall():
+                columns[name].append((row[1], row[2], row[5]))
+    schema = {"entries": entries, "columns": columns}
+    for number in ("user_version", "application_id"):
+        cursor = _execute(connection, path, f"PRAGMA {number}", None)
+        schema[number] = cursor.fetchone()[0]
+    return schema
+
+
+def _tables(schema: dict) -> list[str]:
+    """Give the names of the tables of a schema, in order.
+
+    Parameters
+    ----------
+    schema : dict
+        What :func:`_schema` gave.
+
+    Returns
+    -------
+    list[str]
+        The names, sorted.
+    """
+    return sorted(schema["columns"])
+
+
+def _names(columns: list[tuple]) -> list[str]:
+    """Give the names of the columns of a table, in their order.
+
+    Parameters
+    ----------
+    columns : list of tuple
+        The columns of the table, as :func:`_schema` gives them.
+
+    Returns
+    -------
+    list[str]
+        Their names.
+    """
+    return [column[0] for column in columns]
+
+
+def _primary_key(columns: list[tuple]) -> list[str]:
+    """Give the columns of the primary key of a table, in their order in the key.
+
+    Parameters
+    ----------
+    columns : list of tuple
+        The columns of the table, as :func:`_schema` gives them.
+
+    Returns
+    -------
+    list[str]
+        Their names; empty for a table with no primary key.
+    """
+    by_place = {}  # the name of each column of the key, by its place in the key
+    for name, _, place in columns:
+        if place > 0:
+            by_place[place] = name
+    return [by_place[place] for place in sorted(by_place)]
+
+
+def _schema_lines(schema_a: dict, schema_b: dict) -> list[str]:
+    """Say how two schemas differ, by the names of what differs, and never by its SQL.
+
+    Parameters
+    ----------
+    schema_a, schema_b : dict
+        What :func:`_schema` gave for A and for B.
+
+    Returns
+    -------
+    list[str]
+        A line for the entries only in A, for those only in B, for each
+        entry of both whose SQL differs (for a table: its columns on one
+        side only, of another type, or in another order), and for each
+        number that differs. Empty if the schemas are the same.
+    """
+    entries_a = schema_a["entries"]
+    entries_b = schema_b["entries"]
+    lines = []
+    for side, entries, other in (
+        ("A", entries_a, entries_b),
+        ("B", entries_b, entries_a),
+    ):
+        only = sorted(entry for entry in entries if entry not in other)
+        if only:
+            names = ", ".join(f"{kind} {name}" for kind, name in only)
+            lines.append(f"  only in {side}: {names}")
+    for entry in sorted(entries_a):
+        if entry not in entries_b or entries_a[entry] == entries_b[entry]:
+            continue
+        kind, name = entry
+        if kind == "table":
+            columns_a = schema_a["columns"][name]
+            columns_b = schema_b["columns"][name]
+            lines.append(f"  table {name}: {_definition(columns_a, columns_b)}")
+        else:
+            lines.append(f"  {kind} {name}: defined otherwise")
+    for number in ("user_version", "application_id"):
+        if schema_a[number] != schema_b[number]:
+            lines.append(
+                f"  {number}: {schema_a[number]} in A, {schema_b[number]} in B"
+            )
+    return lines
+
+
+def _definition(columns_a: list[tuple], columns_b: list[tuple]) -> str:
+    """Say how the columns of a table that is defined otherwise in A and B differ.
+
+    Parameters
+    ----------
+    columns_a, columns_b : list of tuple
+        The columns of the table in A and in B, as :func:`_schema` gives
+        them.
+
+    Returns
+    -------
+    str
+        The columns on one side only, of another type, or in another order;
+        or, if they are the same, that the table is defined otherwise (a
+        rule of a column, or of the table, differs).
+    """
+    parts = _column_parts(_names(columns_a), _names(columns_b), True)
+    types_b = {column[0]: column[1] for column in columns_b}
+    other_type = [
+        column[0]
+        for column in columns_a
+        if column[0] in types_b and column[1] != types_b[column[0]]
+    ]
+    if other_type:
+        parts.append(f"columns of another type: {', '.join(other_type)}")
+    if not parts:
+        return "the same columns, defined otherwise"
+    return "; ".join(parts)
+
+
+def _compare_open_databases(
+    before: Path, after: Path, connections: list[sqlite3.Connection], values: bool
+) -> tuple[bool, list[str]]:
+    """Compare two open databases, and give the lines of the report.
+
+    Parameters
+    ----------
+    before, after : Path
+        A and B.
+    connections : list of sqlite3.Connection
+        A and B, open.
+    values : bool
+        False to print no key of a table that holds text.
+
+    Returns
+    -------
+    tuple[bool, list[str]]
+        Whether the two are equal, and the lines of the report (see
+        :func:`compare_databases`).
+
+    Raises
+    ------
+    CompareError
+        If neither holds a table, or a table cannot be read.
+    """
+    paths = (before, after)
+    schema_a = _schema(connections[0], before)
+    schema_b = _schema(connections[1], after)
+    tables_a = _tables(schema_a)
+    tables_b = _tables(schema_b)
+    if not tables_a and not tables_b:
+        raise CompareError(
+            f"neither {before} nor {after} holds a table: there is nothing to compare"
+        )
+    lines = [f"A (before): {before}", f"B (after): {after}"]
+    schema_lines = _schema_lines(schema_a, schema_b)
+    if schema_lines:
+        lines += ["schema: differs", *schema_lines]
+    else:
+        lines.append("schema: equal")
+
+    both = [table for table in tables_a if table in tables_b]
+    only_a = [table for table in tables_a if table not in tables_b]
+    only_b = [table for table in tables_b if table not in tables_a]
+    lines.append(
+        f"tables: {len(both)} in both; only in A: {_listed(only_a) or 'none'};"
+        f" only in B: {_listed(only_b) or 'none'}"
+    )
+    differ = len(only_a) + len(only_b)
+    left_out_words = []
+    for table in both:
+        columns_a = schema_a["columns"][table]
+        columns_b = schema_b["columns"][table]
+        left_out = _left_out(table, columns_a, columns_b, connections, paths)
+        if left_out:
+            left_out_words.append(f"{table} {', '.join(left_out)}")
+        line = _compare_table(
+            table, columns_a, columns_b, left_out, connections, paths, values
+        )
+        if line is not None:
+            lines.append(line)
+            differ += 1
+    lines.append(f"build rows, left out: {'; '.join(left_out_words) or 'none'}")
+
+    not_kept = 0
+    if "id_registry" in both:
+        not_kept, ids = _ids_not_kept(connections, paths)
+        lines.append(_ids_line(not_kept, ids))
+
+    if differ == 0 and not schema_lines and not_kept == 0:
+        lines.append("Equal.")
+        return True, lines
+    tables = len(set(tables_a) | set(tables_b))
+    verb = "differs" if differ == 1 else "differ"
+    words = [f"{_count(differ, 'table', 'tables')} of {tables} {verb}"]
+    if schema_lines:
+        words.append("the schema differs")
+    if not_kept:
+        words.append(f"{_count(not_kept, 'id of A is', 'ids of A are')} not kept in B")
+    lines.append(f"Different: {'; '.join(words)}.")
+    return False, lines
+
+
+def _left_out(
+    table: str,
+    columns_a: list[tuple],
+    columns_b: list[tuple],
+    connections: list[sqlite3.Connection],
+    paths: tuple[Path, Path],
+) -> list[str]:
+    """Give the columns of a table that are not compared, because they say when and by which build.
+
+    Parameters
+    ----------
+    table : str
+        The table.
+    columns_a, columns_b : list of tuple
+        Its columns in A and in B, as :func:`_schema` gives them.
+    connections : list of sqlite3.Connection
+        A and B, open.
+    paths : tuple of Path
+        A and B, for the words of an error.
+
+    Returns
+    -------
+    list[str]
+        The columns of ``BUILD_COLUMNS`` that both sides have; for
+        ``build_info``, also ``catalog`` where every catalog of both sides
+        names a build of curated.db (``CATALOG_OF_A_BUILD``).
+    """
+    common = [name for name in _names(columns_a) if name in _names(columns_b)]
+    left_out = [name for name in BUILD_COLUMNS.get(table, ()) if name in common]
+    if table == "build_info" and "catalog" in common:
+        names_a_build = [
+            _every_catalog_names_a_build(connection, path)
+            for connection, path in zip(connections, paths, strict=True)
+        ]
+        if all(names_a_build):
+            left_out.append("catalog")
+    return left_out
+
+
+def _every_catalog_names_a_build(connection: sqlite3.Connection, path: Path) -> bool:
+    """Say whether every catalog of ``build_info`` names a build of curated.db.
+
+    Parameters
+    ----------
+    connection : sqlite3.Connection
+        The database, open.
+    path : Path
+        Its file, for the words of an error.
+
+    Returns
+    -------
+    bool
+        True if the table has a row, and the catalog of each begins with
+        ``CATALOG_OF_A_BUILD``.
+    """
+    reader = _reader(
+        connection, path, 'SELECT "catalog" FROM "build_info"', "build_info"
+    )
+    row = _next_row(reader)
+    if row is None:
+        return False
+    while row is not None:
+        if not isinstance(row[0], str) or not row[0].startswith(CATALOG_OF_A_BUILD):
+            return False
+        row = _next_row(reader)
+    return True
+
+
+def _compare_table(
+    table: str,
+    columns_a: list[tuple],
+    columns_b: list[tuple],
+    left_out: list[str],
+    connections: list[sqlite3.Connection],
+    paths: tuple[Path, Path],
+    values: bool,
+) -> str | None:
+    """Compare a table of both databases, and say how it differs.
+
+    The rows are first compared in the order SQLite reads them
+    (:func:`_same_in_stored_order`). If they differ, or the columns do,
+    the table is walked: by its primary key (:func:`_walk_by_key`), or, if
+    it has none, or its key is left out or is not the same on both sides,
+    by the place of its rows (:func:`_walk_by_place`).
+
+    Parameters
+    ----------
+    table : str
+        The table.
+    columns_a, columns_b : list of tuple
+        Its columns in A and in B, as :func:`_schema` gives them.
+    left_out : list of str
+        The columns not compared (:func:`_left_out`).
+    connections : list of sqlite3.Connection
+        A and B, open.
+    paths : tuple of Path
+        A and B, for the words of an error.
+    values : bool
+        False to print no key that holds text.
+
+    Returns
+    -------
+    str or None
+        The line of the table; None if it is equal.
+    """
+    names_a = _names(columns_a)
+    names_b = _names(columns_b)
+    compared = [name for name in names_a if name in names_b and name not in left_out]
+    same = _same_in_stored_order(table, compared, connections, paths)
+    if same and names_a == names_b:
+        return None
+
+    key = _primary_key(columns_a)
+    if not key:
+        why = "it has no primary key"
+    elif key != _primary_key(columns_b):
+        why = "its primary key is not the same in A and B"
+    elif any(name in left_out for name in key):
+        why = f"its key {', '.join(key)} is left out"
+    else:
+        why = None
+    if why is None:
+        others = [name for name in compared if name not in key]
+        found = _walk_by_key(table, key, others, connections, paths)
+        how = f"rows by their key ({', '.join(key)})"
+    else:
+        others = compared
+        found = _walk_by_place(table, compared, connections, paths)
+        how = f"rows by their place ({why})"
+
+    parts = [_rows_on_each_side(found["rows_a"], found["rows_b"])]
+    parts += _column_parts(names_a, names_b, True)
+    parts.append(
+        f"{how}: {found['only_a']} only in A, {found['only_b']} only in B,"
+        f" {found['changed']} changed"
+    )
+    hidden = False
+    for words, count, keys in (
+        ("only in A", found["only_a"], found["keys_only_a"]),
+        ("only in B", found["only_b"], found["keys_only_b"]),
+        ("changed", found["changed"], found["keys_changed"]),
+    ):
+        if not keys:
+            continue
+        if values or all(_is_an_id(each) for each in keys):
+            parts.append(f"{words}: {_keys_listed(keys, count)}")
+        else:
+            hidden = True
+    if hidden:
+        parts.append("the keys hold text, and are not shown")
+    if found["first"] is not None:
+        parts.append(f"the first that differs is row {found['first']}")
+    changed = [
+        f"{name} ({found['columns'][name]})"
+        for name in others
+        if found["columns"][name]
+    ]
+    if changed:
+        parts.append(f"columns changed: {', '.join(changed)}")
+    if not same and found["only_a"] + found["only_b"] + found["changed"] == 0:
+        parts.append("the same rows, in another order")
+    return f"  {table}: {'; '.join(parts)}"
+
+
+def _same_in_stored_order(
+    table: str,
+    columns: list[str],
+    connections: list[sqlite3.Connection],
+    paths: tuple[Path, Path],
+) -> bool:
+    """Say whether a table holds the same rows on both sides, in the order SQLite reads them.
+
+    Both sides are read ``BATCH`` rows at a time, and the reading stops at
+    the first batch that differs.
+
+    Parameters
+    ----------
+    table : str
+        The table.
+    columns : list of str
+        The columns compared.
+    connections : list of sqlite3.Connection
+        A and B, open.
+    paths : tuple of Path
+        A and B, for the words of an error.
+
+    Returns
+    -------
+    bool
+        True if each row is equal to the row at its place on the other side,
+        value for value, and both sides have as many rows.
+    """
+    statement = _in_stored_order(table, columns)
+    reader_a = _reader(connections[0], paths[0], statement, table)
+    reader_b = _reader(connections[1], paths[1], statement, table)
+    while True:
+        rows_a = _next_batch(reader_a)
+        rows_b = _next_batch(reader_b)
+        if rows_a != rows_b:
+            return False
+        if not rows_a:
+            return True
+
+
+def _found(names: list[str]) -> dict:
+    """Begin what a walk of a table finds.
+
+    Parameters
+    ----------
+    names : list of str
+        The columns compared, but the key.
+
+    Returns
+    -------
+    dict
+        ``rows_a`` and ``rows_b``; ``only_a``, ``only_b`` and ``changed``,
+        the rows only in A, only in B, and in both but changed; the first
+        ``SHOWN`` keys of each (``keys_only_a``, ``keys_only_b``,
+        ``keys_changed``); ``columns``, how many rows changed in each column;
+        and ``first``, the place of the first row that differs, for a walk
+        by place.
+    """
+    return {
+        "rows_a": 0,
+        "rows_b": 0,
+        "only_a": 0,
+        "only_b": 0,
+        "changed": 0,
+        "keys_only_a": [],
+        "keys_only_b": [],
+        "keys_changed": [],
+        "columns": dict.fromkeys(names, 0),
+        "first": None,
+    }
+
+
+def _add_key(keys: list, key: tuple | None) -> None:
+    """Keep a key if fewer than ``SHOWN`` are kept.
+
+    Parameters
+    ----------
+    keys : list
+        The keys kept.
+    key : tuple or None
+        The key; None for a row that has none.
+    """
+    if key is not None and len(keys) < SHOWN:
+        keys.append(key)
+
+
+def _add_changed(
+    found: dict, key: tuple | None, row_a: tuple, row_b: tuple, names: list[str]
+) -> None:
+    """Count a row that is in both, but changed, and each of its columns that changed.
+
+    Parameters
+    ----------
+    found : dict
+        What the walk found (:func:`_found`).
+    key : tuple or None
+        The key of the row; None for a walk by place.
+    row_a, row_b : tuple
+        The values of the row in A and in B, but its key, in the order of
+        ``names``.
+    names : list of str
+        The columns of those values.
+    """
+    found["changed"] += 1
+    _add_key(found["keys_changed"], key)
+    for name, value_a, value_b in zip(names, row_a, row_b, strict=True):
+        if value_a != value_b:
+            found["columns"][name] += 1
+
+
+def _as_sqlite_orders(key: tuple) -> tuple:
+    """Give what a key is sorted by, so that keys are in the order SQLite gives them.
+
+    SQLite puts a value with no value (NULL) first, then numbers by their
+    size (whole or not), then texts by their bytes (``COLLATE BINARY``: upper
+    case before lower case, a letter that is not ASCII after both), then
+    other bytes.
+
+    Parameters
+    ----------
+    key : tuple
+        The values of the key, as SQLite gives them.
+
+    Returns
+    -------
+    tuple
+        For each value, its rank and what it is sorted by within the rank.
+    """
+    parts = []
+    for value in key:
+        if value is None:
+            parts.append((0, 0))
+        elif isinstance(value, (int, float)):
+            parts.append((1, value))
+        elif isinstance(value, str):
+            parts.append((2, value.encode("utf-8")))
+        else:
+            parts.append((3, bytes(value)))
+    return tuple(parts)
+
+
+def _walk_by_key(
+    table: str,
+    key: list[str],
+    others: list[str],
+    connections: list[sqlite3.Connection],
+    paths: tuple[Path, Path],
+) -> dict:
+    """Walk a table of both sides side by side, in the order of its primary key.
+
+    Both sides are read in the order of the key (:func:`_in_key_order`),
+    ``BATCH`` rows at a time, so the memory used does not grow with the
+    table. At each step the two rows that come first are compared: a key on
+    one side only is counted there, and the rows of a key on both sides are
+    compared value for value.
+
+    Parameters
+    ----------
+    table : str
+        The table.
+    key : list of str
+        The columns of its primary key.
+    others : list of str
+        The other columns compared.
+    connections : list of sqlite3.Connection
+        A and B, open.
+    paths : tuple of Path
+        A and B, for the words of an error.
+
+    Returns
+    -------
+    dict
+        What the walk found (:func:`_found`).
+    """
+    statement = _in_key_order(table, key, others)
+    reader_a = _reader(connections[0], paths[0], statement, table)
+    reader_b = _reader(connections[1], paths[1], statement, table)
+    found = _found(others)
+    size = len(key)
+    row_a = _next_row(reader_a)
+    row_b = _next_row(reader_b)
+    while row_a is not None or row_b is not None:
+        if row_a is not None and row_b is not None and row_a[:size] == row_b[:size]:
+            # The same key on both sides: compare the rows.
+            if row_a != row_b:
+                _add_changed(found, row_a[:size], row_a[size:], row_b[size:], others)
+            row_a = _next_row(reader_a)
+            row_b = _next_row(reader_b)
+        elif row_a is not None and (
+            row_b is None
+            or _as_sqlite_orders(row_a[:size]) < _as_sqlite_orders(row_b[:size])
+        ):
+            # The key of A comes first: B has no row of that key.
+            found["only_a"] += 1
+            _add_key(found["keys_only_a"], row_a[:size])
+            row_a = _next_row(reader_a)
+        elif row_b is not None:
+            # The key of B comes first: A has no row of that key.
+            found["only_b"] += 1
+            _add_key(found["keys_only_b"], row_b[:size])
+            row_b = _next_row(reader_b)
+    found["rows_a"] = reader_a["count"]
+    found["rows_b"] = reader_b["count"]
+    return found
+
+
+def _walk_by_place(
+    table: str,
+    columns: list[str],
+    connections: list[sqlite3.Connection],
+    paths: tuple[Path, Path],
+) -> dict:
+    """Walk a table of both sides side by side, its rows paired by their place.
+
+    The rows are read in the order SQLite reads them, ``BATCH`` at a time:
+    the first row of A with the first of B, and so on. A row past the end
+    of the other side is on its side only.
+
+    Parameters
+    ----------
+    table : str
+        The table.
+    columns : list of str
+        The columns compared.
+    connections : list of sqlite3.Connection
+        A and B, open.
+    paths : tuple of Path
+        A and B, for the words of an error.
+
+    Returns
+    -------
+    dict
+        What the walk found (:func:`_found`), with ``first``, the place of
+        the first row that differs, counted from 0.
+    """
+    statement = _in_stored_order(table, columns)
+    reader_a = _reader(connections[0], paths[0], statement, table)
+    reader_b = _reader(connections[1], paths[1], statement, table)
+    found = _found(columns)
+    place = 0
+    row_a = _next_row(reader_a)
+    row_b = _next_row(reader_b)
+    while row_a is not None or row_b is not None:
+        if row_a is None:
+            found["only_b"] += 1
+        elif row_b is None:
+            found["only_a"] += 1
+        elif row_a != row_b:
+            _add_changed(found, None, row_a, row_b, columns)
+        if found["first"] is None and row_a != row_b:
+            found["first"] = place
+        place += 1
+        row_a = _next_row(reader_a)
+        row_b = _next_row(reader_b)
+    found["rows_a"] = reader_a["count"]
+    found["rows_b"] = reader_b["count"]
+    return found
+
+
+def _is_an_id(key: tuple) -> bool:
+    """Say whether each value of a key is a whole number, such as an id.
+
+    Parameters
+    ----------
+    key : tuple
+        The values of the key.
+
+    Returns
+    -------
+    bool
+        True if each is a whole number: a key that ``--no-values`` may show.
+    """
+    return all(isinstance(value, int) for value in key)
+
+
+def _keys_listed(keys: list[tuple], count: int) -> str:
+    """Write the keys kept of some rows, and count the others.
+
+    Parameters
+    ----------
+    keys : list of tuple
+        The first ``SHOWN`` keys.
+    count : int
+        How many rows there are.
+
+    Returns
+    -------
+    str
+        Such as ``10000007``, ``(20000001, 3), (20000001, 7)``, or
+        ``('cpt', 20000001)``, then ``and 20 more`` if there are more rows.
+    """
+    words = []
+    for key in keys:
+        if len(key) == 1:
+            words.append(_shown(key[0]))
+        else:
+            words.append("(" + ", ".join(_shown(value) for value in key) + ")")
+    listed = ", ".join(words)
+    if count > len(keys):
+        listed += f" and {count - len(keys)} more"
+    return listed
+
+
+def _ids_not_kept(
+    connections: list[sqlite3.Connection], paths: tuple[Path, Path]
+) -> tuple[int, int]:
+    """Count the ids of A that B does not keep, as the check of a build counts them.
+
+    Both tables ``id_registry`` are walked side by side, in the order of
+    their key (kind, id). An id of A is kept when B has a row of the same
+    kind and id whose ``KEPT_ID_COLUMNS`` are the same. This is the rule of
+    the script that the recipes of a build showed before this line: a JOIN
+    that compares each column with ``=``, so that a column with no value
+    (NULL) is never the same, but ``source_created_at`` with ``IS``, so that
+    two with no value are.
+
+    Parameters
+    ----------
+    connections : list of sqlite3.Connection
+        A and B, open; both hold ``id_registry``.
+    paths : tuple of Path
+        A and B, for the words of an error.
+
+    Returns
+    -------
+    tuple[int, int]
+        The ids of A that B does not keep, and all the ids of A.
+    """
+    key = ["kind", "id"]
+    statement = _in_key_order("id_registry", key, list(KEPT_ID_COLUMNS[2:]))
+    reader_a = _reader(connections[0], paths[0], statement, "id_registry")
+    reader_b = _reader(connections[1], paths[1], statement, "id_registry")
+    not_kept = 0
+    row_a = _next_row(reader_a)
+    row_b = _next_row(reader_b)
+    while row_a is not None:
+        while (
+            row_b is not None
+            and row_b[:2] != row_a[:2]
+            and _as_sqlite_orders(row_b[:2]) < _as_sqlite_orders(row_a[:2])
+        ):
+            row_b = _next_row(reader_b)
+        if row_b is None or row_b[:2] != row_a[:2] or not _is_kept(row_a, row_b):
+            not_kept += 1
+        row_a = _next_row(reader_a)
+    return not_kept, reader_a["count"]
+
+
+def _is_kept(row_a: tuple, row_b: tuple) -> bool:
+    """Say whether an id of A is kept by the row of B of the same kind and id.
+
+    Parameters
+    ----------
+    row_a, row_b : tuple
+        The values of ``KEPT_ID_COLUMNS`` in A and in B.
+
+    Returns
+    -------
+    bool
+        True if each value is the same: ``source_created_at`` as SQL's
+        ``IS`` compares (two with no value are the same), each other as
+        ``=`` does (a value that is not there is never the same).
+    """
+    for column, value_a, value_b in zip(KEPT_ID_COLUMNS, row_a, row_b, strict=True):
+        if column == "source_created_at":
+            if value_a != value_b:
+                return False
+        elif value_a is None or value_a != value_b:
+            return False
+    return True
+
+
+def _ids_line(not_kept: int, ids: int) -> str:
+    """Write the line that says how many ids of A that B does not keep.
+
+    Parameters
+    ----------
+    not_kept : int
+        The ids of A that B does not keep.
+    ids : int
+        All the ids of A.
+
+    Returns
+    -------
+    str
+        ``ids of A that B does not keep: <n> of <n>``.
+    """
+    return f"ids of A that B does not keep: {not_kept} of {ids}"

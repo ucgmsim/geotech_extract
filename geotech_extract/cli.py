@@ -633,52 +633,75 @@ def restore_registry(workspace: WorkspaceArgument) -> None:
 
 @app.command(
     "compare",
-    help="Compare two folders of results (or folders that hold results/) and say "
-    "what differs: for each kind of result, the files that differ and those on "
-    "one side only, the records whose results differ, and the first values that "
-    "changed. It writes nothing. Left out: the times, commit and version in the "
+    help="Compare two folders of results (or folders that hold results/), or two "
+    "databases, and say what differs. It writes nothing, and needs no right to "
+    "write in their folders. Two folders: for each kind of result, the files that "
+    "differ and those on one side only, the records whose results differ, and the "
+    "first values that changed. Left out: the times, commit and version in the "
     "statements. A .gz file is compared decompressed. A folder that holds "
     "chosen_records.json is compared for its records and kinds only: the "
     "statements, the record index, the files of no record and those of other "
     "records are left out, and the rows of a CSV file are compared as read, so a "
-    "change of line ends alone is not seen there. Exit status 0 if they are "
-    "equal, 1 if they differ, 2 if they cannot be compared: what it cannot read "
-    "or did not compare is never equal.",
+    "change of line ends alone is not seen there. Two databases: the schema, the "
+    "tables, and for each table that differs, the keys of the rows only in A, only "
+    "in B and changed, and the columns changed. Left out: the columns that say "
+    "when and by which build a row was made. When both hold the table "
+    "id_registry, a line says how many ids of A that B does not keep. Exit status "
+    "0 if they are equal, 1 if they differ, 2 if they cannot be compared: what it "
+    "cannot read or did not compare is never equal.",
 )
 def compare_command(
     before: Annotated[
         str,
-        typer.Argument(help="A: the results before, or a folder that holds them."),
+        typer.Argument(
+            help="A: the results before, a folder that holds them, or a database."
+        ),
     ],
     after: Annotated[
         str,
-        typer.Argument(help="B: the results after, or a folder that holds them."),
+        typer.Argument(
+            help="B: the results after, a folder that holds them, or a database."
+        ),
     ],
     no_values: Annotated[
         bool,
         typer.Option(
             "--no-values",
-            help="Print no value taken from a file: only counts, record ids, the "
-            "names of result files and of columns. A column of a CSV file is "
-            "named only if the package writes that name, else by its place; a "
-            "column that one side only has is counted. Give it whenever what is "
-            "printed will leave the computer or be read by an assistant: a value "
-            "can be a file name or a sheet name, which can hold a person's name.",
+            help="Print no value taken from a file or a database: only counts, "
+            "record ids and other ids, the names of result files, of tables and of "
+            "columns. A column of a CSV file is named only if the package writes "
+            "that name, else by its place; a column that one side only has is "
+            "counted. A key of a table that holds text is not shown. Give it "
+            "whenever what is printed will leave the computer or be read by an "
+            "assistant: a value can be a file name or a sheet name, which can hold "
+            "a person's name.",
+        ),
+    ] = False,
+    ids_only: Annotated[
+        bool,
+        typer.Option(
+            "--ids-only",
+            help="For two databases of builds, such as their as_extracted.db: "
+            "compare only their tables id_registry, and print one line, ids of A "
+            "that B does not keep: <n> of <n>. Exit status 0 if B keeps every id of "
+            "A, 1 if not, 2 if a database has no such table.",
         ),
     ] = False,
 ) -> None:
-    """Compare two folders of results, and say what differs.
+    """Compare two folders of results, or two databases, and say what differs.
 
     Parameters
     ----------
     before : str
-        A: a folder of results, or a folder that holds ``results/``. Text,
-        and not a path: an empty text would be read as the folder one
-        stands in.
+        A: a folder of results, a folder that holds ``results/``, or a
+        database. Text, and not a path: an empty text would be read as the
+        folder one stands in.
     after : str
         B: the same, to compare with A.
     no_values : bool
-        Print no value taken from a file.
+        Print no value taken from a file or a database.
+    ids_only : bool
+        Compare only whether B keeps every id of A: two databases only.
 
     Raises
     ------
@@ -692,14 +715,14 @@ def compare_command(
     for side, text in (("BEFORE", before), ("AFTER", after)):
         if not text:
             typer.echo(
-                f"Error: {side} is empty: give two folders (a shell variable that is"
-                " not set is empty)",
+                f"Error: {side} is empty: give two folders or two databases (a shell"
+                " variable that is not set is empty)",
                 err=True,
             )
             raise typer.Exit(code=2)
     try:
         equal, lines = compare_outputs.compare(
-            Path(before), Path(after), values=not no_values
+            Path(before), Path(after), values=not no_values, ids_only=ids_only
         )
     except (compare_outputs.CompareError, OSError) as error:
         typer.echo(" ".join(redact(f"Error: {error}").splitlines()), err=True)

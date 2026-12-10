@@ -918,15 +918,22 @@ extracted next.
 ```bash
 gex compare my-workspace-before my-workspace
 gex compare my-workspace-before my-workspace --no-values
+gex compare my-workspace-before/databases/curated.db my-workspace/databases/curated.db
+gex compare "$LAST/databases/as_extracted.db" "$NEW/databases/as_extracted.db" --ids-only
 ```
 
-`gex compare` compares two folders of results, A and B, and says what
-differs. Each is a folder of results or a folder that holds `results/`,
-such as a workspace, or a copy of its `results/` kept before a change.
-Step 8 of
+`gex compare` compares two folders of results, A and B, or two
+databases, and says what differs. A folder is a folder of results or a
+folder that holds `results/`, such as a workspace, or a copy of its
+`results/` kept before a change. A database is a file, such as the
+`curated.db` of a copy of `databases/` kept before a change (see
+[Two databases](#two-databases), below). Step 8 of
 [Add a column name or a layout](docs/tasks/add-a-column-name-or-layout.md)
-shows what it prints. It writes nothing, and holds no lock: run it when no
-`gex extract` writes in either folder.
+shows what it prints for both. It writes nothing, and holds no lock: run
+it when no `gex extract` writes in either folder, and no command writes
+either database. It needs no right to write in the folders of A and B: you
+can compare your build with the last shared build, which another account
+owns.
 
 The files are paired by their names under `results/`. Two files are equal
 when their bytes are equal. A `.gz` file, such as the record index, is
@@ -969,8 +976,9 @@ What it prints, line by line:
 The exit status is 0 if the two are equal, 1 if they differ, and 2 if they
 cannot be compared, after one line `Error: ...` that names the place. What
 it cannot read, or did not compare, is never `Equal.`: it ends with the
-exit status 2. So it refuses a path that is not there or is not a folder;
-an empty text in place of a folder (a shell variable that is not set); a
+exit status 2. So it refuses a path that is not there, or is neither a
+file nor a folder; a folder and a file; an empty text in place of a folder
+(a shell variable that is not set); a
 folder that holds no results; the same folder twice; two folders that hold
 no file; a folder or a file under `results/` that cannot be read; a link to
 a folder under `results/`, which `gex extract` never writes; a link that
@@ -1004,6 +1012,95 @@ cannot be compared, with the exit status 2, if its extraction did not end,
 if it names no records or no kinds, if the other folder holds other chosen
 records or other kinds, or if neither side holds a file or a row of the
 chosen records.
+
+#### Two databases
+
+```bash
+gex compare my-workspace-before/databases/curated.db my-workspace/databases/curated.db
+```
+
+Give two files, A and B: the same database of two builds, such as the
+`curated.db` of a copy kept before a change and the `curated.db` after it.
+Step 8 of [Add a column name or a
+layout](docs/tasks/add-a-column-name-or-layout.md) shows what it prints.
+Each database is opened read-only, so that nothing is written beside it:
+no `-wal`, `-shm` or `-journal` file. What it prints, line by line:
+
+- `A (before):` and `B (after):`, the two databases.
+- `schema: equal`, or `schema: differs` and a line under it for each
+  difference, by its name: the tables, indexes, views and triggers on one
+  side only; a table whose columns differ (the columns on one side only,
+  of another type, or in another order); another that is defined
+  otherwise; and the numbers `user_version` and `application_id`. The SQL
+  itself is not printed.
+- `tables:`, how many tables are in both, and which are on one side only.
+- A line for each table of both that differs. The rows of a table are
+  paired by its primary key, such as `cpt_id`, and counted: the keys only
+  in A, the keys only in B, and the keys whose row changed, as in
+  `rows by their key (cpt_id): 0 only in A, 1 only in B, 0 changed`. The
+  first 20 keys of each are listed, as in `only in B: 20000003`, and the
+  columns changed are counted, as in `columns changed: qc_mpa (2), fs_mpa (1)`.
+  The value of a cell is never printed: to see it, query the two
+  databases by the key. A table
+  whose key is left out (`build_info`) or that has no primary key is
+  compared by the place of its rows instead: `rows by their place`, and
+  the first row that differs, counted from 0. `the same rows, in another
+  order` means that each key has the same row on both sides, but SQLite
+  keeps them in another order.
+- `build rows, left out:` and the columns that were not compared. Each
+  says when a row was made, by which code or in which build, so it
+  differs between any two builds of the same data: `build_id`,
+  `package_version`, `git_commit` and `built_at` of `build_info`;
+  `started_at`, `finished_at`, `package_version` and `git_commit` of
+  `curation_run`; `made_at`, `package_version`, `git_commit`,
+  `curated_build_id`, `curation_started_at` and `site_context_build_id` of
+  `vs30_run`; `first_build_id` and `last_build_id` of `id_registry`; and the
+  `catalog` of `build_info` where it names the build of `curated.db` (in
+  the database of the Vs30 estimates). The list is
+  `geotech_extract/compare_outputs.py::BUILD_COLUMNS`. Nothing else is left
+  out. A `finding_id` is a number within one build (see the
+  [glossary](docs/glossary.md#finding)): where a finding is new or gone,
+  the findings after it take other numbers, so they are counted as changed
+  in `finding`, and their rows in `value_source` as only in A or only in B.
+- When both hold the table `id_registry`, `ids of A that B does not keep:`
+  and two numbers, such as `ids of A that B does not keep: 0 of 18`. An id
+  of A is kept when B has an id of the same kind and number, for the same
+  record of the same source (`source`, `source_record_id` and
+  `source_created_at`), given by the same build (`first_build_id`). A file
+  that NZGD renamed or changed keeps its id, so its `reading_key` and
+  `fingerprint` are not compared. Any number but 0 makes the two
+  different.
+- Last, `Equal.`, or `Different:` with the number of tables that differ,
+  then whether the schema differs and how many ids of A are not kept.
+
+Each table is read on both sides at once, 10,000 rows at a time, in the
+order of its key, which SQLite keeps an index of: the memory used does not
+grow with the table, and nothing is sorted on the disk. On a made-up table
+of two million rows it takes about 5 seconds; on the real `curated.db`,
+minutes.
+
+Two databases cannot be compared, with the exit status 2, when a file is
+not a SQLite database; the same database is given twice, also through a
+link; one is a folder and the other a file; a log or a journal with
+changes in it is beside a database (a command writes it now, or was cut
+off: SQLite could read it only by writing beside it); neither holds a
+table; or a table cannot be read.
+
+**`--no-values`** prints no key of a table that holds text, such as
+`('cpt', 20000003)`, as a value of a source file can be a key: the line
+says `the keys hold text, and are not shown`. Keys that are whole numbers,
+such as `20000003`, are ids, and are printed. Give it when an assistant
+runs the command, or when what it prints will leave the computer.
+
+**`--ids-only`** compares only the tables `id_registry` of two databases,
+and prints the one line `ids of A that B does not keep: <n> of <n>`. The
+exit status is 0 when B keeps every id of A, 1 when not, and 2 when a
+database has no table `id_registry`, or for two folders. Give it the
+`as_extracted.db` of the last build and of the new one: the check of the
+ids in [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md#how-to-check-the-result)
+and in [A workspace of your own on the shared
+data](docs/tasks/a-workspace-of-your-own.md). It takes seconds, where the
+whole comparison of the real databases takes minutes.
 
 ## Keeping a mirror of NZGD
 

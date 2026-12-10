@@ -1,16 +1,19 @@
-"""``gex compare``: two folders of results, and what differs between them.
+"""``gex compare``: two folders of results, or two databases, and what differs.
 
 The folders are copies of the results of the practice workspace, built once
-for the session (``tests/conftest.py::practice_built``). A test changes its
+for the session (``tests/conftest.py::practice_built``). The databases are
+those of two builds of the same results (``two_builds``). A test changes its
 own copy, never the practice workspace.
 """
 
+import contextlib
 import csv
 import gzip
 import hashlib
 import json
 import os
 import shutil
+import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -18,7 +21,7 @@ import pandas as pd
 import pytest
 from typer.testing import CliRunner, Result
 
-from geotech_extract import compare_outputs, pipeline
+from geotech_extract import compare_outputs, pipeline, sql
 from geotech_extract.cli import app
 from geotech_extract.compare_outputs import (
     KIND_OF,
@@ -29,6 +32,7 @@ from geotech_extract.compare_outputs import (
     CompareError,
 )
 from geotech_extract.result_files import CHOSEN_RECORDS
+from tests.permissions import needs_permissions, read_only
 
 # The practice build runs the context step, whose libraries warn of threads.
 pytestmark = pytest.mark.filterwarnings(
@@ -91,6 +95,20 @@ def test_the_constants_are_those_of_the_plan() -> None:
     assert KINDS_IN_ORDER == (*dict.fromkeys(KIND_OF.values()), "other")
     assert issubclass(CompareError, RuntimeError)
     assert CHOSEN_RECORDS == "chosen_records.json"
+    assert compare_outputs.BUILD_COLUMNS == {
+        "build_info": ("build_id", "package_version", "git_commit", "built_at"),
+        "curation_run": ("started_at", "finished_at", "package_version", "git_commit"),
+        "vs30_run": (
+            "made_at",
+            "package_version",
+            "git_commit",
+            "curated_build_id",
+            "curation_started_at",
+            "site_context_build_id",
+        ),
+        "id_registry": ("first_build_id", "last_build_id"),
+    }
+    assert compare_outputs.CATALOG_OF_A_BUILD == "curated.db build "
 
 
 def test_a_copy_of_the_results_is_equal(
@@ -953,8 +971,8 @@ def test_the_same_folder_twice_is_refused(
 
         assert result.exit_code == 2, result.output
         assert result.stderr == (
-            f"Error: {side} is empty: give two folders (a shell variable that is not"
-            " set is empty)\n"
+            f"Error: {side} is empty: give two folders or two databases (a shell"
+            " variable that is not set is empty)\n"
         )
 
 
@@ -981,45 +999,117 @@ def _tree(folder: Path) -> dict[str, tuple[str, bytes, int]]:
 
 
 def test_a_compared_database_or_folder_is_not_written(
-    practice_built: SimpleNamespace, tmp_path: Path
+    practice_built: SimpleNamespace, two_builds: SimpleNamespace, tmp_path: Path
 ) -> None:
+    """Nothing is written beside a database: no -wal, -shm or -journal file."""
     before, after = _copies(practice_built, tmp_path)
     _changed_everywhere(before, after)
     index = after / "results" / "record_index.csv.gz"
     table = pd.read_csv(index, dtype=str, keep_default_na=False)
     table[table["nzgd_id"] != "5"].to_csv(index, index=False)
     chosen = _chosen_folder(before / "results", tmp_path / "chosen", [1, 9])
+    pairs = [(before, after), (after, chosen), (chosen, before)]
+    for name in DATABASES:
+        database_a, database_b = _databases(two_builds, tmp_path / "databases", name)
+        _change(database_b, "UPDATE build_info SET settings = settings || ' '")
+        pairs.append((database_a, database_b))
     seen = _tree(tmp_path)
 
     for options in ([], ["--no-values"]):
-        for one, other in ((before, after), (after, chosen), (chosen, before)):
+        for one, other in pairs:
             result = _compare(one, other, *options)
             assert result.exit_code in (0, 1), result.output
+            if one.suffix == ".db":
+                assert result.exit_code == 1, result.output
+    for one, other in pairs[3:5]:  # as_extracted.db and curated.db
+        result = _compare(one, other, "--ids-only")
+        assert result.exit_code == 0, result.output
 
     assert _tree(tmp_path) == seen
 
 
-def test_a_folder_and_a_file_cannot_be_compared(
-    practice_built: SimpleNamespace, tmp_path: Path
+def test_a_database_and_a_folder_cannot_be_compared(
+    practice_built: SimpleNamespace, two_builds: SimpleNamespace, tmp_path: Path
 ) -> None:
+    """What cannot be compared ends with exit 2 and one line: never a verdict."""
     before, _ = _copies(practice_built, tmp_path)
-    file = tmp_path / "a-file.txt"
-    file.write_text("made up\n")
+    database, other = _databases(two_builds, tmp_path, "curated.db")
+    text = tmp_path / "a-file.txt"
+    text.write_text("made up\n")
+    link = tmp_path / "link.db"
+    link.symlink_to(database)
+    empty_a = _made_up_database(tmp_path / "empty-a.db", [])
+    empty_b = _made_up_database(tmp_path / "empty-b.db", [])
+    beside = tmp_path / "beside" / "curated.db"
+    beside.parent.mkdir()
+    shutil.copyfile(database, beside)
+    (tmp_path / "beside" / "curated.db-wal").write_bytes(b"made up")
+    broken = tmp_path / "broken.db"
+    broken.write_bytes(b"SQLite format 3\x00" + b"\xff" * 4080)
+    give = "give two folders of results, or two databases"
+    refused = [
+        (before, database, f"{before} is a folder and {database} is a file: {give}"),
+        (database, before, f"{database} is a file and {before} is a folder: {give}"),
+        (before, text, f"{before} is a folder and {text} is a file: {give}"),
+        (text, database, f"{text} is not a SQLite database: {give}"),
+        (database, broken, f"{broken} cannot be read: file is not a database"),
+        (database, text, f"{text} is not a SQLite database: {give}"),
+        (
+            database,
+            database,
+            (
+                f"{database} and {database} are the same database: compare a copy kept"
+                " before a change, or the last build, with the database after it"
+            ),
+        ),
+        (
+            link,
+            database,
+            (
+                f"{link} and {database} are the same database: compare a copy kept"
+                " before a change, or the last build, with the database after it"
+            ),
+        ),
+        (
+            empty_a,
+            empty_b,
+            (
+                f"neither {empty_a} nor {empty_b} holds a table: there is nothing to"
+                " compare"
+            ),
+        ),
+        (
+            beside,
+            other,
+            (
+                f"{beside} cannot be read without writing: beside it is a log or a"
+                " journal with changes in it, of a command that writes the database now"
+                " or was cut off"
+            ),
+        ),
+    ]
 
-    result = _compare(before, file)
+    for one, two, words in refused:
+        for options in ([], ["--no-values"], ["--ids-only"]):
+            if options == ["--ids-only"] and one == empty_a:
+                words = (
+                    f"{empty_a} holds no table id_registry: --ids-only compares the ids"
+                    " of two builds, such as the as_extracted.db of each"
+                )
+            result = _compare(one, two, *options)
+
+            assert result.exit_code == 2, (one, two, options, result.output)
+            assert result.stdout == ""
+            assert result.stderr == f"Error: {words}\n"
+
+    # --ids-only compares two databases, not two folders.
+    result = _compare(before, practice_built.workspace.root, "--ids-only")
 
     assert result.exit_code == 2
-    assert result.stdout == ""
     assert result.stderr == (
-        f"Error: {file} is not a folder: give two folders of results, or two folders"
-        " that hold results/\n"
+        "Error: --ids-only compares the ids of two databases: give two databases,"
+        " such as the as_extracted.db of each build\n"
     )
-
-    # Two files cannot be compared either, yet.
-    result = _compare(file, file)
-
-    assert result.exit_code == 2
-    assert result.stderr.startswith(f"Error: {file} is not a folder: ")
 
 
 def test_a_folder_without_results_cannot_be_compared(
@@ -1272,3 +1362,695 @@ def test_a_parquet_file_broken_inside_differs_by_its_bytes(
     assert f"  cpt_trace/1.parquet: bytes differ ({size} in A, {size} in B)" in (
         result.output.splitlines()
     )
+
+
+# Two databases ---------------------------------------------------------------
+
+DATABASES = ("as_extracted.db", "curated.db", "site_context.db", "vs30_estimates.db")
+"""The databases of a build that ``two_builds`` holds, those of gex vs30 among them."""
+
+TABLES = {
+    "as_extracted.db": 26,
+    "curated.db": 26,
+    "site_context.db": 6,
+    "vs30_estimates.db": 7,
+}
+"""The number of tables of each database of a build."""
+
+LEFT_OUT = {
+    "as_extracted.db": "build_info build_id, package_version, git_commit, built_at;"
+    " curation_run started_at, finished_at, package_version, git_commit;"
+    " id_registry first_build_id, last_build_id",
+    "curated.db": "build_info build_id, package_version, git_commit, built_at;"
+    " curation_run started_at, finished_at, package_version, git_commit;"
+    " id_registry first_build_id, last_build_id",
+    "site_context.db": "build_info build_id, package_version, git_commit, built_at",
+    "vs30_estimates.db": "build_info build_id, package_version, git_commit,"
+    " built_at, catalog; vs30_run made_at, package_version, git_commit,"
+    " curated_build_id, curation_started_at, site_context_build_id",
+}
+"""What the line ``build rows, left out:`` of each database says after its colon."""
+
+RULE_OF_THE_RECIPES = (
+    "SELECT count(*), count(n.id) FROM last.id_registry AS l"
+    " LEFT JOIN id_registry AS n ON n.kind = l.kind AND n.id = l.id"
+    " AND n.source = l.source AND n.source_record_id = l.source_record_id"
+    " AND n.source_created_at IS l.source_created_at"
+    " AND n.first_build_id = l.first_build_id"
+)
+"""The query of the script kept_ids.py, which the run recipe (its check of the
+ids) and A workspace of your own (its step 6) showed before gex compare
+--ids-only took its place: the ids of the last build, and how many of them the
+new build keeps."""
+
+
+@pytest.fixture(scope="module")
+def two_builds(
+    practice_built: SimpleNamespace, tmp_path_factory: pytest.TempPathFactory
+) -> SimpleNamespace:
+    """Two builds of the same results, each in a copy of the practice workspace.
+
+    The first is the practice build. In the second copy, gex build-db and gex
+    curate ran again, with the copy of the practice build's registry of ids.
+    gex vs30 ran in both. Nothing may write to them: copy a database first
+    (``_databases``, ``_two_copies``).
+
+    Returns
+    -------
+    SimpleNamespace
+        ``first`` and ``second``: the folder of the databases of each build.
+    """
+    folder = tmp_path_factory.mktemp("two-builds")
+    first = folder / "first"
+    second = folder / "second"
+    shutil.copytree(practice_built.workspace.root, first)
+    shutil.copytree(practice_built.workspace.root, second)
+    for command, workspace in (
+        ("build-db", second),
+        ("curate", second),
+        ("vs30", first),
+        ("vs30", second),
+    ):
+        result = runner.invoke(app, [command, str(workspace)])
+        assert result.exit_code == 0, result.output
+    return SimpleNamespace(first=first / "databases", second=second / "databases")
+
+
+def _databases(
+    two_builds: SimpleNamespace, folder: Path, name: str
+) -> tuple[Path, Path]:
+    """Copy one database of each build: A, of the first build, and B, of the second."""
+    before = folder / "before" / name
+    after = folder / "after" / name
+    for build, path in ((two_builds.first, before), (two_builds.second, after)):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(build / name, path)
+    return before, after
+
+
+def _two_copies(database: Path, folder: Path) -> tuple[Path, Path]:
+    """Copy one database twice: A and B, the same until a test changes one."""
+    before = folder / "before" / database.name
+    after = folder / "after" / database.name
+    for path in (before, after):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(database, path)
+    return before, after
+
+
+def _change(database: Path, *statements: str) -> None:
+    """Change a copy of a database, so that it differs."""
+    connection = sqlite3.connect(database)
+    try:
+        for statement in statements:
+            connection.execute(statement)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def _made_up_database(path: Path, statements: list[str]) -> Path:
+    """Make a database of made-up tables; with no statement, one with no table."""
+    _change(path, "CREATE TABLE gone (x)", "DROP TABLE gone", *statements)
+    return path
+
+
+def _values(database: Path, query: str) -> list:
+    """The values of the first column of a query, on a database opened read-only."""
+    uri = f"file:{database}?mode=ro&immutable=1"
+    with contextlib.closing(sqlite3.connect(uri, uri=True)) as connection:
+        return [row[0] for row in connection.execute(query)]
+
+
+def _columns(database: Path) -> dict[str, list[str]]:
+    """The columns of each table of a database."""
+    found = {}
+    for table in _values(
+        database, "SELECT name FROM sqlite_master WHERE type = 'table'"
+    ):
+        found[table] = _values(
+            database, f'SELECT name FROM pragma_table_info("{table}")'
+        )
+    return found
+
+
+@pytest.mark.parametrize("name", DATABASES)
+def test_two_builds_are_equal_but_for_the_build_rows(
+    name: str, two_builds: SimpleNamespace
+) -> None:
+    before = two_builds.first / name
+    after = two_builds.second / name
+    # Each build has an id of its own.
+    build_info = "SELECT build_id FROM build_info"
+    assert _values(before, build_info) != _values(after, build_info)
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 0, result.output
+    ids = []
+    if name in ("as_extracted.db", "curated.db"):
+        ids = ["ids of A that B does not keep: 0 of 18"]
+    assert result.output.splitlines() == [
+        f"A (before): {before}",
+        f"B (after): {after}",
+        "schema: equal",
+        f"tables: {TABLES[name]} in both; only in A: none; only in B: none",
+        f"build rows, left out: {LEFT_OUT[name]}",
+        *ids,
+        "Equal.",
+    ]
+
+
+def test_the_build_columns_are_columns_of_the_databases_of_a_build(
+    two_builds: SimpleNamespace,
+) -> None:
+    """A table or a column of BUILD_COLUMNS that the package renames fails this test."""
+    found = set()
+    for name in DATABASES:
+        for table, columns in _columns(two_builds.first / name).items():
+            found |= {(table, column) for column in columns}
+
+    named = {
+        (table, column)
+        for table, columns in compare_outputs.BUILD_COLUMNS.items()
+        for column in columns
+    }
+    assert sorted(named - found) == []
+    assert ("build_info", "catalog") in found
+    # The catalog of the Vs30 estimates names the build of curated.db that
+    # they were made from.
+    (catalog,) = _values(
+        two_builds.first / "vs30_estimates.db", "SELECT catalog FROM build_info"
+    )
+    (build_id,) = _values(
+        two_builds.first / "curated.db", "SELECT build_id FROM build_info"
+    )
+    assert catalog == f"{compare_outputs.CATALOG_OF_A_BUILD}{build_id}"
+
+
+def _middle(result: Result) -> list[str]:
+    """The lines of a comparison of two databases, but the first two and the last three."""
+    return result.output.splitlines()[2:-3]
+
+
+def test_a_changed_value_is_named_by_its_key_and_column(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    before, after = _two_copies(two_builds.first / "curated.db", tmp_path)
+    _change(
+        after,
+        "UPDATE cpt_reading SET qc_mpa = qc_mpa + 1 WHERE reading_number IN (3, 7)",
+        "UPDATE cpt_reading SET fs_mpa = fs_mpa + 1 WHERE reading_number = 7",
+    )
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines() == [
+        f"A (before): {before}",
+        f"B (after): {after}",
+        "schema: equal",
+        "tables: 26 in both; only in A: none; only in B: none",
+        (
+            "  cpt_reading: 40 rows in A, 40 in B; rows by their key (cpt_id,"
+            " reading_number): 0 only in A, 0 only in B, 2 changed; changed:"
+            " (20000001, 3), (20000001, 7); columns changed: qc_mpa (2), fs_mpa (1)"
+        ),
+        f"build rows, left out: {LEFT_OUT['curated.db']}",
+        "ids of A that B does not keep: 0 of 18",
+        "Different: 1 table of 26 differs.",
+    ]
+
+
+def test_a_row_added_and_a_row_gone_are_counted(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    before, after = _two_copies(two_builds.first / "curated.db", tmp_path)
+    _change(
+        after,
+        "DELETE FROM velocity_reading"
+        " WHERE velocity_profile_id = 40000003 AND reading_number = 2",
+        "INSERT INTO velocity_reading SELECT velocity_profile_id, 9, top_depth_m,"
+        " bottom_depth_m, depth_m, velocity_m_per_s, lower_bound_m_per_s,"
+        " upper_bound_m_per_s FROM velocity_reading"
+        " WHERE velocity_profile_id = 40000004 AND reading_number = 1",
+        "DELETE FROM record WHERE record_id = 10000007",
+        "DELETE FROM cpt_reading",
+    )
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    shown = ", ".join(f"(20000001, {number})" for number in range(1, SHOWN + 1))
+    assert _middle(result) == [
+        "schema: equal",
+        "tables: 26 in both; only in A: none; only in B: none",
+        (
+            "  cpt_reading: 40 rows in A, 0 in B; rows by their key (cpt_id,"
+            f" reading_number): 40 only in A, 0 only in B, 0 changed; only in A: {shown}"
+            " and 20 more"
+        ),
+        (
+            "  record: 7 rows in A, 6 in B; rows by their key (record_id): 1 only in A,"
+            " 0 only in B, 0 changed; only in A: 10000007"
+        ),
+        (
+            "  velocity_reading: 12 rows in A, 12 in B; rows by their key"
+            " (velocity_profile_id, reading_number): 1 only in A, 1 only in B, 0"
+            " changed; only in A: (40000003, 2); only in B: (40000004, 9)"
+        ),
+    ]
+    assert result.output.splitlines()[-1] == "Different: 3 tables of 26 differ."
+
+
+def test_a_schema_change_is_named(two_builds: SimpleNamespace, tmp_path: Path) -> None:
+    """By the names of what differs, never by the text of its SQL."""
+    before, after = _two_copies(two_builds.first / "curated.db", tmp_path)
+    _change(
+        after,
+        "ALTER TABLE cpt ADD COLUMN made_up REAL",
+        "CREATE INDEX made_up_by_quantity ON finding (quantity)",
+        "CREATE TABLE made_up (made_up_id INTEGER PRIMARY KEY)",
+        "DROP TABLE emptied_channel",
+        "DROP INDEX finding_by_record_id",
+        "CREATE INDEX finding_by_record_id ON finding (record_id, quantity)",
+        "PRAGMA user_version = 7",
+    )
+
+    for options in ([], ["--no-values"]):
+        result = _compare(before, after, *options)
+
+        assert result.exit_code == 1, result.output
+        assert result.output.splitlines()[2:10] == [
+            "schema: differs",
+            "  only in A: table emptied_channel",
+            "  only in B: index made_up_by_quantity, table made_up",
+            "  index finding_by_record_id: defined otherwise",
+            "  table cpt: columns only in B: made_up",
+            "  user_version: 0 in A, 7 in B",
+            "tables: 25 in both; only in A: emptied_channel; only in B: made_up",
+            (
+                "  cpt: 1 row in A, 1 in B; columns only in B: made_up; rows by their key"
+                " (cpt_id): 0 only in A, 0 only in B, 0 changed"
+            ),
+        ]
+        assert result.output.splitlines()[-1] == (
+            "Different: 3 tables of 27 differ; the schema differs."
+        )
+        assert "CREATE" not in result.output
+
+
+def test_no_values_names_no_text_key(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    """A key that holds text can be a value of a source file; a whole number is an id."""
+    before, after = _two_copies(two_builds.first / "curated.db", tmp_path)
+    _change(
+        after,
+        "UPDATE id_registry SET reading_key = 'Zebedee_Brown'"
+        " WHERE kind = 'cpt' AND id = 20000001",
+        "INSERT INTO vocabulary"
+        " VALUES ('record', 'investigation_name', 'Ottoline Quibble', 'made up')",
+        "UPDATE record SET investigation_name = 'Ōtiletta' WHERE record_id = 10000001",
+    )
+
+    with_values = _compare(before, after)
+    result = _compare(before, after, "--no-values")
+
+    assert with_values.exit_code == result.exit_code == 1
+    assert _middle(with_values) == [
+        "schema: equal",
+        "tables: 26 in both; only in A: none; only in B: none",
+        (
+            "  id_registry: 18 rows in A, 18 in B; rows by their key (kind, id): 0 only"
+            " in A, 0 only in B, 1 changed; changed: ('cpt', 20000001); columns changed:"
+            " reading_key (1)"
+        ),
+        (
+            "  record: 7 rows in A, 7 in B; rows by their key (record_id): 0 only in A,"
+            " 0 only in B, 1 changed; changed: 10000001; columns changed:"
+            " investigation_name (1)"
+        ),
+        (
+            "  vocabulary: 130 rows in A, 131 in B; rows by their key (table_name,"
+            " column_name, word): 0 only in A, 1 only in B, 0 changed; only in B:"
+            " ('record', 'investigation_name', 'Ottoline Quibble')"
+        ),
+    ]
+    assert _middle(result) == [
+        "schema: equal",
+        "tables: 26 in both; only in A: none; only in B: none",
+        (
+            "  id_registry: 18 rows in A, 18 in B; rows by their key (kind, id): 0 only"
+            " in A, 0 only in B, 1 changed; the keys hold text, and are not shown;"
+            " columns changed: reading_key (1)"
+        ),
+        (
+            "  record: 7 rows in A, 7 in B; rows by their key (record_id): 0 only in A,"
+            " 0 only in B, 1 changed; changed: 10000001; columns changed:"
+            " investigation_name (1)"
+        ),
+        (
+            "  vocabulary: 130 rows in A, 131 in B; rows by their key (table_name,"
+            " column_name, word): 0 only in A, 1 only in B, 0 changed; the keys hold"
+            " text, and are not shown"
+        ),
+    ]
+    for made_up in ("Zebedee_Brown", "Ottoline", "Ōtiletta"):
+        assert made_up not in result.output
+    # The value of a cell is never printed, with or without --no-values.
+    assert "Zebedee_Brown" not in with_values.output
+    assert "Ōtiletta" not in with_values.output
+
+
+def test_a_table_whose_rows_stand_in_another_order_is_said(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    before, after = _two_copies(two_builds.first / "site_context.db", tmp_path)
+    _change(
+        after,
+        "CREATE TEMP TABLE kept AS SELECT * FROM model",
+        "DELETE FROM model",
+        "INSERT INTO model SELECT * FROM kept ORDER BY model DESC",
+    )
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    # site_context.db holds no ids: its last two lines are those of the build
+    # rows and the verdict.
+    assert result.output.splitlines()[2:-2] == [
+        "schema: equal",
+        "tables: 6 in both; only in A: none; only in B: none",
+        (
+            "  model: 5 rows in A, 5 in B; rows by their key (model): 0 only in A, 0 only"
+            " in B, 0 changed; the same rows, in another order"
+        ),
+    ]
+    assert result.output.splitlines()[-1] == "Different: 1 table of 6 differs."
+
+
+def test_keys_are_compared_as_sqlite_orders_them(tmp_path: Path) -> None:
+    """Text by its bytes, so upper case before lower case; whole numbers as numbers."""
+    tables = [
+        "CREATE TABLE word (word TEXT PRIMARY KEY, value INTEGER) WITHOUT ROWID",
+        "CREATE TABLE number (number INTEGER PRIMARY KEY, value INTEGER)",
+    ]
+    rows_a = [
+        (
+            "INSERT INTO word VALUES ('Zeta', 1), ('alpha', 2), ('beta', 3),"
+            " ('éclair', 4), ('Ōtaki', 5)"
+        ),
+        "INSERT INTO number VALUES (2, 1), (9, 2), (10, 3), (100, 4)",
+    ]
+    rows_b = [
+        (
+            "INSERT INTO word VALUES ('Zeta', 1), ('alpha', 2), ('Beta', 3),"
+            " ('éclair', 4), ('Ōtaki', 6)"
+        ),
+        "INSERT INTO number VALUES (2, 1), (9, 2), (11, 3), (100, 5)",
+    ]
+    before = _made_up_database(tmp_path / "a.db", tables + rows_a)
+    after = _made_up_database(tmp_path / "b.db", tables + rows_b)
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[2:6] == [
+        "schema: equal",
+        "tables: 2 in both; only in A: none; only in B: none",
+        (
+            "  number: 4 rows in A, 4 in B; rows by their key (number): 1 only in A, 1"
+            " only in B, 1 changed; only in A: 10; only in B: 11; changed: 100; columns"
+            " changed: value (1)"
+        ),
+        (
+            "  word: 5 rows in A, 5 in B; rows by their key (word): 1 only in A, 1 only"
+            " in B, 1 changed; only in A: 'beta'; only in B: 'Beta'; changed: 'Ōtaki';"
+            " columns changed: value (1)"
+        ),
+    ]
+    assert result.output.splitlines()[6:] == [
+        "build rows, left out: none",
+        "Different: 2 tables of 2 differ.",
+    ]
+
+
+def test_a_table_without_a_key_is_compared_by_the_place_of_its_rows(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    table = "CREATE TABLE note (place INTEGER, words TEXT)"
+    before = _made_up_database(
+        tmp_path / "a.db",
+        [table, "INSERT INTO note VALUES (1, 'a'), (2, 'b'), (3, 'c')"],
+    )
+    after = _made_up_database(
+        tmp_path / "b.db",
+        [table, "INSERT INTO note VALUES (1, 'a'), (2, 'B'), (3, 'c'), (4, 'd')"],
+    )
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[4] == (
+        "  note: 3 rows in A, 4 in B; rows by their place (it has no primary key): 0"
+        " only in A, 1 only in B, 1 changed; the first that differs is row 1; columns"
+        " changed: words (1)"
+    )
+
+    # The key of build_info is a build's id, which is left out.
+    before, after = _two_copies(two_builds.first / "curated.db", tmp_path / "curated")
+    _change(after, "UPDATE build_info SET settings = settings || ' '")
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert _middle(result)[2:] == [
+        (
+            "  build_info: 1 row in A, 1 in B; rows by their place (its key build_id is"
+            " left out): 0 only in A, 0 only in B, 1 changed; the first that differs is"
+            " row 0; columns changed: settings (1)"
+        )
+    ]
+
+
+def test_a_table_that_cannot_be_read_is_refused(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    """What cannot be read is never Equal: exit 2, and one line that names it."""
+    before, after = _two_copies(two_builds.first / "curated.db", tmp_path)
+    (page,) = _values(
+        after, "SELECT rootpage FROM sqlite_master WHERE name = 'finding'"
+    )
+    (size,) = _values(after, "PRAGMA page_size")
+    content = bytearray(after.read_bytes())
+    content[(page - 1) * size : page * size] = b"\xff" * size
+    after.write_bytes(bytes(content))
+
+    for options in ([], ["--no-values"]):
+        result = _compare(before, after, *options)
+
+        assert result.exit_code == 2, result.output
+        assert result.stdout == ""
+        assert result.stderr == (
+            f"Error: the table finding of {after} cannot be read: database disk image"
+            " is malformed\n"
+        )
+
+
+def test_the_ids_not_kept_are_counted_by_the_rule_of_the_recipes(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    before, after = _two_copies(two_builds.first / "as_extracted.db", tmp_path)
+    _change(
+        after,
+        # Gone.
+        "DELETE FROM id_registry WHERE kind = 'record' AND id = 10000007",
+        # Another record, another time it was made, another build gave it.
+        "UPDATE id_registry SET source_record_id = '99'"
+        " WHERE kind = 'record' AND id = 10000006",
+        "UPDATE id_registry SET source_created_at = '2020-01-01T00:00:00Z'"
+        " WHERE kind = 'record' AND id = 10000005",
+        "UPDATE id_registry SET first_build_id = 'another build'"
+        " WHERE kind = 'cpt' AND id = 20000002",
+        # Kept: a file that was renamed or changed keeps its id.
+        'UPDATE id_registry SET reading_key = \'["renamed.xlsx", "Data", ""]\','
+        " fingerprint = 'changed', last_build_id = 'a later build'"
+        " WHERE kind = 'cpt' AND id = 20000001",
+        # An id of B alone.
+        "INSERT INTO id_registry SELECT kind, 20000009, source, source_record_id,"
+        " source_created_at, reading_key, fingerprint, first_build_id, last_build_id"
+        " FROM id_registry WHERE kind = 'cpt' AND id = 20000001",
+    )
+
+    lines = []
+    for one, other in ((before, after), (after, before)):
+        uri = f"file:{other}?mode=ro&immutable=1"
+        with contextlib.closing(sqlite3.connect(uri, uri=True)) as connection:
+            connection.execute(
+                "ATTACH DATABASE ? AS last", (f"file:{one}?mode=ro&immutable=1",)
+            )
+            ids, kept = connection.execute(RULE_OF_THE_RECIPES).fetchone()
+        line = f"ids of A that B does not keep: {ids - kept} of {ids}"
+        lines.append(line)
+
+        for options in ([], ["--ids-only"]):
+            result = _compare(one, other, *options)
+
+            assert result.exit_code == 1, result.output
+            assert line in result.output.splitlines()
+    # Each side has one id that the other has not, and three that differ.
+    assert lines == ["ids of A that B does not keep: 4 of 18"] * 2
+
+
+def test_ids_only_compares_the_ids_alone(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    before, after = _databases(two_builds, tmp_path, "as_extracted.db")
+
+    result = _compare(before, after, "--ids-only")
+
+    assert result.exit_code == 0, result.output
+    assert result.output == "ids of A that B does not keep: 0 of 18\n"
+
+    # The other tables are not compared.
+    _change(after, "DELETE FROM cpt_reading")
+
+    result = _compare(before, after, "--ids-only")
+
+    assert result.exit_code == 0, result.output
+    assert result.output == "ids of A that B does not keep: 0 of 18\n"
+
+    _change(after, "DELETE FROM id_registry WHERE kind = 'dilatometer'")
+
+    result = _compare(before, after, "--ids-only")
+
+    assert result.exit_code == 1, result.output
+    assert result.output == "ids of A that B does not keep: 2 of 18\n"
+
+    # The as-extracted and the curated database of one build hold the same ids.
+    result = _compare(
+        two_builds.first / "as_extracted.db",
+        two_builds.first / "curated.db",
+        "--ids-only",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.output == "ids of A that B does not keep: 0 of 18\n"
+
+    site_context = two_builds.first / "site_context.db"
+    for one, other in ((before, site_context), (site_context, before)):
+        result = _compare(one, other, "--ids-only")
+
+        assert result.exit_code == 2, result.output
+        assert result.stderr == (
+            f"Error: {site_context} holds no table id_registry: --ids-only compares"
+            " the ids of two builds, such as the as_extracted.db of each\n"
+        )
+
+
+def test_an_id_not_kept_makes_two_databases_different(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    """Though the tables are equal: first_build_id is a build row, left out of them."""
+    before, after = _two_copies(two_builds.first / "curated.db", tmp_path)
+    _change(
+        after,
+        "UPDATE id_registry SET first_build_id = 'another build'"
+        " WHERE kind = 'record' AND id = 10000001",
+    )
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert result.output.splitlines()[-2:] == [
+        "ids of A that B does not keep: 1 of 18",
+        "Different: 0 tables of 26 differ; 1 id of A is not kept in B.",
+    ]
+
+
+def test_every_table_is_read_in_the_order_of_its_key_without_a_temporary_table(
+    two_builds: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a table of tens of millions of rows, a temporary table would be gigabytes.
+
+    Each database is opened by ``sql.connect_writing_nothing``, which the test
+    wraps to keep each statement that gex compare sends. B lacks a row of
+    every table that has one, so that every table is walked by its key. Each
+    statement is then explained by SQLite: none may sort the rows in a
+    temporary B-tree.
+    """
+    statements = []
+    connect = sql.connect_writing_nothing
+
+    def connect_and_keep_each_statement(
+        path: Path, *, timeout: float
+    ) -> sqlite3.Connection:
+        connection = connect(path, timeout=timeout)
+
+        def keep(statement: str) -> None:
+            statements.append((path, statement))
+
+        connection.set_trace_callback(keep)
+        return connection
+
+    monkeypatch.setattr(sql, "connect_writing_nothing", connect_and_keep_each_statement)
+    walked = set()
+    for name in DATABASES:
+        before, after = _two_copies(two_builds.first / name, tmp_path / name)
+        for table in _columns(after):
+            key = _values(
+                after,
+                f'SELECT name FROM pragma_table_info("{table}") WHERE pk > 0 ORDER BY pk',
+            )
+            if table != "build_info" and _values(
+                after, f'SELECT count(*) FROM "{table}"'
+            ) != [0]:
+                names = ", ".join(f'"{column}"' for column in key)
+                _change(
+                    after,
+                    f'DELETE FROM "{table}" WHERE ({names}) IN'
+                    f' (SELECT {names} FROM "{table}" LIMIT 1)',
+                )
+                walked.add((name, table))
+
+        result = _compare(before, after)
+
+        assert result.exit_code == 1, result.output
+
+    ordered = set()
+    for path, statement in statements:
+        if not statement.lstrip().upper().startswith("SELECT"):
+            continue
+        uri = f"file:{path}?mode=ro&immutable=1"
+        with contextlib.closing(sqlite3.connect(uri, uri=True)) as connection:
+            plan = connection.execute(f"EXPLAIN QUERY PLAN {statement}").fetchall()
+        assert not [step for step in plan if "TEMP B-TREE" in step[3]], statement
+        if " ORDER BY " in statement:
+            table = statement.split(" FROM ")[1].split()[0].strip('"')
+            ordered.add((path.name, table))
+    assert walked <= ordered
+
+
+@needs_permissions
+def test_a_database_in_a_folder_this_account_cannot_write_is_compared(
+    two_builds: SimpleNamespace, tmp_path: Path
+) -> None:
+    """As a researcher compares their build with the last shared build, of another account."""
+    before, after = _databases(two_builds, tmp_path, "curated.db")
+    _change(after, "DELETE FROM cpt_reading WHERE reading_number = 40")
+    printed = {}
+    for options in ([], ["--no-values"], ["--ids-only"]):
+        result = _compare(before, after, *options)
+        printed[" ".join(options)] = (result.exit_code, result.output)
+    seen = _tree(tmp_path)
+
+    with read_only(tmp_path):
+        for options in ([], ["--no-values"], ["--ids-only"]):
+            result = _compare(before, after, *options)
+
+            assert (result.exit_code, result.output) == printed[" ".join(options)]
+
+    assert _tree(tmp_path) == seen
+    assert printed[""][0] == 1
+    assert printed["--ids-only"] == (0, "ids of A that B does not keep: 0 of 18\n")
