@@ -1406,15 +1406,39 @@ Status reads what the runs noted in the store, and `config.toml`. So:
 - A `gex sync run` refused before it begins writes nothing in the store,
   and status cannot see it: a sync's folder that others may write in, or no
   key set, say. Its one line on standard error says why, and its exit
-  status is 1. A program that runs the sync must therefore also treat a
-  `gex sync run` that exits with a status other than 0, and leaves
-  `run.name`, `run.phase` and `run.stopped_at` as they were, as one that
-  needs a person; the exit status of status alone does not tell it.
+  status is 1. So a program must also read the exit status of the run:
+  the rules below say how.
 - After a person has mended the cause of a stop, `needs_a_person` stays
   `true` until a `gex sync run` is given: a folder mended or a key set again
   is not in the store until a run notes it. The configured `types` are the
   exception: status reads `config.toml` each time, so a typo mended there
   shows at once (most often as `next_run_ends_it`).
+- Status cannot tell a stop that passes from one that lasts. A listing that
+  is short, NZGD's request to slow down and no answer from the network are
+  stops that the next run gets past by itself, so `needs_a_person` is
+  false after each. But if NZGD's listing stays short for good (its API
+  changed, say), or NZGD or the network is down for days, each run stops
+  the same way, and the mirror is not brought up to date.
+
+A program that runs the sync with no one at the screen follows these rules,
+which [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md) gives
+in the same words:
+
+- It wakes a person when `needs_a_person` is `true`, and when a value of
+  `state`, of `next_action` or of the `kind` of `error` is one it does not
+  know.
+- It wakes a person when `runs_since_last_done` reaches 3, or when
+  `last_done.ended_at` is older than the longest time that the mirror may
+  be out of date (those who run the program choose that time): each of
+  those runs may have stopped by itself, but a stop that lasts needs a
+  person.
+- It wakes a person when a `gex sync run` exits with a status other than 0
+  and leaves `run.name`, `run.phase` and `run.stopped_at` as they were.
+- It waits and tries again later while `readers` is not empty, and it
+  tells that a build is due by `mirror`.
+- `gex sync run` exits with 0 also when some files were not fetched: the
+  next run fetches them. A step of a build exits with 1 for a refusal and
+  for a crash alike.
 
 ### Checking held files against NZGD's file store
 

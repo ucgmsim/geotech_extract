@@ -1062,6 +1062,35 @@ def test_the_readme_names_the_runs_in_a_row_after_which_do_tells() -> None:
     ) in words
 
 
+RUN_RECIPE = README.parent / "docs" / "tasks" / "run-a-sync-and-a-build.md"
+"""The run recipe, whose step 2 gives the rules for a program as the README does."""
+
+
+def _rules_for_a_program(page: Path) -> str:
+    """The rules for a program that runs the sync, as a page gives them."""
+    words = " ".join(page.read_text(encoding="utf-8").split())
+    first = "- It wakes a person when `needs_a_person` is `true`"
+    last = "for a refusal and for a crash alike."
+    start = words.index(first)
+    assert words.count(first) == 1
+    return words[start : words.index(last, start) + len(last)]
+
+
+def test_the_rules_for_a_program_are_the_same_in_the_readme_and_the_run_recipe() -> (
+    None
+):
+    rules = _rules_for_a_program(README)
+
+    assert _rules_for_a_program(RUN_RECIPE) == rules
+    # The number that Do: tells after is the one a program wakes a person at.
+    assert (
+        f"It wakes a person when `runs_since_last_done` reaches"
+        f" {status.RUNS_NOT_DONE_IN_A_ROW}, or when `last_done.ended_at` is older"
+    ) in rules
+    words = " ".join(README.read_text(encoding="utf-8").split())
+    assert "Status cannot tell a stop that passes from one that lasts." in words
+
+
 def _planting(where: str) -> Callable[..., Any]:
     """Wrap ``fetch.fetch_all``: plant a file in staging, then fetch.
 

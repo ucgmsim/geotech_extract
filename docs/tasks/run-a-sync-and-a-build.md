@@ -206,15 +206,26 @@ Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
    screen, `gex sync status "$SYNC" --json` prints one JSON object. Its
    keys are listed in the README, in
    [How the sync stands](../../README.md#how-the-sync-stands-gex-sync-status).
-   A program wakes a person when `needs_a_person` is `true`, when a value
-   of `state` or `next_action` is one it does not know, and when a
-   `gex sync run` exits with a status other than 0 and leaves `run.name`,
-   `run.phase` and `run.stopped_at` as they were (the README says why, in
-   [What status cannot see](../../README.md#what-status-cannot-see)). It
-   waits and tries again later while `readers` is not empty, and it tells
-   that a build is due by `mirror`. `gex sync run` exits with 0 also when
-   some files were not fetched: the next run fetches them. A step of a
-   build exits with 1 for a refusal and for a crash alike.
+   A program follows these rules, which the README gives in the same words,
+   and says why, in
+   [What status cannot see](../../README.md#what-status-cannot-see):
+
+   - It wakes a person when `needs_a_person` is `true`, and when a value of
+     `state`, of `next_action` or of the `kind` of `error` is one it does
+     not know.
+   - It wakes a person when `runs_since_last_done` reaches 3, or when
+     `last_done.ended_at` is older than the longest time that the mirror
+     may be out of date (those who run the program choose that time): each
+     of those runs may have stopped by itself, but a stop that lasts needs
+     a person.
+   - It wakes a person when a `gex sync run` exits with a status other
+     than 0 and leaves `run.name`, `run.phase` and `run.stopped_at` as they
+     were.
+   - It waits and tries again later while `readers` is not empty, and it
+     tells that a build is due by `mirror`.
+   - `gex sync run` exits with 0 also when some files were not fetched: the
+     next run fetches them. A step of a build exits with 1 for a refusal
+     and for a crash alike.
 
 3. Check `types` against the newest run that ended as done: the lines
    under `Types:` of the same output. In the example:
