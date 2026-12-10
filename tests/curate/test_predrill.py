@@ -5,7 +5,8 @@ import pytest
 
 from geotech_extract.cpt import supplemental
 from geotech_extract.curate import predrill, soundings, values
-from geotech_extract.curate.state import State
+from geotech_extract.curate.state import CPT, State
+from geotech_extract.db import shape
 from tests.curate.making import Traces, a_picture, a_record, a_sheet, rows_as_decided
 
 NAN = float("nan")
@@ -251,3 +252,25 @@ def test_a_sheet_of_values_tied_to_none_is_judged_by_the_first_sounding_of_its_f
     assert [
         (row["cpt_id"], row["kept"], row["why"]) for row in rows_as_decided(state)
     ] == [(None, 0.0, values.by_the_trace([0.0, 1.5], FIRM))]
+
+
+def test_the_choice_of_a_rejected_sounding_has_no_row_in_the_report() -> None:
+    """Both soundings state 5.0 m and a 0, and both traces end at 4.0 m; the quality
+    filter rejected the second. Its choice is made again too, but nothing of it is
+    stored: the report tells only of the sounding that stands."""
+    stands = a_sheet(A, "CPT_1.csv", None, 1, predrill_depth_m=5.0)
+    rejected = a_sheet(A, "CPT_2.csv", None, 2, predrill_depth_m=5.0)
+    state = State(a_picture([a_record(A)], [stands, rejected]))
+    state.reject((CPT, 2), shape.CONSTANT_COLUMN, {})
+    found = {sheet.key: [_finding(5.0), _finding(0.0)] for sheet in (stands, rejected)}
+
+    values.predrill_by_the_trace(state, found, lambda cpt_id: FIRM)
+
+    assert [(row["cpt_id"], row["kept"]) for row in rows_as_decided(state)] == [
+        (1, 0.0),
+        (2, 0.0),
+    ]
+    assert [
+        (row["cpt_id"], row["kept"])
+        for row in values.standing_rows(state, state.conflicts)
+    ] == [(1, 0.0)]

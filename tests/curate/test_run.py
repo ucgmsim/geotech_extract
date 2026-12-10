@@ -452,6 +452,62 @@ def test_a_sheet_of_values_that_gives_no_sounding_its_value_names_none(
     ]
 
 
+ENDS_ABOVE = (
+    "a 0, or a predrill depth that the trace does not contradict, before a depth"
+    " that it contradicts: the trace ends above this depth"
+)
+"""Why the trace's rank chose, where it ends above the depth set aside."""
+
+
+def test_the_choice_of_a_rejected_sounding_has_no_row_in_the_report(
+    extracted: Extracted,
+) -> None:
+    """Each sheet states 9.0 m and a 0, and each trace ends at 4.0 m: the 0 is kept.
+    Record 12 holds a sounding that stands and a flat one beside it; record 13 only
+    a flat one. The quality filter rejects the flat soundings before the choice is
+    made again, and nothing of them is stored: the report tells only of the
+    sounding that stands."""
+    flat = [(depth, 0.0, 0.01 * depth, 0.1) for depth in DEPTHS]
+    twelve = extracted.record(12, latitude=-36.0)
+    thirteen = extracted.record(13, latitude=-35.0)
+    made = {}
+    for record_id, file, readings in (
+        (twelve, "CPT_12.csv", trace(DEPTHS, 7.0)),
+        (twelve, "CPT_12_b.csv", flat),
+        (thirteen, "CPT_13.csv", flat),
+    ):
+        made[file] = extracted.sounding(
+            record_id, file, None, readings, predrill_depth_m=9.0
+        )
+        for value in (9.0, 0.0):
+            extracted.finding(record_id, file, None, "predrill depth", value, "stated")
+    extracted.connection.commit()
+
+    database, _ = _curate(extracted)
+
+    assert _report_rows(extracted) == [
+        {
+            "record_id": str(twelve),
+            "source_record_id": "12",
+            "column": "predrill_depth_m",
+            "values": "0.0; 9.0",
+            "cpt_id": str(made["CPT_12.csv"]),
+            "sheets": "9.0 in CPT_12.csv; 0.0 in CPT_12.csv",
+            "kept": "0.0",
+            "why": ENDS_ABOVE,
+        }
+    ]
+    assert _query(
+        database, f"select predrill_depth_m from cpt where record_id = {twelve}"
+    ) == [(0.0,)]
+    rejected = _query(
+        database, "select test_id, reason from rejected_test where test_kind = 'cpt'"
+    )
+    assert (made["CPT_12_b.csv"], "constant column") in rejected
+    assert (made["CPT_13.csv"], "constant column") in rejected
+    assert (thirteen,) in _query(database, "select record_id from rejected_record")
+
+
 def test_an_area_ratio_stated_by_name_is_taken_before_a_programs_factor(
     extracted: Extracted,
 ) -> None:

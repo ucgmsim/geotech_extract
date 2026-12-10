@@ -663,6 +663,17 @@ Changes that alter what the package produces or how it is used.
   380, 389, 399, 402, 411, 54718 and 56949 that stand for them. No stored
   value changes.
 
+- Curation ended with an error, `KeyError: ('cpt', <id>)`, where the
+  quality filter rejected a sounding whose sheet states two predrill
+  depths and the sounding's trace sets aside the one the reader kept: the
+  predrill depth of every sheet is chosen again by its trace after the
+  filter, a rejected sounding's too, and the row of that choice in
+  `reports/curation/value_conflicts.csv` looked for a sounding that stands
+  for the rejected one, of which there is none. Such a choice now has no
+  row: nothing of a rejected sounding is stored, and the report tells of
+  the soundings that stand. A run that ended without the error writes what
+  it wrote; the build of 10 December ended without it.
+
 - The pass of near-identical readings compares two borehole logs test
   against test: their SPT tests are paired by depth, one to one and the
   nearest first, within 0.25 m, and nothing is interpolated between tests;

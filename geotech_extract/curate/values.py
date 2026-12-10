@@ -539,12 +539,20 @@ def standing_rows(state: State, conflicts: Sequence[Conflict]) -> list[dict]:
         of values chosen again (``Conflict.of_sheet``) is told of the
         sounding the sheet gave the value to, one of its record's if there
         is one; it names none where no sounding holds the value from that
-        sheet.
+        sheet. A decision whose sounding the quality filter rejected has no
+        row: nothing of that sounding is stored, and the report tells of the
+        soundings that stand.
     """
     given_by: dict[tuple[SheetKey, str], int] | None = None
     made = []
     for decided in conflicts:
         cpt_id = decided.cpt_id
+        if cpt_id is not None and (CPT, cpt_id) in state.rejected:
+            # The quality filter rejects before every pass, and the predrill
+            # depth of every sheet is chosen again after it, a rejected
+            # sounding's too (predrill_by_the_trace): such a decision is
+            # passed over here, so that the passes stay as they are.
+            continue
         if cpt_id is None and decided.of_sheet is not None:
             if given_by is None:
                 given_by = _given_by(state)
