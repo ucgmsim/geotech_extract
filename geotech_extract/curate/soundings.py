@@ -33,6 +33,34 @@ DEPTH_NOISE_M = 1e-9
 point (7.53 against 7.52999999999999), far below the spacing of readings."""
 
 
+def lies_within(extent: tuple[float, float], other: tuple[float, float]) -> bool:
+    """Say whether the depths of one trace lie within those of another.
+
+    Parameters
+    ----------
+    extent : tuple[float, float]
+        The least and the greatest depth of one trace
+        (:func:`geotech_extract.curate.traces.trace_depth_extent`): both
+        finite, or both not-a-number for a trace without depths.
+    other : tuple[float, float]
+        Those of the other trace.
+
+    Returns
+    -------
+    bool
+        True for a trace without depths, as it has no depth to lose. Else
+        whether its least depth is no shallower than the other's and its
+        greatest no deeper, to ``DEPTH_NOISE_M``; never where the other has
+        no depths.
+    """
+    (low, high), (other_low, other_high) = extent, other
+    if not (math.isfinite(low) and math.isfinite(high)):
+        return True
+    # A comparison with not-a-number is False: so a trace never lies within
+    # one without depths.
+    return other_low - DEPTH_NOISE_M <= low and high <= other_high + DEPTH_NOISE_M
+
+
 def match(
     one: Sheet,
     other: Sheet,
@@ -287,7 +315,7 @@ def consolidate(state: State, readings: Readings, settings: Mapping[str, Any]) -
     -----
     Of each cluster of two sheets or more, a sounding is folded into the
     one that stands where it matches that one itself (:func:`match`) and
-    its depths lie within those of that one (to ``DEPTH_NOISE_M``). One
+    its depths lie within those of that one (:func:`lies_within`). One
     that reaches beyond stays a sounding of its own (one copy has the pore
     pressure, the other goes deeper: neither is lost), and so does one that
     is in the cluster only for matching another copy: a fold drops a trace,
@@ -308,22 +336,13 @@ def consolidate(state: State, readings: Readings, settings: Mapping[str, Any]) -
             if len(cluster) < 2:
                 continue
             stands = standing(cluster, readings)
-            low, high = _extent(stands, readings)
+            stands_extent = _extent(stands, readings)
             covered = []
             likeness: dict[tuple, str] = {}
             for sheet in cluster:
                 if sheet is stands:
                     continue
-                its_low, its_high = _extent(sheet, readings)
-                if (
-                    math.isfinite(its_low)
-                    and math.isfinite(its_high)
-                    and not (
-                        math.isfinite(low)
-                        and low - DEPTH_NOISE_M <= its_low
-                        and its_high <= high + DEPTH_NOISE_M
-                    )
-                ):
+                if not lies_within(_extent(sheet, readings), stands_extent):
                     continue
                 if sheet.cpt_id is not None:
                     # A copy that matches only another copy of the cluster stands.
