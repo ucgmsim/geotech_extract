@@ -2238,22 +2238,31 @@ def _assemble_as_extracted(
         raise PipelineError(str(error)) from error
     except RegistryError as error:
         # The first words of each message come from db/assemble.py; the
-        # command that mends it is added here. Only where there is neither
-        # a registry nor a database may the build be the first; only where
-        # the registry is missing or behind is making it again a remedy.
-        first = ""
+        # commands that mend it are added here. Only where the registry is
+        # missing or behind is making it again a remedy. NoRegistryYetError,
+        # where there is neither a registry nor a database, is one of them
+        # (a RestorableRegistryError), so it is asked about first: this
+        # workspace has no database to make the registry from, so the
+        # registry is made again in the workspace of the last build, as the
+        # recipe says. Only there may the build be the first: that is named
+        # last.
+        words = f"{error}."
         if isinstance(error, assemble.NoRegistryYetError):
-            first = (
-                " For the first build that gives ids with this registry: "
+            words += (
+                " To make the registry again from the as-extracted database of "
+                "the last build: `gex restore-registry <workspace of the last "
+                "build>`, the last workspace where `gex build-db` ended with "
+                "this registry (not this one, which has no as-extracted "
+                "database). Only where no registry was ever made for these "
+                "data (the practice workspace, a new set of data): "
                 "`gex build-db <workspace> --first-build`."
             )
-        restore = ""
-        if isinstance(error, assemble.RestorableRegistryError):
-            restore = (
+        elif isinstance(error, assemble.RestorableRegistryError):
+            words += (
                 " To make the registry again from the as-extracted database of the "
                 "last build: `gex restore-registry <workspace>`."
             )
-        raise PipelineError(f"{error}.{first}{restore}") from error
+        raise PipelineError(words) from error
     except assemble.MassRetirementError as error:
         raise PipelineError(
             f"{error}: `gex build-db <workspace> --allow-mass-retirement`."

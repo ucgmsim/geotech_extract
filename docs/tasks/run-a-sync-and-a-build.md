@@ -839,8 +839,10 @@ number, a name or a path.
 - `a database is at <path> and no registry of ids at <path>`: the build of
   the new workspace already ended once, so it has one.
 
-Both messages end by naming `gex restore-registry`. The first also names
-the option that begins a new registry: on the real data it is wrong. Do
+Both messages name `gex restore-registry`. The first names it with
+`<workspace of the last build>`, because the new workspace has no
+database to make the registry from. The first also ends by naming the
+option that begins a new registry: on the real data it is wrong. Do
 this:
 
 1. Check `root` in `$NEW/config.toml`. A wrong `root` finds no registry.

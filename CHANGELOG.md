@@ -27,7 +27,11 @@ Changes that alter what the package produces or how it is used.
   to put the registry of the last build there, which invites a copy of an
   older registry: unless the build is the first with that registry, it
   says to stop and tell the person who looks after the data, and names the
-  section "The registry of ids is missing" of the run recipe. A command
+  section "The registry of ids is missing" of the run recipe. It then
+  names `gex restore-registry <workspace of the last build>`, as the
+  recipe does (the workspace of the build has no database to make the
+  registry from), and last `gex build-db <workspace> --first-build`, only
+  where no registry was ever made for these data. A command
   that a refusal of `gex build-db` names now carries `<workspace>`, where
   the workspace goes: for example `gex extract <workspace> --only cpt`,
   `gex restore-registry <workspace>` or `gex build-db <workspace>

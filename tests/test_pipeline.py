@@ -3,6 +3,7 @@ import gzip
 import itertools
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -3771,19 +3772,19 @@ def test_combine_without_vs30_refuses_the_name_of_the_file_with_them(
 
 
 @pytest.mark.parametrize(
-    ("refusal", "named", "first"),
+    ("refusal", "restore", "first"),
     [
-        ("RegistryError", False, False),
-        ("RestorableRegistryError", True, False),
-        ("NoRegistryYetError", True, True),
-        ("RegistryDisagreesError", False, False),
+        ("RegistryError", None, False),
+        ("RestorableRegistryError", "<workspace>", False),
+        ("NoRegistryYetError", "<workspace of the last build>", True),
+        ("RegistryDisagreesError", None, False),
     ],
 )
 def test_only_a_registry_that_a_command_can_mend_is_refused_with_the_command(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     refusal: str,
-    named: bool,
+    restore: str | None,
     first: bool,
 ) -> None:
     """No command is named where the registry and the database disagree.
@@ -3791,7 +3792,9 @@ def test_only_a_registry_that_a_command_can_mend_is_refused_with_the_command(
     The first build is named only where there is neither a registry nor a
     database: a registry behind its database is no first build. Making the
     registry again is named only where it is a remedy: not for "this is not
-    the first build", nor for a refusal of the numbering itself.
+    the first build", nor for a refusal of the numbering itself. Where there
+    is no database, it is made again in the workspace of the last build, not
+    in this one; and the first build is named after it, last.
     """
     from geotech_extract.db import assemble
     from geotech_extract.db.registry import RegistryError
@@ -3818,8 +3821,11 @@ def test_only_a_registry_that_a_command_can_mend_is_refused_with_the_command(
 
     words = str(raised.value)
     assert words.startswith("the words of the assembly")
-    assert ("`gex restore-registry <workspace>`" in words) is named
+    named = re.findall(r"`gex restore-registry ([^`]*)`", words)
+    assert named == ([] if restore is None else [restore])
     assert ("--first-build" in words) is first
+    if first:
+        assert words.endswith("`gex build-db <workspace> --first-build`.")
 
 
 @pytest.mark.parametrize("allowed", [False, True])

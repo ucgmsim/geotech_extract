@@ -732,7 +732,18 @@ def test_the_whole_chain_from_source_files_to_the_summary(
         "missing, in docs/tasks/run-a-sync-and-a-build.md)"
     ) in " ".join(refused.output.split())
     assert "Put the registry" not in refused.output
-    assert "gex build-db <workspace> --first-build" in refused.output
+    # Then how to make the registry again, in the workspace of the last
+    # build, as the recipe says: this one has no database to make it from.
+    # The option that begins a new registry comes last.
+    assert " ".join(refused.output.split()).endswith(
+        "in docs/tasks/run-a-sync-and-a-build.md). To make the registry again "
+        "from the as-extracted database of the last build: `gex restore-registry "
+        "<workspace of the last build>`, the last workspace where `gex build-db` "
+        "ended with this registry (not this one, which has no as-extracted "
+        "database). Only where no registry was ever made for these data (the "
+        "practice workspace, a new set of data): `gex build-db <workspace> "
+        "--first-build`."
+    )
     assert "Traceback" not in refused.output
     # Nor can anything later run before it.
     refused = runner.invoke(app, ["curate", str(workspace.root)])
