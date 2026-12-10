@@ -1,4 +1,34 @@
-"""The ``gex`` command."""
+"""The ``gex`` command: its commands and options, and how a refusal is printed.
+
+Each command of ``gex`` is a function here that reads its options and calls
+the code that does the work: a step of a build in
+:mod:`geotech_extract.pipeline` (``gex index`` to ``gex summary``, and
+``gex restore-registry``), the sync in :mod:`geotech_extract.sync`
+(``gex sync run``, ``verify`` and ``status``), or
+:mod:`geotech_extract.compare_outputs` (``gex compare``). A command that is
+refused ends with one line that begins ``Error:``, and the exit status 1
+(2 for ``gex compare``).
+
+Where it sits in a run: :func:`run` is where every command starts: the
+command ``gex`` and ``python -m geotech_extract`` call it. A command of a
+build goes through :func:`_run_step`, which reads the configuration, holds
+the locks, and turns a refusal into one line. A command of the sync goes
+through :func:`_sync_command` or :func:`_sync_errors`.
+
+When you would change it: to add a command or an option. A new option also
+goes into the README and into the recipe under ``docs/tasks/`` that uses
+it: ``tests/test_docs.py`` checks that the README names every command and
+option.
+
+Be careful: the words of a refusal are printed through
+``credentials.redact``, and :func:`run` installs a hook that redacts a
+traceback; Typer's own way of showing an error is switched off, as it can
+print values that hold a secret. A step of a build, or a command of the
+sync, ends with one line only for the errors of :data:`_STEP_FAILURES` or
+of :data:`_SYNC_FAILURES`. An error of the disk or of SQLite in a step of a
+build is left out on purpose and keeps its traceback: the section on a
+``Traceback`` of ``docs/tasks/run-a-sync-and-a-build.md`` depends on it.
+"""
 
 import contextlib
 import enum
@@ -204,9 +234,11 @@ _SYNC_FAILURES = (
     OSError,
     sqlite3.Error,
 )
-"""What ends a ``gex sync`` command with one line: a stop of the sync (an
-unstorable name among them), the configuration, the lock, the key, the store,
-the network, the filesystem or SQLite."""
+"""The errors that end a ``gex sync`` command with one line ``Error: ...`` and
+no traceback: a stop of the sync (a name that cannot be stored among them), a
+fault of the configuration, a lock that another command holds, an API key that
+is not set, and an error of the sync's store, of the network, of the disk
+(``OSError``) or of SQLite."""
 
 _STEP_FAILURES = (
     ConfigError,
@@ -215,11 +247,14 @@ _STEP_FAILURES = (
     PipelineError,
     SyncStop,
 )
-"""What ends a command of a build (:func:`_run_step`) with what it says: the
-configuration, the lock of the workspace, of the source or of the registry of
-ids, a step that cannot run, or a run of the sync read that is half applied.
-An error of the filesystem or of SQLite in a step is not among them, as it is
-among :data:`_SYNC_FAILURES`: it keeps its traceback."""
+"""The errors that end a command of a build (:func:`_run_step`) with one line
+``Error: ...`` and no traceback: a fault of the configuration; a lock that
+another command holds, of the workspace, of the sync or of the registry of
+ids; a refusal of the step (``PipelineError``); and a sync whose mirror or
+catalog the step reads, when a run of it stopped while it moved files, or its
+store cannot be read (``SyncStop``). An error of the disk (``OSError``) or of
+SQLite in a step is left out on purpose, unlike in :data:`_SYNC_FAILURES`: it
+keeps its traceback, so that a full disk shows where it happened."""
 
 
 @contextlib.contextmanager
