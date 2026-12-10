@@ -17,6 +17,7 @@ from typing import Any
 
 from geotech_extract import parameters, statements
 from geotech_extract.config import ConfigError, RunConfig, canonical_json
+from geotech_extract.db import shape
 from geotech_extract.errors import PipelineError
 from geotech_extract.logs import say
 from geotech_extract.registry_place import (
@@ -156,12 +157,10 @@ _STAGE = {stage.kind: stage for stage in _STAGES}
 
 EXTRACT_KINDS = tuple(stage.kind for stage in _STAGES)
 _BOUNDARY_KEYS = ("district_boundaries", "suburb_boundaries")
-_MODEL_KEYS = (
-    "westerhoff_2018_gwl",
-    "nlm_2025_gwd",
-    "nlm_2025_gw_std",
-    "foster_2019_vs30",
-)
+# The rasters of the models, by their settings under [context.models], in
+# the order of the models: dict.fromkeys keeps each name once, at its first
+# place, so the raster of two models is named once.
+_MODEL_KEYS = tuple(dict.fromkeys(model.raster for model in shape.MODELS))
 
 
 @dataclass(frozen=True)
@@ -1079,7 +1078,7 @@ def _the_rasters_named(workspace: Workspace, config: RunConfig) -> dict[str, Pat
     -------
     dict[str, Path]
         Each raster named, by its setting under ``[context.models]``, in the
-        order of the models: the raster of two models once. None where the
+        order of the models: the raster of two models once. Empty where the
         table names none.
 
     Raises
@@ -1088,15 +1087,11 @@ def _the_rasters_named(workspace: Workspace, config: RunConfig) -> dict[str, Pat
         If ``context.models`` is not a table, or names a raster that is not
         there.
     """
-    from geotech_extract.db import shape
-
     models = _models_table(workspace, config, required=False)
     rasters = {
-        model.raster: path_setting(
-            models, model.raster, f"context.models.{model.raster}", workspace
-        )
-        for model in shape.MODELS
-        if model.raster in models
+        key: path_setting(models, key, f"context.models.{key}", workspace)
+        for key in _MODEL_KEYS
+        if key in models
     }
     _require_inputs({f"context.models.{key}": path for key, path in rasters.items()})
     return rasters
