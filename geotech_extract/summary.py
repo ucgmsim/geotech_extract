@@ -383,17 +383,17 @@ def _source_files(
     # A borehole names, besides the file of its reading, the files
     # its tests and its layers were taken from: another of the
     # record's, or one of a record merged into it.
-    files = [
-        str(file)
-        for test in tests
+    files = []
+    for test in tests:
         for file in (
             test["source_file"],
             test.get("spt_source_file"),
             test.get("soil_source_file"),
-        )
-        if file is not None
-    ]
-    files.extend(sheet.source_file for sheet in sheets)
+        ):
+            if file is not None:
+                files.append(str(file))
+    for sheet in sheets:
+        files.append(sheet.source_file)
     return "; ".join(dict.fromkeys(files)) or None
 
 
