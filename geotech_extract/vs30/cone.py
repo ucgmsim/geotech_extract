@@ -43,7 +43,10 @@ class ConeState:
 
     One row a reading kept, in order of depth. The arrays are all of one
     length and read-only. Two states are equal only if they are the same
-    object.
+    object. The estimate of a sounding
+    (``estimate.estimates_of_a_sounding``) counts the readings it leaves
+    out itself, those above its predrill depth among them, and gives
+    ``cone_state`` only the readings it keeps.
 
     Parameters
     ----------
@@ -67,11 +70,6 @@ class ConeState:
         The hydrostatic pore pressure; 0 above the water.
     effective_stress_kpa : np.ndarray
         The effective vertical stress.
-    readings_left_out : int
-        How many of the readings given to ``cone_state`` were not kept. The
-        estimate of a sounding (``estimate.estimates_of_a_sounding``) counts
-        the sounding's readings left out itself, those above its predrill
-        depth among them, and gives ``cone_state`` only the readings kept.
     readings_with_default_unit_weight : int
         How many of the readings kept were given the default unit weight
         (1.9 times that of water) because the equation of Robertson and
@@ -91,7 +89,6 @@ class ConeState:
     total_stress_kpa: np.ndarray
     pore_pressure_kpa: np.ndarray
     effective_stress_kpa: np.ndarray
-    readings_left_out: int
     readings_with_default_unit_weight: int
     readings_without_pore_pressure: int
 
@@ -304,7 +301,6 @@ def cone_state(
         values.setflags(write=False)
     return ConeState(
         *columns,
-        readings_left_out=given_depth_m.size - kept.size,
         readings_with_default_unit_weight=int(np.count_nonzero(~from_equation)),
         readings_without_pore_pressure=int(np.count_nonzero(~has_u2)),
     )

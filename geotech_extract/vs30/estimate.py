@@ -383,6 +383,7 @@ def estimates_of_a_sounding(
     kept = readings_kept(depth_m, qc_mpa, predrill_depth_m=sounding.predrill_depth_m)
     readings_above_predrill = readings_kept(depth_m, qc_mpa).size - kept.size
     readings_left_out = depth_m.size - kept.size
+    readings_used = kept.size
     deepest_m = float(depth_m[kept[-1]]) if kept.size else None
     water = water_depth_of_a_sounding(
         measured_m=sounding.measured_water_depth_m,
@@ -403,12 +404,11 @@ def estimates_of_a_sounding(
                 name, no_reading, lambda: no_reading, parameters
             )
         )
-        readings_used = readings_with_default_unit_weight = 0
+        readings_with_default_unit_weight = 0
         readings_without_pore_pressure = 0
-        deepest_reading_m = None
     else:
         # The readings kept, in order of depth, every one of which cone_state
-        # keeps by the same rule.
+        # keeps by the same rule: its arrays are those readings, in this order.
         state = cone_state(
             depth_m[kept],
             qc_mpa[kept],
@@ -417,7 +417,6 @@ def estimates_of_a_sounding(
             net_area_ratio=area.value,
             water_depth_m=water.value,
         )
-        readings_used = state.depth_m.size
         no_pore_pressure = state.readings_without_pore_pressure == readings_used
         estimates = tuple(
             estimate
@@ -435,7 +434,6 @@ def estimates_of_a_sounding(
         )
         readings_with_default_unit_weight = state.readings_with_default_unit_weight
         readings_without_pore_pressure = state.readings_without_pore_pressure
-        deepest_reading_m = float(state.depth_m[-1])
 
     row = InputRow(
         test_kind=CPT,
@@ -450,7 +448,7 @@ def estimates_of_a_sounding(
         readings_above_predrill=readings_above_predrill,
         readings_with_default_unit_weight=readings_with_default_unit_weight,
         readings_without_pore_pressure=readings_without_pore_pressure,
-        deepest_reading_m=deepest_reading_m,
+        deepest_reading_m=deepest_m,
     )
     return row, estimates
 

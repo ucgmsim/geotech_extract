@@ -92,7 +92,7 @@ def test_example_a_state() -> None:
     assert state.total_stress_kpa[-1] == pytest.approx(109.84, rel=5e-4)
     assert state.effective_stress_kpa[-1] == pytest.approx(60.79, rel=5e-4)
     assert state.depth_m[-1] == 6.0
-    assert state.readings_left_out == 0
+    assert state.depth_m.size == uniform_sounding(*EXAMPLE_A[:4])["depth_m"].size
     assert state.readings_with_default_unit_weight == 0
     assert state.readings_without_pore_pressure == 0
 
@@ -423,7 +423,7 @@ def test_readings_that_cannot_be_used_are_left_out_and_counted() -> None:
     # put in its place; the one without u2 is kept and counted (the one
     # without depth has no u2 either, and is not counted: it is left out).
     # The one without fs is kept, with the default unit weight.
-    assert state.readings_left_out == 5
+    assert depth.size - state.depth_m.size == 5
     assert state.readings_with_default_unit_weight == 1
     assert state.readings_without_pore_pressure == 1
     assert state.depth_m.tolist() == [0.5, 1.0, 1.5, 2.5, 3.0]
@@ -578,7 +578,8 @@ def test_the_state_keeps_every_reading_the_rule_keeps_with_a_predrill_depth() ->
         cut = cone.cone_state(**from_there, net_area_ratio=0.8, water_depth_m=1.0)
 
     assert state.depth_m.tolist() == [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0]
-    assert state.readings_left_out == cut.readings_left_out == 0
+    assert state.depth_m.size == kept.size
+    assert cut.depth_m.size == from_there["depth_m"].size
     for field in ARRAY_FIELDS:
         np.testing.assert_array_equal(getattr(state, field), getattr(cut, field))
     assert (
@@ -600,7 +601,7 @@ def test_a_reading_without_fs_is_kept_with_the_default_weight_and_no_fs() -> Non
     whole = example(8.0, 0.05, 0.05, 6.0, 1.0)
 
     assert state.depth_m.size == 12
-    assert state.readings_left_out == 0
+    assert sounding["depth_m"].size == 12
     assert np.isnan(state.fs_kpa[-2:]).all()
     # Audit section 10: the default where the equation of Robertson and Cabal
     # (2010) cannot be taken, and counted.
@@ -629,7 +630,7 @@ def test_qc_or_fs_of_zero_or_less_is_kept_with_the_default_weight() -> None:
         qtn, ic = cone.robertson_2009_normalisation(state)
         q1n, ic_stepped = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
 
-    assert state.readings_left_out == 0
+    assert state.depth_m.size == depth.size
     # Audit section 10: the old code's 1.9 times water where the equation of
     # Robertson and Cabal (2010) cannot be taken; each such reading counted.
     assert state.unit_weight_kn_per_m3[1:] == pytest.approx(1.9 * WATER_KN_PER_M3)
@@ -787,7 +788,7 @@ def test_no_reading_gives_an_empty_state() -> None:
         qtn, ic = cone.robertson_2009_normalisation(state)
         q1n, ic_stepped = cone.stepped_normalisation(state, resistance_kpa=state.qc_kpa)
 
-    assert state.readings_left_out == 1
+    assert nothing.size - state.depth_m.size == 1
     assert state.readings_with_default_unit_weight == 0
     assert state.readings_without_pore_pressure == 0
     assert state.depth_m.size == 0
