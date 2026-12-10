@@ -1042,7 +1042,8 @@ and the plan stops at a safeguard.
 
 Also written as: `held files lost without a copy` (a safeguard);
 `held file missing` (the reason in a plan of a held file, still listed,
-that is not in its folder).
+that is not in its folder; and the event of a held file not found when it
+is checked).
 
 ### plan
 
@@ -1235,9 +1236,10 @@ repository, makes a practice sync: a workspace and a practice data
 folder, made by real runs of the sync on a made-up NZGD that is part of
 the tests. The data folder holds the file practice-folder.txt, beside
 `state/`. `gex sync run` and `gex sync verify` never read the API key for
-it: they are refused there, and python -m tests.sync.practice run gives
-their runs against the made-up NZGD. Its files are made-up bytes, which
-no step of a build can read. To practise a build, use the
+it: where they would, they are refused, and
+python -m tests.sync.practice run gives their runs against the made-up
+NZGD. Its files are made-up bytes, which no step of a build can read. To
+practise a build, use the
 [practice workspace](#practice-workspace). Never delete the file
 practice-folder.txt, and never copy it into another folder: it is the
 only thing that keeps gex sync from asking NZGD for this folder, and a

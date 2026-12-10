@@ -581,7 +581,8 @@ So the rule of `geotech_extract/sync/stops.py::once` applies:
 
 1. The first time a record stops the run, the event `stopped at record`
    is noted with the record, and the call stops as before.
-2. In a later call of the same run, that record is
+2. In a later call of the same run, the record is asked for again. If the
+   tenth failure in a row is met at it again, it is
    [passed by](glossary.md#passed-by): skipped.
    An event says so; its words end `it stopped an earlier call too: passed by`.
    Each file of the record still to fetch is noted too, and the call goes
@@ -641,7 +642,7 @@ checks that each class is in one of the two lists.
 | --- | --- | --- | --- |
 | `SyncStop` | `geotech_extract/sync/errors.py` | The run must stop; its words say why. The parent of the next four, and of `Refused` and `ApplyStop`. A safeguard is one. | No, but two are told by their words (below) |
 | `UnexpectedAnswer` | `geotech_extract/sync/errors.py` | NZGD answered with a status or a body the sync does not expect: its API may have changed. | No |
-| `FailuresInARow` | `geotech_extract/sync/errors.py` | The tenth failure in a row of NZGD or its file store. | Yes: the record is passed by |
+| `FailuresInARow` | `geotech_extract/sync/errors.py` | The tenth failure in a row of NZGD or its file store. | Yes: in the fetch or a verify the record is passed by; in the list or the compare the next call asks again |
 | `ListingInDoubt` | `geotech_extract/sync/errors.py` | The listing cannot be trusted; the run is ended. | A short listing, yes; too many records missing, no |
 | `UnstorableName` | `geotech_extract/sync/errors.py` | A listed file cannot be given a name in its record's folder. | No |
 | `Refused` | `geotech_extract/sync/client.py` | NZGD refuses the key (401, 403). | No |
@@ -658,8 +659,10 @@ asking the sync to slow down, a file where a record's folder goes in
 staging (which the next sweep removes), and a short listing.
 
 Some errors never stop a run; the code catches them and goes on:
-`NotFound` and `RecordRefused` (`geotech_extract/sync/client.py`), a blob
-that cannot be had (`geotech_extract/sync/blobs.py::BlobError`), and
+`NotFound` and `RecordRefused` (`geotech_extract/sync/client.py`), an
+answer of another shape to a record's links (the event `links not had`,
+`geotech_extract/sync/record_links.py`), a blob that cannot be had
+(`geotech_extract/sync/blobs.py::BlobError`), and
 `geotech_extract/sync/stops.py::PassedBy`. Others are refusals before a run
 begins: `geotech_extract/locks.py::LockHeldError`,
 `geotech_extract/credentials.py::MissingSecretError` and

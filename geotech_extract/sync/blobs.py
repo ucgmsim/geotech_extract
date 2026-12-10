@@ -49,13 +49,13 @@ What an answer means, to either:
   failures in a row of the :class:`Blobs`, at most 300) and asks again. The
   fifth such failure in a row of one call gives that file up
   (:class:`BlobError`, ``no good answer in five tries``): one blob that
-  always fails is passed by. The tenth failure in a row of a :class:`Blobs`,
-  over all its calls, is :class:`~geotech_extract.sync.errors.FailuresInARow`:
-  the file store is down. It is the only stop that this file raises. One
-  call gives its file up at the fifth failure, so, when every request
-  fails, this stop comes at the latest in the second file. The failures in
-  a row end at an answer had whole: a HEAD's 200, a download's 200 or 206
-  read to its end, a 404.
+  always fails is given up: not fetched, or left unchecked. The tenth
+  failure in a row of a :class:`Blobs`, over all its calls, is
+  :class:`~geotech_extract.sync.errors.FailuresInARow`: the file store is
+  down. It is the only stop that this file raises. One call gives its file
+  up at the fifth failure, so, when every request fails, this stop comes at
+  the latest in the second file. The failures in a row end at an answer had
+  whole: a HEAD's 200, a download's 200 or 206 read to its end, a 404.
 - Any other status is :class:`BlobError`.
 
 A download writes the body into ``part``, a megabyte at a time, and takes
