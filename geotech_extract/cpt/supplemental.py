@@ -522,7 +522,9 @@ def reason_of(text: str, under_its_label: bool) -> tuple[str, str] | None:
             if stopped is not None and float(stopped[2]) < float(stopped[1]):
                 return None
     # A refusal with its cause named is of the class of the cause.
-    causes = [reason for reason in reasons if reason != labels.REFUSAL] or reasons
+    causes = [reason for reason in reasons if reason != labels.REFUSAL]
+    if not causes:
+        causes = reasons
     if not causes:
         if not_reached:
             return labels.TARGET_NOT_REACHED, ""
@@ -530,7 +532,9 @@ def reason_of(text: str, under_its_label: bool) -> tuple[str, str] | None:
             return labels.REFUSAL, ""
         return None
     first, *others = causes
-    return first, f"also: {', '.join(others)}" if others else ""
+    if others:
+        return first, f"also: {', '.join(others)}"
+    return first, ""
 
 
 class _Reader:
