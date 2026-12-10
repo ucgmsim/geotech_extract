@@ -1277,8 +1277,8 @@ def process_borehole(
 
 
 def _result_of(
-    borehole_id: int,
-    report: Path,
+    nzgd_id: int,
+    ags_file: Path,
     *,
     efficiency: float | None,
     groundwater_m: float | None,
@@ -1292,10 +1292,10 @@ def _result_of(
 
     Parameters
     ----------
-    borehole_id : int
-        The record.
-    report : Path
-        The file.
+    nzgd_id : int
+        NZGD's id of the record.
+    ags_file : Path
+        The path of the record's AGS file.
     efficiency, groundwater_m, diameter, casing_diameter : float or None
         The hammer efficiency, the depth of the groundwater adopted, and the
         diameters of the borehole and of its casing.
@@ -1318,9 +1318,9 @@ def _result_of(
         tests, the layers and the density terms as they are given.
     """
     return results.Report(
-        record=int(borehole_id),
+        record=int(nzgd_id),
         kind="AGS",
-        source_file=report.name,
+        source_file=ags_file.name,
         hammer_efficiency_percent=results.number(efficiency),
         measured_gwl_m=results.number(groundwater_m),
         borehole_diameter_mm=results.number(diameter),
@@ -1493,7 +1493,7 @@ def _spt_table(
     desired_ispt_columns: list[str],
     investigation_id: str | None,
     diagnostics: LocaDiagnostics,
-    report: Path,
+    ags_file: Path,
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     """Read the SPTs of the record's borehole.
 
@@ -1507,8 +1507,8 @@ def _spt_table(
         The borehole's InvestigationId.
     diagnostics : LocaDiagnostics
         The matching of the file's holes.
-    report : Path
-        The file, named in a warning.
+    ags_file : Path
+        The path of the AGS file, named in a warning.
 
     Returns
     -------
@@ -1554,7 +1554,7 @@ def _spt_table(
         if spt_table.empty:
             spt_table = pd.DataFrame(columns=desired_ispt_columns)
             warnings.warn(
-                f"No SPT ISPT_MAIN or ISPT_NVAL values found in {report}, creating empty SPT measurements"
+                f"No SPT ISPT_MAIN or ISPT_NVAL values found in {ags_file}, creating empty SPT measurements"
             )
     return spt_table, increment_rows
 
@@ -1925,13 +1925,13 @@ def _first_diameter(
     return _first_numeric_value(rows, f"{group}_DIAM", allow_zero=False)
 
 
-def _efficiency_in_text(report: Path, data: bytes | None) -> float | None:
+def _efficiency_in_text(ags_file: Path, data: bytes | None) -> float | None:
     """Find the hammer efficiency in the text of an AGS file.
 
     Parameters
     ----------
-    report : Path
-        The file, read again only if ``data`` is None, and named in a
+    ags_file : Path
+        The path of the file, read again only if ``data`` is None, and named in a
         warning.
     data : bytes or None
         The content of the file, as read.
@@ -1945,20 +1945,20 @@ def _efficiency_in_text(report: Path, data: bytes | None) -> float | None:
     """
     efficiency = None
     try:
-        report_data = report.read_bytes() if data is None else data
-        encoding = chardet.detect(report_data)["encoding"]
+        ags_data = ags_file.read_bytes() if data is None else data
+        encoding = chardet.detect(ags_data)["encoding"]
         # Where no encoding is detected, the text is read as the reader of
         # the groups reads it then: UTF-8, a replacement for each byte that
         # is not.
-        report_text = (
-            report_data.decode(encoding)
+        ags_text = (
+            ags_data.decode(encoding)
             if encoding
-            else report_data.decode("utf-8", errors="replace")
+            else ags_data.decode("utf-8", errors="replace")
         )
 
-        if efficiencies := list(re.finditer(RATIO_RE, report_text)):
+        if efficiencies := list(re.finditer(RATIO_RE, ags_text)):
             efficiencies = [m for m in efficiencies if float(m.group(1)) != 0]
-            label = hammer_label(report_text)
+            label = hammer_label(ags_text)
             if label and (nearest := nearest_percentage(efficiencies, label)):
                 figure, distance_from_the_label = nearest
                 # The figure stands beside its label or, when the text is
@@ -1967,7 +1967,7 @@ def _efficiency_in_text(report: Path, data: bytes | None) -> float | None:
                 if distance_from_the_label <= _FIGURE_WITHIN_OF_LABEL:
                     efficiency = figure
     except Exception as e:
-        warnings.warn(f"Could not extract efficiency from {report}: {e}")
+        warnings.warn(f"Could not extract efficiency from {ags_file}: {e}")
     return efficiency
 
 
@@ -2354,13 +2354,13 @@ def process_borehole_no_exceptions(
 
     """
 
-    borehole_id, report, investigation_id = borehole_file_tuple
+    nzgd_id, ags_file, investigation_id = borehole_file_tuple
     try:
-        result = process_borehole(borehole_id, report, investigation_id, parameters)
+        result = process_borehole(nzgd_id, ags_file, investigation_id, parameters)
     except Exception as e:
-        warnings.warn(f"Failed to process {report}: {e}")
+        warnings.warn(f"Failed to process {ags_file}: {e}")
         # Nothing was extracted from a file that failed.
-        return None, _status(borehole_id, report.name, *[False] * 6)
+        return None, _status(nzgd_id, ags_file.name, *[False] * 6)
     return result, result.status
 
 
