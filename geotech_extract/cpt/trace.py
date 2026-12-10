@@ -695,10 +695,8 @@ def _rows_without_placeholders(
     # pore pressure of the size of a placeholder or of its thousandth, either
     # sign, is the logger's "no reading" in that channel's own scale (-9999
     # beside 9.999 MPa). Beside a reading of the cone it may be a reading.
-    sizes = {
-        abs(form)
-        for form in with_single_precision([*listed, *(v / 1000 for v in listed)])
-    }
+    listed_and_thousandths = [*listed, *(v / 1000 for v in listed)]
+    sizes = {abs(form) for form in with_single_precision(listed_and_thousandths)}
 
     def a_placeholder_of_the_cone(row: int) -> bool:
         # Whether the cone resistance of a row is a placeholder. It reads
@@ -717,14 +715,18 @@ def _rows_without_placeholders(
 
     rows = []
     for row in table.data_rows:
-        values = [value(row, quantity) for quantity in COLUMN_OF]
-        if math.isnan(values[0]):
+        depth = value(row, "depth")
+        qc = value(row, "qc")
+        fs = value(row, "fs")
+        u = value(row, "u")
+        if math.isnan(depth):
             continue
         if a_placeholder_of_the_cone(row):
-            values[2:] = [
-                math.nan if abs(read) in sizes else read for read in values[2:]
-            ]
-        rows.append(values)
+            if abs(fs) in sizes:
+                fs = math.nan
+            if abs(u) in sizes:
+                u = math.nan
+        rows.append([depth, qc, fs, u])
     return pd.DataFrame(rows, columns=list(COLUMN_OF.values()), dtype=float)
 
 
