@@ -412,6 +412,13 @@ def test_an_assumed_level_of_zero_is_not_given() -> None:
         assert _values(grid, GROUNDWATER_LEVEL) == [(None, labels.NOT_GIVEN)]
 
 
+def test_a_remark_that_says_estimated_and_assumed_gives_an_estimated_level() -> None:
+    # Made up: the words "estimated" are looked for before "assumed".
+    grid = [["Comments:", "water level estimated at 2.0 m, assumed"]]
+
+    assert _values(grid, GROUNDWATER_LEVEL) == [(2.0, labels.ESTIMATED)]
+
+
 def test_the_label_says_whether_a_level_was_dipped_or_derived() -> None:
     # 31875 and 31323, sheet Description; 71730, sheet TabulatedData.
     assert _values([["Dipped GWL (m):", 0.4]], GROUNDWATER_LEVEL) == [
@@ -993,6 +1000,19 @@ def test_the_reason_named_first_gives_the_class_and_the_others_are_noted() -> No
 
     assert finding.kind == labels.TIP_RESISTANCE
     assert finding.note == f"also: {labels.ANCHOR_OR_REACTION}"
+
+
+def test_a_reason_under_its_label_is_taken_before_a_label_worded_like_a_reason() -> (
+    None
+):
+    # Made up. Right of the label of the reason stands the next label, worded
+    # like a reason; under it stands the reason itself, in a cell that is no
+    # label. That cell is taken.
+    grid = [["Termination", "Target Depth"], ["Refusal on gravel", EMPTY]]
+
+    finding = _one(grid, TERMINATION_REASON)
+
+    assert (finding.written, finding.kind) == ("Refusal on gravel", labels.REFUSAL)
 
 
 def test_a_yes_beside_a_reason_gives_that_reason() -> None:

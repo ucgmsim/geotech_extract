@@ -423,6 +423,17 @@ def test_a_sentence_alone_that_gives_an_estimated_level_is_read() -> None:
     assert _values(grid, GROUNDWATER_LEVEL) == [(1.8, labels.ESTIMATED)]
 
 
+def test_a_sentence_alone_that_gives_a_level_of_zero_is_not_read() -> None:
+    # Made up: a level of 0 m in such a sentence is no level. The cell is
+    # left unread.
+    text = "Groundwater level estimated to be at 0m"
+
+    reading = supplemental.read_grid([[EMPTY, "END"], [EMPTY, EMPTY, text]])
+
+    assert reading.findings == ()
+    assert [cell.text for cell in reading.unread] == [text]
+
+
 # Why a sounding ended.
 
 
