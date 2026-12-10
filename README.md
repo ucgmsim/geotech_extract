@@ -658,14 +658,16 @@ the page is one of that page's (its count within half a metre) and the two
 do not name the same soils in the same order; otherwise it begins another
 log (another borehole over the depths at which a log begins, a copy, or
 the second sheet of another log after that log's first page). A file that holds
-several logs gives one of them: the log with the name of the record's
+several logs gives one of them: the only log with the name of the record's
 borehole (`InvestigationId`, also without the number of a job before it) on
 one of its pages, or else the only log that fits the depth of the borehole
-(`FinalDepth`), or else the largest if the others are copies of it. Counts
-against depth without a soil description (a plot, a table of results) do
-not stand against a log that has descriptions. If the logs are different
-and neither the name nor the depth tells which is the record's, the file
-gives nothing, since the largest log may be another borehole's.
+(`FinalDepth`), or else the largest of several logs that carry the name
+where other logs do not, or else the largest if the others are copies of it
+or of a part of it. Counts against depth without a soil description (a plot,
+a table of results) do not stand against a log that has descriptions. If the
+logs are different and neither the name nor the depth tells which is the
+record's, the file gives nothing, since the largest log may be another
+borehole's.
 
 `results/spt/pdf_pages.csv` has a row for each page with a depth scale of
 each PDF file that was mined: the labels of the scale, the log the page
