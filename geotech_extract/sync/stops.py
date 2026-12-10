@@ -57,7 +57,10 @@ past ``FailuresInARow`` by itself because of this rule
 ``test_two_records_broken_for_good_end_a_run_in_three_calls`` and
 ``test_a_stop_not_of_failures_in_a_row_stops_every_run_call_and_passes_none_by``
 in ``tests/sync/test_run_whole.py``, and in ``tests/sync/test_verify.py``
-the tests of the same names with ``verify`` in place of ``run``.
+the tests of the same names with ``verify`` in place of ``run``. The last
+of the three covers the stops for a request to slow down and for a request
+that cannot be sent; it does not cover the key refused or
+``UnexpectedAnswer``.
 """
 
 import logging
@@ -99,9 +102,10 @@ def once(
     Use it as ``with stops.once(store, run_id, record_id, now, kind=...):``
     around the requests about one record (or one file of it), as
     ``fetch.py::_Phase.record``, ``fetch.py::_Phase.one`` and
-    ``verify.py::_Verifying._check`` do. The decorator ``@contextmanager``
-    makes the block: the block runs at the ``yield``, and the ``except``
-    below catches the stop raised in it ("Context managers and with" in
+    ``verify.py::_Verifying._check`` do. ``@contextmanager`` lets a
+    ``with`` statement use this function. The block of the ``with`` runs
+    where this function says ``yield``, so the ``except`` below catches a
+    stop raised in it ("Context managers and with" in
     ``docs/changing-the-code.md``). The module's docstring gives the rule.
 
     Parameters
@@ -173,8 +177,9 @@ def rest(
 ) -> None:
     """Note each file of a record passed by that the call had still to work on.
 
-    Each file gets an event of the kind given, with the words
-    :data:`WITH_RECORD`: it was not asked for.
+    These are the files after the one the record was passed by at; that file
+    gets its event from :func:`once`. Each file gets an event of the kind
+    given, with the words :data:`WITH_RECORD`: it was not asked for.
 
     Parameters
     ----------

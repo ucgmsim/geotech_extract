@@ -19,10 +19,10 @@ hand. When each function is called:
 - :func:`write_done`: when a run ends as done.
 - :func:`planned_line`: for the one line of a plan-only run.
 
-:func:`run_report` makes the text of the report of a run that carries its
-plan out, for :func:`write_under_way` and :func:`write_stopped`;
-:func:`write_done` makes it with the same class, ``_Report``. Its parts come
-in this order, each only if the run got that far:
+The report of a run that carries its plan out: :func:`write_under_way` and
+:func:`write_stopped` get its text from :func:`run_report`; :func:`write_done`
+uses the same class, ``_Report``. The parts of that text come in this order,
+each only if the run got that far:
 
 1. the head: the run, when it began, and ``ended as done``, ``is under way
    at phase <phase>`` or ``stopped in phase <phase>: <words>``; for a run
@@ -51,17 +51,20 @@ What a run fetched is counted from the store's notes (the table
 move into staging and its event leaves no event. The events say why a file
 was not fetched, what a check found, and what the safeguards let through.
 
-In a report, *passed by* means skipped: a record passed by after it stopped
-an earlier call (``sync/stops.py``), or an upload as it was, which the check
-of held files skips (``check.EVENT_UPLOAD``).
+In a report, *passed by* means one of two things. A record passed by is
+skipped, after it stopped an earlier call (``sync/stops.py``). An upload as
+it was, passed by, is a copy that the check of held files checked and kept,
+rather than marking it to fetch (``check.EVENT_UPLOAD``; not with
+``gex sync verify --replace-uploads``).
 
 **When you would change this file:** to add a part or a line to the report.
 **Be careful:** ``report.txt`` is stored, and people read it after a stop.
 The recipe ``docs/tasks/recover-a-stopped-sync.md`` finds the reports of runs
 by their first words, ``gex sync run``, and ``tests/sync/test_report.py`` and
-``tests/sync/test_run_whole.py`` match its words. A failure to write a
-report is only logged (``common.try_write_report``), so that it never hides
-the stop that it reports.
+``tests/sync/test_run_whole.py`` match its words. A failure to write the
+report of a run under way or stopped is only logged
+(``common.try_write_report``), so that it never hides the stop. A failure to
+write the plan's report, or the report of a run done, stops the run.
 """
 
 import dataclasses

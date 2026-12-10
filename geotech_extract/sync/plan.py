@@ -75,12 +75,16 @@ class Limits:
     max_archived_files : int
         The most files a plan may take to the archive.
     max_records_gone : int
-        The most records a plan may mark as no longer listed. It has a
-        second use, in phase ``COMPARE``: if more known records are missing
-        from the listing than this, none is asked for, the listing is in
-        doubt, and the run is ended
-        (``run.py::_Running._ask_for_the_missing``,
-        :class:`~geotech_extract.sync.errors.ListingInDoubt`).
+        The most records a plan may mark as no longer listed. It is checked
+        first in phase ``COMPARE``: if more known records are missing from
+        the listing than this, none is asked for, the listing is in doubt,
+        and the run is ended (``run.py::_Running._ask_for_the_missing``,
+        :class:`~geotech_extract.sync.errors.ListingInDoubt`). The records a
+        plan marks as no longer listed are among those missing ones, so in
+        the plain case the run is ended there, and the plan's safeguard does
+        not trip. It trips only if the limit was lowered after the run's
+        compare, between two calls of the run (for example, set back while
+        the run waited at its plan for another safeguard).
     max_fetched_files : int
         The most files a plan may fetch; so that a full download is never
         begun by accident.

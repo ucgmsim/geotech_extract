@@ -32,16 +32,18 @@ writes ``abandoned`` on a run left too long; ``gex sync run --abandon``
 writes ``abandoned by hand`` (``sync/run.py::_abandon``).
 
 **Refused before anything is asked** (:func:`refuse`). A refused call asks
-nothing, reads no key and writes nothing, and the run is left as it is.
+nothing, reads no key, and begins, takes up or ends no run. It may make the
+source's missing folders, and bring an older store to this version's schema.
 
 - ``--plan-only`` is refused for a run whose plan is being carried out
   (at ``FETCH`` or later).
 - ``--allow-large-plan`` without ``--plan-only`` is refused unless the call
-  takes up a run that waits at ``PLAN`` (case 1 above): the flag carries
-  out only a plan that an earlier call wrote, so that the plan carried out
-  is one that a person could read first. So it is refused when no run
-  waits, when the run waits at ``LIST`` or ``COMPARE``, and when it waits
-  at ``PLAN`` but too old or of other types (case 2).
+  takes up a run that waits at ``PLAN`` (case 1 above), or the run is at
+  ``FETCH`` or later (case 3). The flag carries out only a plan that an
+  earlier call wrote, so that the plan carried out is one that a person
+  could read first. So it is refused when no run waits, when the run waits
+  at ``LIST`` or ``COMPARE``, and when it waits at ``PLAN`` but too old or
+  of other types (case 2).
 - When the call takes up a run at ``FETCH`` or later, the flag changes
   nothing: that run's plan was let through already. With ``--plan-only``
   the flag changes nothing either.
@@ -50,11 +52,12 @@ nothing, reads no key and writes nothing, and the run is left as it is.
 
 - A run before ``FETCH`` is taken up only by a call that begins less than
   24 hours after the run began, and under the types the run began with.
-  So a plan goes on to ``FETCH`` only in a call that begins less than a day
-  after its listing began, and only under the configured types.
+  So a plan reaches ``FETCH`` only in a call that begins less than 24 hours
+  after the run's start, with the same types.
 - A run from ``FETCH`` on is always taken up, never ended by this rule: a
   plan that is being carried out is finished, not made again.
-- A refused call changes nothing.
+- A refused call asks nothing, reads no key, and begins, takes up or ends
+  no run.
 
 The rule is repeated in two places, which must change with it:
 ``sync/status.py::_next_for_unfinished`` tells by the same rule what the
@@ -81,11 +84,10 @@ from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.model import Run
 from geotech_extract.sync.store import Store
 
-# ABANDONED_AFTER, model.TAKEN_UP_WITHIN and HOURS are one length of time, 24
-# hours: the first two in seconds (ABANDONED_AFTER is TAKEN_UP_WITHIN), and
-# HOURS in hours, for the words said to a person. The event "abandoned run" and
-# the note "abandoned" are written by the next call on a run left too long;
-# they are not "abandoned by hand" (--abandon, common.ABANDONED_BY_HAND).
+# ABANDONED_AFTER and model.TAKEN_UP_WITHIN are the same 24 hours, in seconds;
+# HOURS is that time in hours, for messages. The next call writes the event
+# "abandoned run" and the note "abandoned" on a run left too long; they are not
+# "abandoned by hand" (--abandon, common.ABANDONED_BY_HAND).
 ABANDONED_AFTER = model.TAKEN_UP_WITHIN
 """How long after it began, in seconds, a run unfinished before its plan is final
 is no longer taken up."""
@@ -218,9 +220,9 @@ def refuse(
             f" --plan-only makes none; {way}. Nothing was asked, and the run is"
             " left as it is"
         )
-    # Only --allow-large-plan without --plan-only is left to check. With
-    # --plan-only the flag changes nothing; without the flag there is nothing
-    # to refuse; and a run whose plan is final is taken up as without it.
+    # Below, only the flag without --plan-only, for a run whose plan is not
+    # final, is checked. In every other case there is nothing to refuse: with
+    # --plan-only, or for a run whose plan is final, the flag changes nothing.
     if plan_only or not allow_large_plan or final:
         return
     found = None
