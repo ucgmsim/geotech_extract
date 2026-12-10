@@ -2240,7 +2240,10 @@ def _assemble_as_extracted(
         # the registry is missing or behind is making it again a remedy.
         first = ""
         if isinstance(error, assemble.NoRegistryYetError):
-            first = " For the first build ever: `gex build-db --first-build`."
+            first = (
+                " For the first build that gives ids with this registry: "
+                "`gex build-db --first-build`."
+            )
         restore = ""
         if isinstance(error, assemble.RestorableRegistryError):
             restore = (

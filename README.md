@@ -62,8 +62,9 @@ gex combine my-workspace    # optional: the curated database and the site contex
 gex summary my-workspace    # one row per record, as CSV
 ```
 
-`--first-build` is given once, for the build that begins the registry of
-ids; see [Ids](#ids). The databases are described under
+`--first-build` is given once: for the first build that gives ids with the
+registry of ids that the configuration names, where there is no registry
+yet. That build begins it; see [Ids](#ids). The databases are described under
 [The databases](#the-databases); people who used the earlier, single
 database will find what moved where in
 [docs/migrating-from-the-old-shape.md](docs/migrating-from-the-old-shape.md).

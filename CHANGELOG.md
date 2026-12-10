@@ -12,7 +12,11 @@ Changes that alter what the package produces or how it is used.
   ids is already there, now ends `a registry of ids is already at <path>;
   a registry is never written over; there is nothing to make again`.
   Before, it said to move the registry away first, which no one may do by
-  hand.
+  hand. The help of `--first-build` of `gex build-db`, and the refusal of a
+  build with no registry, now say that the option is for the first build
+  that gives ids with the registry the configuration names (none is there
+  yet), not for "the first build ever": a build of part of NZGD with a
+  registry of its own takes it too.
 - `gex build-db` and `gex restore-registry` refuse at once, before any
   work, in one line, a registry of ids that this account cannot write: the
   registry, its folder, its lock or the folder of its lock's notes, of

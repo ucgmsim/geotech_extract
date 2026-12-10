@@ -326,7 +326,8 @@ gex build-db my-workspace
 `gex build-db my-workspace` reads the registry of ids of the builds before it, so
 every test keeps its id and only the new sounding gets a new one. The
 option that begins a new registry gives every test a new id: it is given
-once, for the very first build, and never again. So do not add
+only for the first build that gives ids with a registry that does not
+exist yet, and never again for that registry. So do not add
 `--first-build` here. (On the real data, in a workspace of your own, the
 registry is a copy: see [A workspace of your own on the shared
 data](a-workspace-of-your-own.md).) You see two lines, such as:
@@ -804,8 +805,8 @@ The cause: the registry was moved or deleted.
 What to do: put it back if you can. Else run
 `gex restore-registry my-workspace`, as the words of the refusal say. An
 option that begins a new registry exists, but it would give every test a
-new id. It is right only for the very first build of a set of data, never
-here: do not give `--first-build`. Read
+new id. It is right only for the first build that gives ids with a
+registry that does not exist yet, never here: do not give `--first-build`. Read
 [first build](../glossary.md#first-build) first.
 
 ### The databases are of two builds

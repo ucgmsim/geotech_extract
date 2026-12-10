@@ -578,9 +578,10 @@ def build_db(
         bool,
         typer.Option(
             "--first-build",
-            help="Say that no build has given ids yet: this one begins the "
-            "registry of ids. Every later build needs the registry of the build "
-            "before it and is refused without it.",
+            help="Say that this is the first build that gives ids with the "
+            "registry of ids that the configuration names: no registry is there "
+            "yet, and this build begins it. Every later build needs that registry "
+            "and is refused without it.",
         ),
     ] = False,
     allow_mass_retirement: Annotated[
