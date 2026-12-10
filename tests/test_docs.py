@@ -59,7 +59,9 @@ its reader. The tests here check, in every document:
 - each command that runs a module of the tests, such as
   ``python -m tests.synthetic_workspace "$PRACTICE"``, names a module that
   is there, and that module's ``parser()`` takes its words;
-- the map, ``docs/README.md``, links every other document.
+- the map, ``docs/README.md``, links every other document;
+- the generic words of the names of sheets that the README lists one by
+  one are the words of ``geotech_extract/curate/ties.py::GENERIC_WORDS``.
 
 The steps of ``docs/getting-started.md`` run in
 ``tests/test_practice_workspace.py``: its command makes the practice
@@ -106,6 +108,7 @@ from typer.testing import CliRunner
 
 from geotech_extract import config, read
 from geotech_extract.cli import app
+from geotech_extract.curate import ties
 from geotech_extract.pipeline import Layout
 from geotech_extract.sync import model
 from geotech_extract.sync.layout import SourceLayout
@@ -1516,6 +1519,30 @@ def test_every_gex_command_and_option_is_in_the_readme() -> None:
                 ([*words, word], each) for word, each in command.commands.items()
             )
     assert not missing, "not in README.md: " + ", ".join(sorted(missing))
+
+
+def test_the_generic_words_of_the_readme_are_those_of_the_code() -> None:
+    """The README lists the generic words of the names of sheets one by one.
+
+    The list stands in "What curation decides", as one piece of code after
+    the words ``(`GENERIC_WORDS` of `geotech_extract/curate/ties.py`) are``.
+    It must hold each word of ``GENERIC_WORDS`` once, and no other word: a
+    word added to the code and not to the README, or the other way round,
+    fails here.
+    """
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    listed = re.search(
+        r"\(`GENERIC_WORDS` of `geotech_extract/curate/ties\.py`\) are `([^`]+)`",
+        readme,
+    )
+    assert listed is not None, "README.md no longer lists the generic words"
+    words = listed.group(1).split()
+    assert len(words) == len(set(words)), "README.md lists a generic word twice"
+    assert set(words) == set(ties.GENERIC_WORDS), (
+        "README.md and geotech_extract/curate/ties.py::GENERIC_WORDS differ: only in"
+        f" the README {sorted(set(words) - ties.GENERIC_WORDS)}, only in the code"
+        f" {sorted(ties.GENERIC_WORDS - set(words))}"
+    )
 
 
 def test_a_practice_command_of_a_guide_is_known() -> None:
