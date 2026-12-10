@@ -6,6 +6,51 @@ Changes that alter what the package produces or how it is used.
 
 ### Changed
 
+- A few cells of a depth in an AGS borehole file are read otherwise, each
+  now as the result of the record reads a depth (a figure, with nothing but
+  spaces around it), and the status of each file
+  (`results/spt/ags_warnings/all_spt_ags_extraction_status.csv`) says what
+  its result holds:
+  - A depth with one of the ASCII control characters `\x1c` to `\x1f` at an
+    edge (`6\x1c`) is no depth. A test so written was stored without a depth
+    before too, but the rows a file writes for one test were compared at the
+    figure before the character: beside a row at 6 m that stated the same,
+    the second of the two in the file was left out as a repeat and counted
+    in `repeated_spt_rows_left_out` (the test stored had no depth where the
+    row so written came first), and of a whole row so written and its
+    remnant at 6 m, the whole row was kept, without a depth, and the remnant
+    left out (a file with nothing else was then refused for no meaningful
+    data). Now such a test is in no place: both are stored, the one without
+    a depth (which the database leaves out and counts), and none is counted
+    as a repeat. In `GEOL_TOP` such a figure gave the layer's terms of
+    density that top, and in `GEOL_BASE` that bottom, where the soil layer
+    of the same row already had none: now those terms are not stored, and
+    the bottom is none.
+  - A test depth whose figure is followed by a NUL (`6.00\x00`) is no depth,
+    as the result stored it before; `extracted_spt_measurements` said that
+    it was SPT data, and now does not.
+  - A `GEOL_TOP` too large for a number (`1e999`) gives no term of density,
+    as the result stored it before; `extracted_density_measurements` said
+    that the file gave density data, and now does not.
+  - The flags now always say what the result holds:
+    `extracted_spt_measurements` a test with a depth,
+    `extracted_soil_measurements` a layer with a soil type, and
+    `extracted_density_measurements` a term of density. So they do too for
+    the other cells whose flag said otherwise, each read into the result as
+    before: a test depth of `inf` or `Infinity` in any case or sign (no
+    depth: the flag was 1, now 0); a figure with a space that is not ASCII
+    at an end (a no-break space), digits that are not ASCII, or digits
+    joined by underscores (a depth: the flag was 0, now 1); and a `GEOL_TOP`
+    of `nan` or `inf` (no term: the flag was 1, now 0). Where the flag that
+    changes was the only one of a file (among the SPT, soil and density data
+    and the hammer efficiency), the file is now refused for no meaningful
+    data where it was mined, or mined where it was refused, and loses or
+    gains its result and its rows of the matching log, the water readings
+    and the increments (the row of a refused file in the status is all
+    zeros).
+  - The borehole stage over the whole source of December 2026 (the mirror of
+    the sync run of 2 and 3 December) writes the same 25,114 files under
+    `results/spt` as before, byte for byte: no file there is read otherwise.
 - `gex extract` extracts the CPT traces and the CPT supplemental values as
   one stage, `cpt`, where they were two kinds, `cpt-traces` and
   `cpt-supplemental`. The kinds are `cpt`, `spt`, `velocity` and
