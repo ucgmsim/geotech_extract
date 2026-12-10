@@ -1,5 +1,6 @@
 """The values beside a sounding are chosen among the sheets of its record."""
 
+import hashlib
 from collections.abc import Sequence
 from dataclasses import replace
 
@@ -456,3 +457,99 @@ def test_a_sounding_is_filled_from_a_copy_only_where_it_states_nothing() -> None
         "termination_class": ("tip resistance", copy.key),
         "termination_as_written": ("Tip refusal", copy.key),
     }
+
+
+def test_the_groups_and_the_findings_they_make_are_these_field_by_field() -> None:
+    """Each group of columns, and the finding it makes of a sheet, every field.
+
+    The choice ranks a value by the finding it is made into, so a field
+    given to another field (the kind of a reason in place of its words) must
+    show here. The ``repr`` names every field with its value and its type.
+    """
+    assert [repr(group) for group in values._GROUPS] == [
+        (
+            "_Group(chosen_as='groundwater_level', quantity='groundwater_level',"
+            " value='measured_gwl_m', kind='measured_gwl_kind', written=None,"
+            " kinds=('measured', 'derived', 'stated'), never=('estimated', 'assumed'))"
+        ),
+        (
+            "_Group(chosen_as='assumed_groundwater_level',"
+            " quantity='groundwater_level', value='assumed_gwl_m',"
+            " kind='assumed_gwl_kind', written=None, kinds=('estimated', 'assumed'),"
+            " never=())"
+        ),
+        (
+            "_Group(chosen_as='collapse_depth', quantity='collapse_depth',"
+            " value='collapse_depth_m', kind=None, written=None, kinds=('stated',),"
+            " never=())"
+        ),
+        (
+            "_Group(chosen_as='cone_area_ratio', quantity='cone_area_ratio',"
+            " value='cone_area_ratio', kind=None, written=None, kinds=('stated',),"
+            " never=())"
+        ),
+        (
+            "_Group(chosen_as='predrill_depth', quantity='predrill_depth',"
+            " value='predrill_depth_m', kind=None, written=None, kinds=('stated',),"
+            " never=())"
+        ),
+        (
+            "_Group(chosen_as='termination_reason', quantity='termination_reason',"
+            " value='termination_class', kind=None, written='termination_as_written',"
+            " kinds=('stated',), never=())"
+        ),
+    ]
+    assert hashlib.sha256(repr(values._GROUPS).encode()).hexdigest() == (
+        "c7ce14ee6777c9d8b85529e0f7c626f05899af0a427d3f08cd6d7a29a0ec4c5e"
+    )
+    # An assumed level whose sheet names no kind takes the last kind of its
+    # group.
+    sheet = {
+        "measured_gwl_m": 1.5,
+        "measured_gwl_kind": "derived",
+        "assumed_gwl_m": 2.0,
+        "assumed_gwl_kind": None,
+        "collapse_depth_m": 3.5,
+        "cone_area_ratio": 0.8,
+        "predrill_depth_m": 0.6,
+        "termination_class": "refused",
+        "termination_as_written": "Refusal on gravel",
+    }
+    assert [
+        repr(values._finding(group, sheet, "a label")) for group in values._GROUPS
+    ] == [
+        (
+            "Finding(quantity='groundwater_level', value=1.5, kind='derived',"
+            " label='a label', written='1.5', row=0, column=0, note='')"
+        ),
+        (
+            "Finding(quantity='groundwater_level', value=2.0, kind='assumed',"
+            " label='a label', written='2.0', row=0, column=0, note='')"
+        ),
+        (
+            "Finding(quantity='collapse_depth', value=3.5, kind='stated',"
+            " label='a label', written='3.5', row=0, column=0, note='')"
+        ),
+        (
+            "Finding(quantity='cone_area_ratio', value=0.8, kind='stated',"
+            " label='a label', written='0.8', row=0, column=0, note='')"
+        ),
+        (
+            "Finding(quantity='predrill_depth', value=0.6, kind='stated',"
+            " label='a label', written='0.6', row=0, column=0, note='')"
+        ),
+        (
+            "Finding(quantity='termination_reason', value=None, kind='refused',"
+            " label='a label', written='Refusal on gravel', row=0, column=0, note='')"
+        ),
+    ]
+    # A reason stated without its words is written as its class.
+    assert repr(
+        values._finding(
+            values._GROUPS[-1],
+            {"termination_class": "refused", "termination_as_written": None},
+        )
+    ) == (
+        "Finding(quantity='termination_reason', value=None, kind='refused',"
+        " label='', written='refused', row=0, column=0, note='')"
+    )
