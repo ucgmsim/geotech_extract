@@ -103,8 +103,8 @@ def features(
         compared as traces on a grid, where a sleeve friction or a pore
         pressure that differs only by the rounding of one copy counts
         nothing (:func:`geotech_extract.curate.traces.trace_score` with
-        ``traces.CPT_ROUNDED``); the logs of SPT tests of boreholes test
-        against test by depth
+        ``traces.CPT_ROUNDED``); the logs of SPT tests of boreholes are
+        compared test against test by depth
         (:func:`geotech_extract.curate.traces.paired_score`).
 
     Returns
