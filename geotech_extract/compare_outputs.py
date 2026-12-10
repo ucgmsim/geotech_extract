@@ -1186,8 +1186,12 @@ def _leaves(value: object, path: str, leaves: dict[str, str]) -> None:
         leaves[path or "/"] = json.dumps(value, ensure_ascii=False)
 
 
-def _statement_leaves(path: Path, left_out: tuple[str, ...]) -> dict[str, str] | None:
-    """Give the leaves of a JSON file, without some keys at its top.
+def _json_text(path: Path, left_out: tuple[str, ...]) -> str | None:
+    """Give a JSON file as one text, its keys sorted, without some keys at its top.
+
+    Two files that give the same text are equal as JSON: in their keys,
+    their values, and how the values are nested. The order of the keys of
+    an object, and the spaces, do not count.
 
     Parameters
     ----------
@@ -1199,9 +1203,8 @@ def _statement_leaves(path: Path, left_out: tuple[str, ...]) -> dict[str, str] |
 
     Returns
     -------
-    dict of str to str, or None
-        Each leaf, by its path, as JSON text (see :func:`_leaves`); None if
-        the file is not JSON.
+    str or None
+        The text; None if the file is not JSON.
     """
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
@@ -1210,9 +1213,7 @@ def _statement_leaves(path: Path, left_out: tuple[str, ...]) -> dict[str, str] |
     if isinstance(document, dict):
         for key in left_out:
             document.pop(key, None)
-    leaves = {}
-    _leaves(document, "", leaves)
-    return leaves
+    return json.dumps(document, sort_keys=True, ensure_ascii=False)
 
 
 def _same_statement(path_a: Path, path_b: Path) -> bool:
@@ -1226,14 +1227,14 @@ def _same_statement(path_a: Path, path_b: Path) -> bool:
     Returns
     -------
     bool
-        True if their leaves are equal without ``LEFT_OUT_OF_STATEMENTS``;
+        True if they are equal as JSON without ``LEFT_OUT_OF_STATEMENTS``;
         where one is not JSON, if their bytes are equal.
     """
-    leaves_a = _statement_leaves(path_a, LEFT_OUT_OF_STATEMENTS)
-    leaves_b = _statement_leaves(path_b, LEFT_OUT_OF_STATEMENTS)
-    if leaves_a is None or leaves_b is None:
+    text_a = _json_text(path_a, LEFT_OUT_OF_STATEMENTS)
+    text_b = _json_text(path_b, LEFT_OUT_OF_STATEMENTS)
+    if text_a is None or text_b is None:
         return _same_bytes(path_a, path_b)
-    return leaves_a == leaves_b
+    return text_a == text_b
 
 
 def _describe_json(
@@ -1257,10 +1258,14 @@ def _describe_json(
         shown beside ``(none)``, or followed by ``(only in A)`` without
         values. A file that is not JSON is described by its size.
     """
-    leaves_a = _statement_leaves(path_a, left_out)
-    leaves_b = _statement_leaves(path_b, left_out)
-    if leaves_a is None or leaves_b is None:
+    text_a = _json_text(path_a, left_out)
+    text_b = _json_text(path_b, left_out)
+    if text_a is None or text_b is None:
         return _bytes_differ(path_a, path_b)
+    leaves_a = {}
+    leaves_b = {}
+    _leaves(json.loads(text_a), "", leaves_a)
+    _leaves(json.loads(text_b), "", leaves_b)
     found = {"count": 0, "shown": []}
     for path, leaf in leaves_a.items():
         if path not in leaves_b:
@@ -1275,6 +1280,10 @@ def _describe_json(
                 found, f"{path}: (none) -> {leaf}" if values else f"{path} (only in B)"
             )
     parts = _found_parts(found)
+    if not parts and text_a != text_b:
+        # A list made an object with the keys "0", "1", ..., or a key that
+        # holds a /: the same paths, but not the same document.
+        return "the values are the same at the same paths, nested otherwise"
     if not parts:
         return f"the leaves are the same; {_bytes_differ(path_a, path_b)}"
     return "; ".join(parts)

@@ -5,6 +5,7 @@ for the session (``tests/conftest.py::practice_built``). A test changes its
 own copy, never the practice workspace.
 """
 
+import csv
 import gzip
 import hashlib
 import json
@@ -183,6 +184,101 @@ def test_statements_differ_only_where_they_may(
     assert lines[-1] == (
         f"Different: 1 file differs, 0 only in A, 0 only in B (of {total} files)."
     )
+
+
+def test_a_file_changed_with_its_size_and_its_time_kept_differs(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """The bytes decide, not the size, nor the size and the time of a change."""
+    before, after = _copies(practice_built, tmp_path)
+    path = after / "results" / "spt" / "records" / "complete"
+    content = path.read_bytes()
+    path.write_bytes(content[:-2] + bytes([content[-2] ^ 1]) + content[-1:])
+    kept = (before / "results" / "spt" / "records" / "complete").stat()
+    os.utime(path, ns=(kept.st_atime_ns, kept.st_mtime_ns))
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    size = len(content)
+    assert f"  spt/records/complete: bytes differ (A {size}, B {size})" in (
+        result.output.splitlines()
+    )
+
+
+def test_a_left_out_key_deeper_in_a_statement_is_compared(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """Only the four keys at the top of a statement are left out."""
+    before, after = _copies(practice_built, tmp_path)
+    path = after / "results" / "statements" / "cpt.json"
+    statement = json.loads(path.read_text())
+    statement["parameters"]["cpt"]["started_at"] = "2000-01-01T00:00:00Z"
+    path.write_text(json.dumps(statement))
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert "  statements/cpt.json: /parameters/cpt/started_at" in result.output
+
+
+@pytest.mark.parametrize("change", ["line ends", "quotes"])
+def test_a_csv_file_whose_line_ends_or_quotes_alone_changed_differs(
+    practice_built: SimpleNamespace, tmp_path: Path, change: str
+) -> None:
+    before, after = _copies(practice_built, tmp_path)
+    path = after / "results" / "cpt_sheets.csv"
+    sheets = pd.read_csv(path, dtype=str, keep_default_na=False)
+    if change == "line ends":
+        # The other line end than the file has.
+        other = "\n" if b"\r\n" in path.read_bytes() else "\r\n"
+        sheets.to_csv(path, index=False, lineterminator=other)
+    else:
+        sheets.to_csv(path, index=False, quoting=csv.QUOTE_ALL)
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    (line,) = [line for line in result.output.splitlines() if "cpt_sheets.csv" in line]
+    assert line.startswith(
+        f"  cpt_sheets.csv: rows A {len(sheets)}, B {len(sheets)}; the rows of each"
+        " record are the same; bytes differ (A "
+    )
+
+
+def test_a_statement_whose_values_are_nested_otherwise_differs(
+    practice_built: SimpleNamespace, tmp_path: Path
+) -> None:
+    """Two statements are equal as JSON, not by the paths of their values."""
+    before, after = _copies(practice_built, tmp_path)
+    path = after / "results" / "statements" / "cpt.json"
+    statement = json.loads(path.read_text())
+    settings = statement["parameters"]["cpt"]
+    # A list made an object with the keys "0", "1", ...: the same paths.
+    combinations = settings["column_name_combinations"]
+    settings["column_name_combinations"] = {
+        str(place): combination for place, combination in enumerate(combinations)
+    }
+    path.write_text(json.dumps(statement))
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
+    assert (
+        "  statements/cpt.json: the values are the same at the same paths, nested"
+        " otherwise"
+    ) in result.output.splitlines()
+
+    # A key that holds a / in place of two keys, one inside the other.
+    settings["column_name_combinations"] = combinations
+    scale = settings.pop("depth_scale")
+    for key, value in scale.items():
+        settings[f"depth_scale/{key}"] = value
+    path.write_text(json.dumps(statement))
+
+    result = _compare(before, after)
+
+    assert result.exit_code == 1, result.output
 
 
 def test_a_changed_trace_is_named_by_record_with_its_first_changed_values(
