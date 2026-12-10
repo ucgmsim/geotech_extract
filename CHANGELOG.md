@@ -9,11 +9,13 @@ Changes that alter what the package produces or how it is used.
 - Some words that `gex` prints are plainer, and no longer ask for what
   the guides forbid. These words are printed only: no result, database,
   statement or log holds them. `gex restore-registry`, where a registry of
-  ids is already there, now ends `a registry of ids is already at <path>;
-  a registry is never written over; there is nothing to make again`.
-  Before, it said to move the registry away first, which no one may do by
-  hand. The help of `--first-build` of `gex build-db`, and the refusal of a
-  build with no registry, now say that the option is for the first build
+  ids is already there, now says `a registry of ids is already at <path>;
+  a registry is never written over`, and then: where `gex build-db` said
+  that the registry is behind the database, read that entry of the run
+  recipe first; else there is nothing to make again. Before, it said to
+  move the registry away first, which no one may do by hand unless a
+  recipe says so. The help of `--first-build` of `gex build-db`, and the
+  refusal of a build with no registry, now say that the option is for the first build
   that gives ids with the registry the configuration names (no registry
   was ever made for these data), not for "the first build ever": a build
   of part of NZGD with a registry of its own takes it too. The help adds:

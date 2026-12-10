@@ -2683,7 +2683,10 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
         if registry.exists():
             raise PipelineError(
                 f"a registry of ids is already at {registry}; a registry is "
-                "never written over; there is nothing to make again"
+                "never written over. If `gex build-db` said that it is behind "
+                "the database, read that entry of "
+                "docs/tasks/run-a-sync-and-a-build.md first; else there is "
+                "nothing to make again"
             )
         registry.parent.mkdir(parents=True, exist_ok=True)
         Registry.restore(registry, layout.as_extracted_db)

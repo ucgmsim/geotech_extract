@@ -3876,12 +3876,15 @@ def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
         behind=[], ahead=[], disagreeing=[]
     )
     before = registry.read_bytes()
-    # A registry is never written over, and nothing is asked of the reader.
+    # A registry is never written over, and nothing is asked of the reader
+    # but to read the recipe, where gex build-db said that it is behind.
     with pytest.raises(PipelineError) as raised:
         pipeline.restore_registry(workspace, config())
     assert str(raised.value) == (
         f"a registry of ids is already at {registry}; a registry is never "
-        "written over; there is nothing to make again"
+        "written over. If `gex build-db` said that it is behind the database, "
+        "read that entry of docs/tasks/run-a-sync-and-a-build.md first; else "
+        "there is nothing to make again"
     )
     assert registry.read_bytes() == before
     # Every registry is held by its lock, the workspace's own too.

@@ -1200,7 +1200,13 @@ in this workspace: run step 11.
 
 Usual cause: the registry is there.
 
-What to do: nothing. There is nothing to make again.
+What to do: it depends on what `gex build-db` said before.
+
+- If it said that the registry is behind the database, follow [that
+  entry](#the-registry-of-ids-at-path-is-behind-the-database-at-path)
+  from its step 1. `gex restore-registry` makes the registry again only
+  where none is there.
+- Else do nothing. There is nothing to make again.
 
 ### `gex combine`
 
