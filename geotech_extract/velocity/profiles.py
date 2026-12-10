@@ -7,6 +7,23 @@ give those readings in many layouts, and many more files hold a velocity
 CPT trace. The functions here find every velocity column of a sheet from its
 header, read its values with their depths, and decide whether it is a
 measured profile.
+
+Where it sits in a run: in the ``velocity`` stage, ``run.record_profiles``
+calls :func:`velocity_columns` and :func:`comment` for each sheet of a
+spreadsheet, and ``run._ags_profiles`` makes a profile of the velocities of
+an AGS file with :func:`profile_of_rows`. The limits are the settings of
+``[parameters.velocity]`` (``min_reading_spacing_m`` and the bounds of each
+wave).
+
+When you would change it: when a sheet heads a velocity or a depth column
+with words that are not read, or an estimate is taken for a measurement.
+Why each rule is as it is: rules 1 to 4 and 6 of
+docs/methods/velocity-profiles.md.
+
+Be careful: the reasons of a rejection (``_rejection_reason``) are stored
+words, in ``results/velocity/velocity_columns.csv``. The wave type (``S`` or
+``P``) and the kind of depth (``interval`` or ``point``) of a profile go into
+the database.
 """
 
 import dataclasses

@@ -4,6 +4,27 @@ The spreadsheets of every record are searched for columns of velocities.
 The record of a seismic dilatometer whose spreadsheets give no shear wave
 profile has the velocities of its AGS file read instead (the heading
 ``DMTT_SWV`` of its dilatometer tests), and such a profile is marked.
+
+Where it sits in a run: ``gex extract`` (``pipeline.extract``) calls
+:func:`extract_velocity_profiles` for the ``velocity`` stage, which reads
+each record with :func:`record_profiles` in worker processes. A spreadsheet
+is read into grids by ``files.sheets.read_grids``, and
+``profiles.velocity_columns`` finds and judges its columns.
+``_sounding_outcomes`` tells a sheet of another sounding, with
+``sounding_names.sounding_match``. The AGS file of a dilatometer is read by
+``dilatometer.ags.read_tests``. This file writes
+``results/velocity/velocity_columns.csv`` (every column and the decision on
+it) and ``results/velocity/velocity_measurements.csv`` (the readings of the
+profiles accepted); ``gex build-db`` reads both.
+
+When you would change it: to change which files of a record are searched,
+or how a profile is told to be the record's own. How a column is found and
+judged is in ``profiles.py``. Why each rule is as it is:
+docs/methods/velocity-profiles.md.
+
+Be careful: ``gex build-db`` takes the profiles whose decision is
+``ACCEPTED``. The decisions and the reasons of ``velocity_columns.csv`` are
+stored words.
 """
 
 import functools
