@@ -47,7 +47,7 @@ def _read_apart(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]
     """Read a record as the two readers do apart, each reading its files itself.
 
     The ends of the traces are read back from a report of the sheets written
-    of the rows the trace reader gives.
+    of the rows the trace reader gives, parsed here, not by the code tested.
     """
     rows = record.process_one_record(
         record_dir, PARAMETERS, out / "trace", out / "failed"
@@ -57,11 +57,12 @@ def _read_apart(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]
         writer = csv.DictWriter(stream, fieldnames=record.REPORT_COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
+    ends: dict[str, list[float]] = {}
     with report.open(newline="", encoding="utf-8") as stream:
-        ends = supplemental_record.traces_of_rows(csv.DictReader(stream))
-    return rows, supplemental_record.read_record(
-        record_dir, ends.get(record_dir.name, {})
-    )
+        for row in csv.DictReader(stream):
+            if row["outcome"] == record.TRACE:
+                ends.setdefault(row["file_name"], []).append(float(row["depth_to_m"]))
+    return rows, supplemental_record.read_record(record_dir, ends)
 
 
 def _record_soundings(record_dir: Path, out: Path) -> tuple[list[dict], dict[str, Any]]:
@@ -224,7 +225,7 @@ def test_the_sheets_given_to_the_readers_are_not_changed_by_them(
             read_sheets=keep,
         )
         as_read_afresh()
-        ends = supplemental_record.traces_of_rows(rows).get(record_dir.name, {})
+        ends = supplemental_record.ends_of_traces(rows)
         supplemental_record.read_record(record_dir, ends, read_sheets=keep)
         as_read_afresh()
     # The sheets of every workbook and text file the readers read but the one
@@ -255,7 +256,7 @@ def test_the_sheets_of_untidy_files_are_not_changed_by_the_readers(
             tmp_path / "failed",
             read_sheets=keep,
         )
-        ends = supplemental_record.traces_of_rows(rows).get(record_dir.name, {})
+        ends = supplemental_record.ends_of_traces(rows)
         supplemental_record.read_record(record_dir, ends, read_sheets=keep)
         traces += sum(row["outcome"] == record.TRACE for row in rows)
     for path, sheets in given.items():

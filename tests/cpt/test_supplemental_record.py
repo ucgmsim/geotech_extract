@@ -100,7 +100,7 @@ def _beside_the_traces_given(
         for row in _read(trace_dir.parent / _GIVEN)
         if row["nzgd_id"] == record_dir.name
     ]
-    ends = supplemental_record.traces_of_rows(rows).get(record_dir.name, {})
+    ends = supplemental_record.ends_of_traces(rows)
     return rows, supplemental_record.read_record(record_dir, ends)
 
 
@@ -437,41 +437,52 @@ def test_worksheets_of_one_name_once_their_hyphens_are_underscores_give_no_value
     ]
 
 
-def _ends_in(report: Path) -> dict[str, dict[str, list[float]]]:
-    """Give the ends of the traces of the rows of a report of the sheets, read back."""
+def _ends_in(report: Path) -> dict[str, list[float]]:
+    """Give the ends of the traces in a report of the sheets of one record, read back.
+
+    The report is parsed here, not by the code tested.
+    """
+    ends: dict[str, list[float]] = {}
     with report.open(newline="", encoding="utf-8") as stream:
-        return supplemental_record.traces_of_rows(csv.DictReader(stream))
+        for row in csv.DictReader(stream):
+            if row["outcome"] == TRACE:
+                ends.setdefault(row["file_name"], []).append(float(row["depth_to_m"]))
+    return ends
 
 
-def test_the_ends_of_the_traces_are_read_from_the_report_of_the_sheets(
-    tmp_path: Path,
-) -> None:
-    report = tmp_path / "cpt_sheets.csv"
-    report.write_text(
-        "nzgd_id,file_name,sheet_name,outcome,depth_to_m\n"
-        "1,a.csv,0,trace,9.4\n"
-        "1,b.xlsx,CPT_01,trace,0.0\n"
-        "1,b.xlsx,CPT_02,no trace,3.1\n"
-        "1,b.xlsx,CPT_03,trace,-0.0\n"
-        "1,b.xlsx,CPT_04,trace,\n"
-        "2,c.ags,0,not used,\n"
-        "2,d.csv,0,trace,1e-05\n"
-        "3,e.csv,0,trace,\n"
-        # A row cut short has no depth at all.
-        "4,f.csv,0,trace\n",
-        encoding="utf-8",
-    )
+def _rows_of_one_record() -> list[dict[str, object]]:
+    """Give rows of the report of the sheets of one record, as the trace reader gives them."""
 
-    ends = _ends_in(report)
+    def row(file_name: str, outcome: str, depth: object) -> dict[str, object]:
+        made: dict[str, object] = dict.fromkeys(record.REPORT_COLUMNS, "")
+        made.update(nzgd_id="1", file_name=file_name, outcome=outcome, depth_to_m=depth)
+        return made
 
-    # Every file that gave a trace, also one whose end is not given; a depth
-    # of 0 is an end like any other, written as it was (-0.0 told by its repr).
+    # A row of a trace gives a depth; a row of anything else gives none.
+    return [
+        row("a.csv", TRACE, 9.4),
+        row("b.xlsx", TRACE, 0.0),
+        row("b.xlsx", NO_TRACE, ""),
+        row("b.xlsx", TRACE, -0.0),
+        row("c.xlsx", TRACE, 0.1 + 0.2),
+        row("d.ags", NOT_USED, ""),
+        row("e.csv", TRACE, 1e-05),
+        row("g.csv", TRACE, float("nan")),
+    ]
+
+
+def test_the_ends_of_the_traces_are_those_of_the_rows_of_a_trace() -> None:
+    ends = supplemental_record.ends_of_traces(_rows_of_one_record())
+
+    # Every file that gave a trace, in the order of the rows; a depth of 0 is
+    # an end like any other, as it was (-0.0 told by its repr).
     assert repr(ends) == repr(
         {
-            "1": {"a.csv": [9.4], "b.xlsx": [0.0, -0.0]},
-            "2": {"d.csv": [1e-05]},
-            "3": {"e.csv": []},
-            "4": {"f.csv": []},
+            "a.csv": [9.4],
+            "b.xlsx": [0.0, -0.0],
+            "c.xlsx": [0.1 + 0.2],
+            "e.csv": [1e-05],
+            "g.csv": [float("nan")],
         }
     )
 
@@ -479,42 +490,18 @@ def test_the_ends_of_the_traces_are_read_from_the_report_of_the_sheets(
 def test_the_ends_of_the_traces_of_rows_in_memory_are_those_of_their_report(
     tmp_path: Path,
 ) -> None:
-    def row(record_id: str, file_name: str, outcome: str, depth: object) -> dict:
-        made: dict[str, object] = dict.fromkeys(record.REPORT_COLUMNS, "")
-        made.update(
-            nzgd_id=record_id, file_name=file_name, outcome=outcome, depth_to_m=depth
-        )
-        return made
-
-    # As the trace reader gives them: a depth a float, or empty.
-    rows = [
-        row("1", "a.csv", TRACE, 9.4),
-        row("1", "b.xlsx", TRACE, 0.0),
-        row("1", "b.xlsx", NO_TRACE, ""),
-        row("1", "b.xlsx", TRACE, -0.0),
-        row("1", "c.xlsx", TRACE, 0.1 + 0.2),
-        row("2", "d.ags", NOT_USED, ""),
-        row("2", "e.csv", TRACE, 1e-05),
-        row("2", "f.csv", TRACE, ""),
-        row("3", "g.csv", TRACE, float("nan")),
-    ]
+    rows = _rows_of_one_record()
     report = tmp_path / "cpt_sheets.csv"
     with report.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=record.REPORT_COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
 
-    ends = supplemental_record.traces_of_rows(rows)
+    ends = supplemental_record.ends_of_traces(rows)
 
-    # What the report written of them gives, to the bit (a depth of 0 kept).
+    # What the report written of them gives, read back, to the bit (a depth
+    # of 0 kept).
     assert repr(ends) == repr(_ends_in(report))
-    assert repr(ends) == repr(
-        {
-            "1": {"a.csv": [9.4], "b.xlsx": [0.0, -0.0], "c.xlsx": [0.1 + 0.2]},
-            "2": {"e.csv": [1e-05], "f.csv": []},
-            "3": {"g.csv": [float("nan")]},
-        }
-    )
 
 
 _MADE_UP_UNREAD = {

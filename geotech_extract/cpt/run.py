@@ -109,7 +109,7 @@ def record_soundings(
         rows = record.process_one_record(
             record_dir, parameters, trace_dir, failed_dir, read_sheets=read_once
         )
-        ends = supplemental_record.traces_of_rows(rows).get(record_dir.name, {})
+        ends = supplemental_record.ends_of_traces(rows)
         return rows, supplemental_record.read_record(
             record_dir, ends, read_sheets=read_once
         )

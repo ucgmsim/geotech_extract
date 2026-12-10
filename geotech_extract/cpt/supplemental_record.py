@@ -202,33 +202,27 @@ class _Unread:
     examples: list[str] = field(default_factory=list)
 
 
-def traces_of_rows(
-    rows: Iterable[Mapping[str, Any]],
-) -> dict[str, dict[str, list[float]]]:
-    """Give from which files the trace of each record was read, from rows of its report.
+def ends_of_traces(rows: Iterable[Mapping[str, Any]]) -> dict[str, list[float]]:
+    """Give the files of a record that gave a trace, each with where its traces end.
 
     Parameters
     ----------
     rows : Iterable[Mapping[str, Any]]
-        Rows of the report of the sheets of the CPT stage: as the pass's
-        worker has them in memory (a depth a float, or empty), or as text
-        read from the report (every cell text, a cell that a row cut short
-        lacks None). Either gives the same depths, to the bit.
+        The rows of the report of the sheets for one record, as
+        :func:`geotech_extract.cpt.record.process_one_record` gives them:
+        each row of a trace gives the depth at which the trace ends.
 
     Returns
     -------
-    dict[str, dict[str, list[float]]]
-        For each record that has a trace, the names of the files that gave
-        one, each with the depths in metres at which its traces end (a depth
-        of 0 among them).
+    dict[str, list[float]]
+        The name of each file that gave a trace, in the order of the rows,
+        with the depths in metres at which its traces end (a depth of 0
+        among them).
     """
-    files: dict[str, dict[str, list[float]]] = {}
+    files: dict[str, list[float]] = {}
     for row in rows:
         if row["outcome"] == TRACE:
-            ends = files.setdefault(row["nzgd_id"], {}).setdefault(row["file_name"], [])
-            # Only an empty cell is no depth: a depth of 0 is not empty text.
-            if row.get("depth_to_m") not in ("", None):
-                ends.append(float(row["depth_to_m"]))
+            files.setdefault(row["file_name"], []).append(float(row["depth_to_m"]))
     return files
 
 
