@@ -185,8 +185,8 @@ def test_kwaks_groups() -> None:
 
 def test_brandenbergs_groups() -> None:
     # Brandenberg et al. (2010), PEER report 2010/03, Table 4.1: sand, silt
-    # and clay were fitted;
-    # every other soil type takes clay (docs/methods/vs30.md, rule 7).
+    # and clay were fitted; every other soil type takes clay
+    # (docs/methods/vs30.md, rule 7).
     others = soil_types_of_the_database() - {"sand", "silt"}
 
     assert spt.BRANDENBERG_GROUP_OF["sand"] == "sand"
@@ -495,10 +495,9 @@ def test_a_layer_that_cannot_be_used_is_refused(
     [
         # The worked SPT example, with the unit weights of Brandenberg et
         # al. (2010), PEER report 2010/03, Table 3.3: N at 5.0 m, stress at
-        # 5.0 + 0.3048 m, water
-        # at 2.0 m. Sand 18/20: 69.676 kPa; clay 16/18: 59.066 kPa; silt
-        # 19/17 (saturated below unsaturated, as the table has it): 61.762
-        # kPa.
+        # 5.0 + 0.3048 m, water at 2.0 m. Sand 18/20: 69.676 kPa; clay
+        # 16/18: 59.066 kPa; silt 19/17 (saturated below unsaturated, as the
+        # table has it): 61.762 kPa.
         ("sand", 69.676),
         ("clay", 59.066),
         ("silt", 61.762),
