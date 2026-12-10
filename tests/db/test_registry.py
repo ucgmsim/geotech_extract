@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from geotech_extract.db import assemble, schema, shape
 from geotech_extract.db import registry as registry_module
-from geotech_extract.db import schema, shape
 from geotech_extract.db.registry import Reading, Registry, RegistryError
 
 BUILD = schema.BuildInfo(
@@ -172,6 +172,23 @@ def test_the_same_content_in_another_record_is_another_reading(tmp_path: Path) -
         path, "b2", _trace("b.xlsx", fingerprint="same", record=OTHER_RECORD)
     )
     assert later == first + 1
+
+
+def test_of_several_ids_of_one_content_a_renamed_reading_takes_the_lowest(
+    tmp_path: Path,
+) -> None:
+    """Two copies of one sheet had two ids; both are gone, and a third copy comes.
+
+    Rule 5 of docs/methods/the-ids.md: the id of a reading that is not in
+    this build, of several the lowest.
+    """
+    path = tmp_path / "ids.db"
+    copies = _built(
+        path, "b1", _trace("a.csv", fingerprint="F"), _trace("b.csv", fingerprint="F")
+    )
+    assert copies == [20_000_001, 20_000_002]
+
+    assert _built(path, "b2", _trace("c.csv", fingerprint="F")) == [20_000_001]
 
 
 def test_a_pdf_reading_keeps_its_id_when_its_file_is_renamed_or_joined(
@@ -887,6 +904,33 @@ def test_the_last_build_is_the_one_known_to_be_after_the_others_whatever_the_clo
     assert registry.newly_retired("2026-12-01T11:00:00Z-aaaaaaa") == {
         "record": (92, 96)
     }
+
+
+def test_a_build_whose_clock_was_set_back_counts_what_the_last_build_held_as_gone(
+    tmp_path: Path,
+) -> None:
+    """Ten traces were last held by a build of 5 December; a build named for 1 December holds none.
+
+    Its clock was set back, so its id is the earlier. All ten are gone all
+    the same, and the mass retirement is refused.
+    """
+    path = tmp_path / "ids.db"
+    _built(
+        path,
+        "2026-12-05T00:00:00Z-aaaaaaa",
+        *[_trace(f"{n}.csv", fingerprint=f"f{n}") for n in range(10)],
+    )
+
+    registry = Registry(path)
+    registry.number([_record()], "2026-12-01T00:00:00Z-bbbbbbb")
+
+    assert registry.newly_retired("2026-12-01T00:00:00Z-bbbbbbb") == {"cpt": (10, 10)}
+    with pytest.raises(
+        assemble.MassRetirementError, match="retire 10 of the 10 ids of kind cpt"
+    ):
+        assemble._refuse_a_mass_retirement(
+            registry, "2026-12-01T00:00:00Z-bbbbbbb", assemble.MOST_RETIRED_SHARE
+        )
 
 
 def test_the_last_build_of_a_registry_of_one_build_is_that_build(
