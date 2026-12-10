@@ -85,6 +85,27 @@ its ``ISPT_NVAL`` alone would read as a complete N value."""
 SOIL_LAYER_COLUMNS = ("top_depth_m", "bottom_depth_m", "soil_types")
 DENSITY_LAYER_COLUMNS = ("top_depth_m", "bottom_depth_m", "density_term")
 
+RESULT_FIELDS = (
+    "record",
+    "kind",
+    "source_file",
+    "hammer_efficiency_percent",
+    "measured_gwl_m",
+    "borehole_diameter_mm",
+    "casing_diameter_mm",
+    "tests",
+    "soil_layers",
+    "density_layers",
+)
+"""The fields of a result, in the order :func:`write` writes them."""
+
+_COLUMNS_OF_ROWS = {
+    "tests": TEST_COLUMNS,
+    "soil_layers": SOIL_LAYER_COLUMNS,
+    "density_layers": DENSITY_LAYER_COLUMNS,
+}
+"""The fields of a result that hold rows, and the columns of each row."""
+
 
 class SptTest(NamedTuple):
     """A test of a report, as its result holds it: the columns ``TEST_COLUMNS``.
@@ -351,6 +372,45 @@ def _frame(rows: list[dict[str, Any]], columns: tuple[str, ...]) -> pd.DataFrame
     return pd.DataFrame(rows, columns=pd.Index(columns), dtype=object)
 
 
+def _refuse_what_it_lacks(path: Path, result: dict[str, Any]) -> None:
+    """Refuse a result that lacks a field, or a row that lacks a column.
+
+    :func:`write` writes every field, and every column in every row, with
+    null where there is no value. So a result that lacks one was written
+    by an earlier version of the stage. Read as it is, the column would be
+    empty in the database, with no word.
+
+    Parameters
+    ----------
+    path : Path
+        The file of the result.
+    result : dict[str, Any]
+        What the file holds.
+
+    Raises
+    ------
+    InputError
+        If the result lacks a field of ``RESULT_FIELDS``, or a row of its
+        tests or layers lacks a column of its kind of row.
+    """
+    advice = (
+        ": it was written by an earlier version of gex. "
+        "Run `gex extract --only spt` again."
+    )
+    fields = sorted(field for field in RESULT_FIELDS if field not in result)
+    if fields:
+        raise InputError(f"{path} lacks the fields {', '.join(fields)}{advice}")
+    for field, columns in _COLUMNS_OF_ROWS.items():
+        lacking = sorted(
+            {column for row in result[field] for column in columns if column not in row}
+        )
+        if lacking:
+            words = field.replace("_", " ")
+            raise InputError(
+                f"{path} lacks the columns {', '.join(lacking)} in its {words}{advice}"
+            )
+
+
 def read(folder: Path, kind: str) -> Iterator[BoreholeResult]:
     """Read the results of one kind of file, in the order of their records.
 
@@ -373,7 +433,8 @@ def read(folder: Path, kind: str) -> Iterator[BoreholeResult]:
         If the kind is not one of ``KINDS``.
     InputError
         If a file is not a whole result: it was cut short, or is not
-        of this stage.
+        of this stage; or it lacks a field, or a row of it lacks a column,
+        that the stage writes now: an earlier version wrote it.
     """
     of_kind = _folder_of(folder, kind)
     if not of_kind.is_dir():
@@ -382,10 +443,15 @@ def read(folder: Path, kind: str) -> Iterator[BoreholeResult]:
         try:
             with path.open(encoding="utf-8") as file:
                 result = json.load(file)
+            _refuse_what_it_lacks(path, result)
             layers = [
                 {**layer, "soil_types": tuple(layer["soil_types"])}
                 for layer in result["soil_layers"]
             ]
+        except InputError:
+            # An InputError is a ValueError too: the words of
+            # _refuse_what_it_lacks go out as they are.
+            raise
         except (ValueError, KeyError, TypeError) as error:
             raise InputError(
                 f"{path} is not a whole result of the borehole stage ({error!r}). "

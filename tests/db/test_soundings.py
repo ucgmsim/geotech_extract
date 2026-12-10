@@ -260,6 +260,51 @@ def test_a_values_file_of_an_earlier_version_is_refused(workspace: Workspace) ->
     )
 
 
+@pytest.mark.parametrize("which", ["sheets", "values"])
+@pytest.mark.parametrize("column", ["nzgd_id", "file_name", "sheet_name"])
+def test_a_file_of_sheets_that_lacks_a_column_of_its_key_is_refused(
+    workspace: Workspace, which: str, column: str
+) -> None:
+    """The record, file and sheet of each row are read too. Before, a file
+    without one of them stopped the build with a bare KeyError."""
+    workspace.write_traces(RECORD, _trace("a.xlsx", "Data", [0.1, 0.2]))
+    row = {"nzgd_id": RECORD, "file_name": "a.xlsx", "sheet_name": "Data"}
+    workspace.write_sheets([{**row, "outcome": "trace"}])
+    workspace.write_values([{**row, "predrill_depth": 1.0}])
+    path = getattr(workspace, which)
+    pd.read_csv(path).drop(columns=[column]).to_csv(path, index=False)
+
+    with pytest.raises(InputError) as raised:
+        workspace.load()
+
+    assert str(raised.value) == (
+        f"{path.name} lacks the columns {column}: it was written by an earlier "
+        "version of gex. Run `gex extract --only cpt` again."
+    )
+
+
+@pytest.mark.parametrize(
+    "column", ["Depth", "qc", "fs", "u", "file_name", "sheet_name", "source_note"]
+)
+def test_a_file_of_traces_that_lacks_a_column_is_refused(
+    workspace: Workspace, column: str
+) -> None:
+    """The stage writes each of these columns in every file of traces (an
+    absent pore pressure as an empty column). Before, a file without one
+    stopped the build with a bare KeyError."""
+    workspace.write_traces(
+        RECORD, _trace("a.xlsx", "Data", [0.1, 0.2]).drop(columns=[column])
+    )
+
+    with pytest.raises(InputError) as raised:
+        workspace.load()
+
+    assert str(raised.value) == (
+        f"traces/{RECORD}.parquet lacks the columns {column}: it was written by an "
+        "earlier version of gex. Run `gex extract --only cpt` again."
+    )
+
+
 def test_a_sheet_named_with_a_hyphen_meets_its_values_and_its_report(
     workspace: Workspace,
 ) -> None:

@@ -39,11 +39,18 @@ from geotech_extract.cells import whole_number_text
 from geotech_extract.db import schema, shape
 from geotech_extract.db.records import RecordRefs, record_of
 from geotech_extract.db.registry import Reading, Registry
-from geotech_extract.inputs import InputError, columns_of
+from geotech_extract.inputs import InputError, columns_of, refuse_lacking_columns
 from geotech_extract.result_files import TRACE
 from geotech_extract.sounding_names import stored_sheet_name
 
 _TRACE_COLUMNS = ["Depth", "qc", "fs", "u"]
+_OF_A_TRACE = (*_TRACE_COLUMNS, "file_name", "sheet_name", "source_note")
+"""The columns that are read of the stage's files of traces. The stage writes
+each in every file (``geotech_extract/cpt/record.py``), a pore pressure that
+a sheet does not give as an empty column."""
+_KEY_OF_A_SHEET = ("nzgd_id", "file_name", "sheet_name")
+"""The columns that name the sheet of a row, in the stage's files that have a
+row for each sheet."""
 _VALUE_COLUMNS = {
     "measured_gwl_m": "ground_water_level",
     "measured_gwl_kind": "gwl_method",
@@ -150,7 +157,7 @@ def _by_sheet(
     ----------
     path : Path
         A CSV file with the columns ``nzgd_id``, ``file_name`` and
-        ``sheet_name``.
+        ``sheet_name``, which are read of every row.
     needed : Collection[str]
         The other columns the file must have.
     kind : str
@@ -169,7 +176,7 @@ def _by_sheet(
         the extraction wrote it), or two rows come to one sheet: the
         values of one would be given to the sounding of the other.
     """
-    columns = columns_of(path, needed, kind)
+    columns = columns_of(path, (*_KEY_OF_A_SHEET, *needed), kind)
     rows: dict[tuple[int, str, str], pd.Series] = {}
     # The names of files and sheets are text, whatever they look like: a
     # sheet may be named "01", "1e3" or "NA".
@@ -241,9 +248,18 @@ def _traces(trace_dir: Path) -> Iterator[tuple[int, str, str, pd.DataFrame]]:
     tuple[int, str, str, pd.DataFrame]
         The record's number, the file, the sheet as stored and the rows of
         each trace: within a record in the order of file and sheet.
+
+    Raises
+    ------
+    InputError
+        If a file lacks a column of ``_OF_A_TRACE``: an earlier version of
+        the stage wrote it.
     """
     for path in sorted(trace_dir.glob("*.parquet"), key=lambda found: int(found.stem)):
         rows = pd.read_parquet(path)
+        refuse_lacking_columns(
+            f"{trace_dir.name}/{path.name}", rows.columns, _OF_A_TRACE, "cpt"
+        )
         groups: dict[tuple[Hashable, ...], pd.DataFrame] = {
             (str(file), as_stored(sheet)): trace
             for (file, sheet), trace in rows.groupby(  # ty: ignore[not-iterable]

@@ -32,6 +32,37 @@ class InputError(ValueError):
     """Raised when a file handed to a step is not one that it can use."""
 
 
+def refuse_lacking_columns(
+    name: str, columns: Collection[str], needed: Collection[str], kind: str
+) -> None:
+    """Refuse a result file that lacks a column that a step reads.
+
+    Parameters
+    ----------
+    name : str
+        The name of the file, as the message gives it.
+    columns : Collection[str]
+        The columns the file has.
+    needed : Collection[str]
+        The columns that the step reads.
+    kind : str
+        The kind of extraction that writes the file, as ``gex extract
+        --only`` names it.
+
+    Raises
+    ------
+    InputError
+        If the file lacks a column that is read: an earlier version of
+        the stage wrote it.
+    """
+    lacking = sorted(set(needed) - set(columns))
+    if lacking:
+        raise InputError(
+            f"{name} lacks the columns {', '.join(lacking)}: it was written "
+            f"by an earlier version of gex. Run `gex extract --only {kind}` again."
+        )
+
+
 def columns_of(path: Path, needed: Collection[str], kind: str) -> list[str]:
     """Read the names of the columns of a result file, and refuse it if one is missing.
 
@@ -57,12 +88,7 @@ def columns_of(path: Path, needed: Collection[str], kind: str) -> list[str]:
         the stage wrote it.
     """
     columns = list(pd.read_csv(path, nrows=0).columns)
-    lacking = sorted(set(needed) - set(columns))
-    if lacking:
-        raise InputError(
-            f"{path.name} lacks the columns {', '.join(lacking)}: it was written "
-            f"by an earlier version of gex. Run `gex extract --only {kind}` again."
-        )
+    refuse_lacking_columns(path.name, columns, needed, kind)
     return columns
 
 

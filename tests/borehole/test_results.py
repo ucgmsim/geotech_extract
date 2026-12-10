@@ -10,6 +10,7 @@ import pandas as pd
 import pytest
 
 from geotech_extract.borehole import ags_miner, increments, miner, pdf_log, results
+from geotech_extract.inputs import InputError
 
 
 def _ags_report(record: int = 7) -> results.Report:
@@ -475,3 +476,107 @@ def test_a_report_is_written_as_it_is_given(tmp_path: Path) -> None:
     result = _only(tmp_path, "PDF")
     assert (result.record, result.source_file) == (12, "a.pdf; b.pdf")
     assert result.tests["main"].tolist() == ["12 for 50mm"]
+
+
+_FIELDS = (
+    "record",
+    "kind",
+    "source_file",
+    "hammer_efficiency_percent",
+    "measured_gwl_m",
+    "borehole_diameter_mm",
+    "casing_diameter_mm",
+    "tests",
+    "soil_layers",
+    "density_layers",
+)
+"""The fields of a result, as the stage writes them."""
+
+
+def _rewrite(path: Path, change: Any) -> None:
+    """Read a result, change it with a function, and write it back."""
+    written = json.loads(path.read_text(encoding="utf-8"))
+    change(written)
+    path.write_text(json.dumps(written), encoding="utf-8")
+
+
+@pytest.mark.parametrize("field", _FIELDS)
+def test_a_result_that_lacks_a_field_is_refused_with_what_to_run(
+    tmp_path: Path, field: str
+) -> None:
+    """A result written before the stage wrote the field: it is not read."""
+    path = results.write(_ags_report(), tmp_path)
+    _rewrite(path, lambda written: written.pop(field))
+
+    with pytest.raises(InputError) as raised:
+        list(results.read(tmp_path, "AGS"))
+
+    assert str(raised.value) == (
+        f"{path} lacks the fields {field}: it was written by an earlier version "
+        "of gex. Run `gex extract --only spt` again."
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "column", "words"),
+    [
+        *(("tests", column, "tests") for column in results.TEST_COLUMNS),
+        *(
+            ("soil_layers", column, "soil layers")
+            for column in results.SOIL_LAYER_COLUMNS
+        ),
+        *(
+            ("density_layers", column, "density layers")
+            for column in results.DENSITY_LAYER_COLUMNS
+        ),
+    ],
+)
+def test_a_result_whose_rows_lack_a_column_is_refused_with_what_to_run(
+    tmp_path: Path, rows: str, column: str, words: str
+) -> None:
+    """A column taken from the last row alone is refused too: the stage writes
+    every column in every row, null where the row has no value. Before, such
+    a column was read as empty, and the build stored nothing in it."""
+    path = results.write(_ags_report(), tmp_path)
+    _rewrite(path, lambda written: written[rows][-1].pop(column))
+
+    with pytest.raises(InputError) as raised:
+        list(results.read(tmp_path, "AGS"))
+
+    assert str(raised.value) == (
+        f"{path} lacks the columns {column} in its {words}: it was written by an "
+        "earlier version of gex. Run `gex extract --only spt` again."
+    )
+
+
+def test_a_whole_result_whose_values_are_all_empty_is_read(tmp_path: Path) -> None:
+    """The stage writes an empty value as null, never by leaving its key out."""
+    empty = results.Report(
+        record=5,
+        kind="AGS",
+        source_file="a.ags",
+        hammer_efficiency_percent=None,
+        measured_gwl_m=None,
+        borehole_diameter_mm=None,
+        casing_diameter_mm=None,
+        tests=(results.SptTest(None, None),),
+        soil_layers=(results.SoilLayer(None, None, ()),),
+        density_layers=(results.DensityLayer(0.0, None, None),),
+    )
+    without_rows = dataclasses.replace(empty, record=6, tests=(), soil_layers=())
+    without_rows = dataclasses.replace(without_rows, density_layers=())
+    results.write(empty, tmp_path)
+    results.write(without_rows, tmp_path)
+
+    first, second = results.read(tmp_path, "AGS")
+
+    assert first.hammer_efficiency_percent is None
+    assert first.tests.to_dict("records") == [dict.fromkeys(results.TEST_COLUMNS)]
+    assert first.soil_layers.to_dict("records") == [
+        {"top_depth_m": None, "bottom_depth_m": None, "soil_types": ()}
+    ]
+    assert first.density_layers.to_dict("records") == [
+        {"top_depth_m": 0.0, "bottom_depth_m": None, "density_term": None}
+    ]
+    assert (second.tests.empty, second.soil_layers.empty) == (True, True)
+    assert second.density_layers.empty

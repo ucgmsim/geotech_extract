@@ -5,6 +5,7 @@ import gzip
 import itertools
 import json
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd
@@ -946,6 +947,61 @@ def test_results_that_a_build_cannot_use_are_refused_in_one_line(
     assert "Traceback" not in refused.output
     assert not layout.as_extracted_db.exists()
     assert not layout.site_context_db.exists()
+    assert not (workspace.root / "state" / "id_registry.db").exists()
+
+
+def _without_the_efficiency(layout: Layout) -> str:
+    path = layout.spt_results_dir / "ags" / f"{AGS_BOREHOLE}.json"
+    result = json.loads(path.read_text(encoding="utf-8"))
+    del result["hammer_efficiency_percent"]
+    path.write_text(json.dumps(result), encoding="utf-8")
+    return f"{path} lacks the fields hammer_efficiency_percent: "
+
+
+def _without_the_outcome(layout: Layout) -> str:
+    path = layout.spt_results_dir / "ags" / f"{AGS_BOREHOLE}.json"
+    result = json.loads(path.read_text(encoding="utf-8"))
+    for test in result["tests"]:
+        del test["outcome"]
+    path.write_text(json.dumps(result), encoding="utf-8")
+    return f"{path} lacks the columns outcome in its tests: "
+
+
+def _without_the_note_of_a_trace(layout: Layout) -> str:
+    path = layout.cpt_trace_dir / f"{CPT}.parquet"
+    pd.read_parquet(path).drop(columns=["source_note"]).to_parquet(path)
+    return f"cpt_trace/{CPT}.parquet lacks the columns source_note: "
+
+
+@pytest.mark.parametrize(
+    ("take_away", "kind"),
+    [
+        (_without_the_efficiency, "spt"),
+        (_without_the_outcome, "spt"),
+        (_without_the_note_of_a_trace, "cpt"),
+    ],
+)
+def test_a_result_that_lacks_what_its_stage_writes_now_is_refused_in_one_line(
+    workspace: Workspace, take_away: Callable[[Layout], str], kind: str
+) -> None:
+    """As a stage that gained a field and was not run again leaves its results.
+
+    Before, the build stopped with a bare KeyError, or stored the column of
+    the tests empty and said nothing.
+    """
+    layout = Layout(workspace)
+    _gex("index", workspace.root, "--new-location-assignments")
+    _gex("extract", workspace.root)
+    words = take_away(layout)
+
+    refused = runner.invoke(app, ["build-db", str(workspace.root), "--first-build"])
+
+    assert refused.exit_code == 1
+    assert refused.output == (
+        f"Error: the databases were not built: {words}it was written by an "
+        f"earlier version of gex. Run `gex extract --only {kind}` again.\n"
+    )
+    assert not layout.as_extracted_db.exists()
     assert not (workspace.root / "state" / "id_registry.db").exists()
 
 
