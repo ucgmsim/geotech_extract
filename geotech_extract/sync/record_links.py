@@ -1,10 +1,21 @@
 """A record's links, as the API last gave them; asked for again when one is refused.
 
-Phase ``FETCH`` of a run (``sync/fetch.py``) and ``gex sync verify``
-(``sync/verify.py``) ask for a record's links so: :class:`Links` asks the API
-for them (``NzgdApi.files``, through the limiter) and, when the file store
-refuses a link, asks again, with the event :data:`EVENT_RENEWED`; the new
-answer serves the record's other files too.
+The fetch of a run (``sync/fetch.py``) and ``gex sync verify``
+(``sync/verify.py``) make a :class:`Links` for each record whose files they
+need. Making it sends a request: it asks the API for the record's links
+(``NzgdApi.files``, through the limiter). If the API does not give them
+(``NotFound``, ``UnexpectedAnswer``), the caller notes the event
+``links not had`` (``fetch.EVENT_NO_LINKS``, in ``sync/fetch.py`` and
+``sync/verify.py``), and goes on with the next record.
+
+When the file store refuses a link, most often because its time has run
+out, :meth:`Links.renewal` gives a function that asks the API for the
+record's links again and notes the event :data:`EVENT_RENEWED`. The new
+answer serves the record's other files too. The caller gives the function
+that notes an event (:data:`Note`).
+
+Change this file only if the way to get a new link changes. The answer
+itself is read in ``sync/links.py`` (``parse_linked_files``).
 """
 
 from collections.abc import Callable
@@ -24,7 +35,8 @@ Note = Callable[[str, str, int, str | None], None]
 class Links:
     """A record's links, as the API last gave them; asked for again when one is refused.
 
-    Phase ``FETCH`` and ``gex sync verify`` ask for a record's links so.
+    The fetch of a run and ``gex sync verify`` make one for each record.
+    Making one sends a request to the API.
 
     Parameters
     ----------
@@ -33,11 +45,12 @@ class Links:
     record_id : int
         The record.
     note : Note
-        Notes the event of the links asked for again.
+        The caller's function that notes the event of the links asked for
+        again.
     """
 
     def __init__(self, api: NzgdApi, record_id: int, note: Note) -> None:
-        """Ask for the record's links.
+        """Ask the API for the record's links: this sends a request.
 
         Parameters
         ----------
@@ -46,7 +59,8 @@ class Links:
         record_id : int
             The record.
         note : Note
-            Notes the event of the links asked for again.
+            The caller's function that notes the event of the links asked
+            for again.
 
         Raises
         ------
@@ -90,7 +104,7 @@ class Links:
         return self._links.get(file_id)
 
     def renewal(self, file_id: str) -> Renew:
-        """Make what renews a file's link, after the file store refused it.
+        """Give a function that gets a new link for a file whose link was refused.
 
         Parameters
         ----------
@@ -100,10 +114,13 @@ class Links:
         Returns
         -------
         Renew
-            Asks for the record's links again, notes :data:`EVENT_RENEWED`,
-            and gives the file's new link: None if the API did not give the
-            links (``NotFound``, ``UnexpectedAnswer``) or gave none for it.
-            The new answer serves the record's other files too.
+            A function. When it is called (``blobs.Blobs`` calls it after a
+            403), it asks for the record's links again, notes
+            :data:`EVENT_RENEWED`, and gives the file's new link: None if
+            the API did not give the links (``NotFound``,
+            ``UnexpectedAnswer``) or gave none for it. The new answer serves
+            the record's other files too. Nothing is asked before it is
+            called.
         """
 
         def renew() -> SignedLink | None:
