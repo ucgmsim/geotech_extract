@@ -2210,10 +2210,9 @@ Changes that alter what the package produces or how it is used.
   keys do not rise in the order the comparison needs (text stored in
   UTF-16, or a key that is NULL or given twice). The words of an error of
   SQLite are never printed, as they can quote a value of a row. `Equal.`
-  speaks of the schema and the rows, not of whether a file is sound: the
-  comparison never reads an index, so a damaged index is not seen; check 5
-  of Run a sync and a build runs `PRAGMA quick_check` on the databases
-  handed over.
+  speaks of the schema and the rows, not of whether a file is sound: a
+  damaged file can still give `Equal.`, or wrong counts; check 5 of Run a
+  sync and a build runs `PRAGMA quick_check` on the databases handed over.
   The recipes no longer have their readers save and edit the scripts
   `compare_databases.py` and `kept_ids.py`: Add a column name or a layout,
   Run a sync and a build, and A workspace of your own on the shared data

@@ -2537,9 +2537,9 @@ def test_a_table_name_that_is_not_utf_8_is_said_in_fixed_words(tmp_path: Path) -
 def test_equal_speaks_of_the_rows_and_not_of_a_damaged_index(tmp_path: Path) -> None:
     """A page of an index of B is damaged, and the comparison still says ``Equal.``.
 
-    This is the documented limit of the command, not a fault: it reads the
-    rows of each table and never an index, so ``Equal.`` speaks of the
-    schema and of the rows, not of whether a file is sound. SQLite's own
+    This is the documented limit of the command, not a fault: it does not
+    check that a file is sound, and it reads the rows of this table and not
+    its index, so ``Equal.`` speaks of the schema and of the rows. SQLite's own
     check, ``PRAGMA quick_check``, sees the damage; it takes about as long
     for one database as a whole comparison of two, so the command does not
     run it. The README says so where it says what ``Equal.`` means (section

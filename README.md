@@ -1086,12 +1086,13 @@ no `-wal`, `-shm` or `-journal` file. What it prints, line by line:
   differs.
 
 `Equal.` speaks of the schema and of every row of every table, as the two
-databases hold them. It does not say that a file is sound: the comparison
-reads the rows of each table and never an index, so a damaged index is not
-seen. SQLite's own check of a file is `PRAGMA quick_check`, which takes
-about as long for one database as a whole comparison of two. Check 5 of
-[How to check the result](docs/tasks/run-a-sync-and-a-build.md#how-to-check-the-result)
-runs it on the databases that you hand over.
+databases hold them. It does not say that a file is sound: a damaged file
+can still give `Equal.`, or wrong counts. In the package's databases each
+table is read from its own rows, so a damaged index is not seen. SQLite's
+own check of a file is `PRAGMA quick_check`, which takes about as long for
+one database as a whole comparison of two. Check 5 of [How to check the
+result](docs/tasks/run-a-sync-and-a-build.md#how-to-check-the-result) runs
+it on the databases that you hand over.
 
 First each table is read on both sides at once, in the order SQLite
 stores its rows, 10,000 rows at a time. Only a table that differs is read

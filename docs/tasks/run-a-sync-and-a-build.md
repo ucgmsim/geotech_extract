@@ -728,13 +728,13 @@ gex restore-registry "$LAST"
       `gex build-db` no option. If it refuses, read its heading under
       [If it refuses](#if-it-refuses).
 
-5. Check that each database you hand over is sound. `gex compare` reads
-   the rows of each table, never an index, so its `Equal.` does not show
-   a damaged file. SQLite's own check, `PRAGMA quick_check`, reads the
-   whole file. Save these lines as a file `sound.py` in the folder of
-   `counts.py`, put the path of the new databases in it, and run it there
-   with python sound.py. Add to the list any other file of
-   `$NEW/databases/` that you hand over, such as `combined.db`.
+5. Check that each database you hand over is sound. `gex compare` does not
+   check that a file is sound: a damaged file can still give `Equal.`.
+   SQLite's own check, `PRAGMA quick_check`, reads the whole file. Save
+   these lines as a file `sound.py` in the folder of `counts.py`, put the
+   path of the new databases in it, and run it there with python sound.py.
+   Add to the list any other file of `$NEW/databases/` that you hand over,
+   such as `combined.db`.
 
 ```python
 import sqlite3
