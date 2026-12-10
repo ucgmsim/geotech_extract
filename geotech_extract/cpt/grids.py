@@ -840,27 +840,24 @@ def _split_on_white_space(lines: list[str]) -> list[list[str]]:
         The cells of each line. Words that stand over one column are one
         cell.
     """
-    # Tabs are widened to their stops, so that words stand where a reader
-    # sees them.
-    words = [
-        [
-            (match.start(), match.end(), match.group())
-            for match in _WORD.finditer(line.expandtabs())
-        ]
-        for line in lines
-    ]
-    if _decimal_commas_are_the_rule(word for line in words for _, _, word in line):
-        words = [
-            [
-                (
-                    start,
-                    end,
-                    word.replace(",", ".") if _DECIMAL_COMMA.match(word) else word,
-                )
-                for start, end, word in line
-            ]
-            for line in words
-        ]
+    # Each word of each line, with the place where it starts and where it
+    # ends. Tabs are widened to their stops, so that words stand where a
+    # reader sees them.
+    words: list[list[tuple[int, int, str]]] = []
+    for line in lines:
+        found = []
+        for match in _WORD.finditer(line.expandtabs()):
+            found.append((match.start(), match.end(), match.group()))
+        words.append(found)
+    every_word = []
+    for line in words:
+        for _, _, word in line:
+            every_word.append(word)
+    if _decimal_commas_are_the_rule(every_word):
+        for line in words:
+            for place, (start, end, word) in enumerate(line):
+                if _DECIMAL_COMMA.match(word):
+                    line[place] = (start, end, word.replace(",", "."))
 
     def of_the_table(line: list[tuple[int, int, str]]) -> bool:
         # Whether a line holds enough numbers to be a line of the table. It
@@ -871,13 +868,17 @@ def _split_on_white_space(lines: list[str]) -> list[list[str]]:
     table_lines = [line for line in words if of_the_table(line)]
     if not table_lines:
         return [[word for _, _, word in line] for line in words]
-    width = Counter(len(line) for line in table_lines).most_common(1)[0][0]
+    # The commonest number of words on a line of the table.
+    width, _ = Counter(len(line) for line in table_lines).most_common(1)[0]
     whole = [line for line in table_lines if len(line) == width]
     whole = whole[:_LINES_FOR_THE_COLUMNS]
-    spans = [
-        (min(line[place][0] for line in whole), max(line[place][1] for line in whole))
-        for place in range(width)
-    ]
+    # Each column runs from the first start to the last end of its words on
+    # those lines.
+    spans = []
+    for place in range(width):
+        left = min(line[place][0] for line in whole)
+        right = max(line[place][1] for line in whole)
+        spans.append((left, right))
 
     def column_under(start: int, end: int) -> int:
         # The column that a word from start to end stands over. It reads
