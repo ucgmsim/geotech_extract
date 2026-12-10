@@ -17,7 +17,8 @@ names of each value side by side.
 - **The source and its records:** [source](#source), [NZGD](#nzgd),
   [record](#record), [investigation name](#investigation-name),
   [type](#type), [catalog](#catalog), [source file](#source-file), [AGS
-  file](#ags-file), [PDF log](#pdf-log), [sheet](#sheet).
+  file](#ags-file), [PDF log](#pdf-log), [sheet](#sheet), [sheet of
+  values](#sheet-of-values).
 - **Ids:** [record id](#record-id), [NZGD's id](#nzgds-id), [test
   id](#test-id), [registry of ids](#registry-of-ids), [retired
   id](#retired-id), [provisional id](#provisional-id), [first
@@ -48,8 +49,9 @@ names of each value side by side.
   [model](#model), [site context](#site-context), [stage](#stage),
   [results](#results), [statement](#statement), [build](#build),
   [as-extracted database](#as-extracted-database), [curation](#curation),
-  [curated database](#curated-database), [stands](#stands), [merged
-  record](#merged-record), [folded copy](#folded-copy),
+  [pass](#pass), [curated database](#curated-database), [stands](#stands),
+  [merged record](#merged-record), [folded copy](#folded-copy),
+  [cluster](#cluster),
   [rejected](#rejected), [emptied channel](#emptied-channel), [value
   conflict](#value-conflict), [combined database](#combined-database),
   [summary](#summary), [Vs30 estimate](#vs30-estimate), [report](#report),
@@ -165,6 +167,19 @@ are each read as one sheet named `0`, and a hyphen in the name of a sheet
 is stored as an underscore.
 
 Also written as: `source_sheet` (database); `sheet_name` (result files).
+
+### sheet of values
+
+A [sheet](#sheet) that states [supplemental
+values](#supplemental-value), such as a groundwater level, but gave no
+trace: no sounding was read from it. Curation weighs what it states with
+a sounding of its record (`geotech_extract/curate/ties.py::weighed_with`),
+and the summary with all the soundings of the record.
+
+Also written as: a sheet whose `cpt_id` is None, in
+`geotech_extract/curate/picture.py::Sheet`. Its findings are in the table
+`finding`, and no row of the table `cpt` of `as_extracted.db` has its
+record, file and sheet.
 
 ## Ids
 
@@ -802,6 +817,19 @@ decision in a table with its reason.
 Also written as: `gex curate`; the table `curation_run`; the folder
 `reports/curation/`.
 
+### pass
+
+One step of [curation](#curation). `gex curate` runs its passes in a
+fixed order, and each pass decides on what the passes before it left, so
+the order is part of the result. The passes are: the quality filter; the
+predrill depth chosen again by the trace; the copies of a sounding in one
+record; the merges of records, first of soundings, then of boreholes; the
+readings of a borehole made one; the values that the sheets of a record
+agree on; the velocity profiles; the dilatometer tests.
+
+Also written as: the numbered list at the head of
+`geotech_extract/curate/run.py`; "the quality filter" is the first pass.
+
 ### curated database
 
 The database with one row for each physical test. This is the database to
@@ -817,7 +845,8 @@ kept "stands". The others point at it.
 
 Also written as: `merged_into_record_id` (table `record`);
 `into_record_id` (table `merged_record`); `into_test_id` (table
-`merged_test`).
+`merged_test`); "survivor", the record that stands, in the code of
+curation (`geotech_extract/curate/survivor.py`).
 
 ### merged record
 
@@ -843,6 +872,18 @@ row of the rule `same test in a merged record` is a test of a
 records hold one sounding; "folded" in the output of `gex curate`. `reports/curation/borehole_readings_apart.csv`
 lists the boreholes whose two readings put their tests more than 0.5 m
 apart.
+
+### cluster
+
+The sheets of one record that hold one sounding: the soundings whose
+traces match, directly or through others, and the [sheets of
+values](#sheet-of-values) weighed with one of them. Curation folds
+copies of a cluster into the sounding of it that stands, and chooses each
+value beside that sounding among its own sheet and the sheets folded into
+it.
+
+Also written as: `geotech_extract/curate/soundings.py::clusters`;
+`geotech_extract/curate/values.py::of_the_cluster`.
 
 ### rejected
 
