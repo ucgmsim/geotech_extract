@@ -18,6 +18,9 @@ Be careful: :func:`read_as_text` keeps each cell as the text it holds
 ("0", "2.30", "007", "NA"), where pandas would make a number of it or
 nothing; only the columns of whole numbers that it is given are written
 again, as whole numbers. ``tests/test_inputs.py`` pins both.
+:func:`refuse_lacking_columns` holds the words of every refusal of a result
+file that lacks a column. The README ("Earlier versions") quotes them, and
+tests compare the whole line: change them in all three places together.
 """
 
 from collections.abc import Collection, Sequence

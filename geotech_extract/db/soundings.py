@@ -22,7 +22,11 @@ stored (a hyphen is an underscore), and carried across a rename by
 either changes which id a trace keeps. ``tests/db/test_soundings.py`` pins
 what the fingerprint is of, and that a sheet named with a hyphen meets its
 values. A note of where a trace is from that :func:`_origin` does not know
-stops the load.
+stops the load. A file of traces that lacks a column of ``_OF_A_TRACE``, and
+a file with a row for each sheet that lacks ``nzgd_id``, ``file_name``,
+``sheet_name`` or another column read here, is refused in one line that says
+to run ``gex extract --only cpt`` again. A column that this module comes to
+read goes into those lists, and the CPT stage must write it in every file.
 """
 
 import hashlib
