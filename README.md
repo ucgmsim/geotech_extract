@@ -1284,7 +1284,7 @@ only reads) first refuses, in one line
 and before it takes the lock, a `<root>/nzgd/` (or its `state/`,
 `state/runs/`, `mirror/`, `archive/` or `staging/`) that another account
 owns or that its group or others can write; the line names the folder, its
-owner and its mode, and the mend, `chmod -R g-w,o-w <folder>` by its owner.
+owner and its mode, and the fix, `chmod -R g-w,o-w <folder>` by its owner.
 An account that could write there could put a symbolic link where the sync
 is about to write or delete, and have it write or delete files elsewhere:
 the check keeps any such account out, so the sync does not also walk its
@@ -1327,7 +1327,7 @@ A run carries its plan out in three phases after the plan:
    goes on. Nothing else is passed by so: a key refused for everything (the
    count too), a request to slow down that stops the client (below), or a
    request that cannot be sent stops every call, at the same record, until
-   it is mended or NZGD answers again.
+   it is fixed or NZGD answers again.
 2. **Apply.** Every move of the apply is a link and an unlink within one
    filesystem: in its fetch, before the first file of each call is
    fetched and again before the apply begins, a run stops unless
@@ -1432,7 +1432,7 @@ run waiting at its plan. Apart from the safeguards, a plan the apply would
 refuse (a folder of the mirror named as the archive's own names, say)
 stops the run at its plan too. The flag does not get past it. Nor does
 `--abandon`: a new run lists again, plans against the same folder and
-stops in the same way. Mend the folder, and the next `gex sync run` goes
+stops in the same way. Fix the folder, and the next `gex sync run` goes
 on. A plan-only run is not stopped by the safeguards; its report lists
 those its plan trips.
 
@@ -1747,10 +1747,10 @@ Status reads what the runs noted in the store, and `config.toml`. So:
   key set, say. Its one line on standard error says why, and its exit
   status is 1. So a program must also read the exit status of the run:
   the rules below say how.
-- After a person has mended the cause of a stop, `needs_a_person` stays
-  `true` until a `gex sync run` is given: a folder mended or a key set again
+- After a person has fixed the cause of a stop, `needs_a_person` stays
+  `true` until a `gex sync run` is given: a folder fixed or a key set again
   is not in the store until a run notes it. The configured `types` are the
-  exception: status reads `config.toml` each time, so a typo mended there
+  exception: status reads `config.toml` each time, so a typo fixed there
   shows at once (most often as `next_run_ends_it`).
 - Status cannot tell a stop that passes from one that lasts. A listing that
   is short, NZGD's request to slow down and no answer from the network are
@@ -1831,7 +1831,7 @@ refuses while it answers the count. A record whose requests fail for good
 (ten failures in a row, or no answer) stops a verify once: the next call
 passes it by, and its files stay unchecked, for the next pass. A key
 refused for everything, a request to slow down that stops the client, or a
-request that cannot be sent stops every call until it is mended or NZGD
+request that cannot be sent stops every call until it is fixed or NZGD
 answers again. A verify changes nothing in the mirror, the archive or
 `staging/`.
 

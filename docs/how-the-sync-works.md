@@ -13,7 +13,7 @@
   reference for each option and setting:
   [Keeping a mirror of NZGD](../README.md#keeping-a-mirror-of-nzgd).
 
-To run a sync or to mend one, follow the recipes:
+To run a sync or to fix one, follow the recipes:
 [Run a sync and a build](tasks/run-a-sync-and-a-build.md) and
 [Recover a stopped sync](tasks/recover-a-stopped-sync.md). This page
 explains; it gives no steps to follow on the real data.
@@ -487,7 +487,7 @@ record, so they are logged at level DEBUG, and `run.log` leaves them out:
 | `fetched`, `not fetched`, `links not had`, `empty blob`, `links asked again` | `geotech_extract/sync/fetch.py`; `links not had` also `geotech_extract/sync/verify.py` | What happened to each file to fetch, and to the links of each record. |
 | `the same as its blob`, `upload as it was`, `differs from its blob`, `blob not had`, `no link`, `held file missing` | `geotech_extract/sync/check.py` | A held file was checked against its blob. |
 | `fetched file lost`, `archived copy differs`, `record held back` | `geotech_extract/sync/apply_run.py` | The look before the apply found a problem. |
-| `ring broken`, `manifest mended` | `geotech_extract/sync/apply.py` | The engine moved a ring of renames aside, or mended the manifest. |
+| `ring broken`, `manifest mended` | `geotech_extract/sync/apply.py` | The engine moved a ring of renames aside, or fixed the manifest. |
 | `record checked` | `geotech_extract/sync/verify.py` | A verify checked a record. |
 
 An **upload as it was** is a held PDF of exactly the size that NZGD lists,

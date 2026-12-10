@@ -101,7 +101,7 @@ The word after --state chooses how the sync stands:
 
 Then follow the page. These work on the practice sync as on the real one:
 `gex sync status "$SYNC"`, reading the report, the plan and the log,
-`gex sync run "$SYNC" --abandon`, and mending `config.toml`. On the
+`gex sync run "$SYNC" --abandon`, and fixing `config.toml`. On the
 practice sync, `gex sync status "$SYNC"` says so after its first line:
 
 ```bash
@@ -224,7 +224,7 @@ Read: docs/tasks/recover-a-stopped-sync.md
    began, and did not end, also shows `waits_for_a_person`: see
    [the baseline has not ended](#the-baseline-name-has-not-ended).
 
-   After you mend the cause of a stop, `gex sync status` still says that
+   After you fix the cause of a stop, `gex sync status` still says that
    the run waits for a person, until a `gex sync run` is given: the store
    holds what the runs noted, not what you did. Only a change to `types`
    in `config.toml` shows at once.
@@ -859,7 +859,7 @@ The run was moving files into the mirror (phase `apply`) or writing the
 catalog (phase `catalog`). The mirror is half applied: `gex index` and
 `gex extract` are refused until the run is finished. Such a run cannot be
 ended, only finished. `gex sync status` shows it as `half_applied`, and,
-for the two stops below that a person must mend first, its line `State:`
+for the two stops below that a person must fix first, its line `State:`
 says `A person must look first`.
 
 #### Any stop: a crash, Ctrl-C, a full disk

@@ -103,7 +103,7 @@ it was first brought into line with the listing (2 December), and of the first r
 8. **A run that stops is taken up where it stopped: before its fetch only within 24 hours of its
    start and under the same `types`; from its fetch on whatever its age, as its plan is final.**
    - **Why:** a run must stop anywhere and go on with no loss and nothing done twice. A listing
-     older than a day may no longer describe NZGD. Other `types` mean a person mended a typo: the
+     older than a day may no longer describe NZGD. Other `types` mean a person fixed a typo: the
      run lists again. A plan half carried out can only be finished.
    - **Evidence:** in tests on made-up data (3 December 2026), with a kill at each of 258 points,
      the run fetched what was left, wrote only the records its plan named, and lost and doubled

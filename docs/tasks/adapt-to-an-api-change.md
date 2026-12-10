@@ -66,7 +66,7 @@ field EndDate
 `UnexpectedAnswer` is the stop of this page. The
 [phase](../glossary.md#phase) says how far the run came. A run stopped in
 `list`, `compare` or `plan` has fetched and moved nothing: you do not need
-to mend anything in the mirror. The next lines of the report say what the
+to fix anything in the mirror. The next lines of the report say what the
 next run does, and name an option that abandons the run. Do not give it:
 step 7 takes the run up, after your change.
 
@@ -583,7 +583,7 @@ option only if you have read the plan and found every action right,
 never to get past a plan that you do not understand. Read
 [safeguard](../glossary.md#safeguard) first.
 
-If the plan comes from a mistake in your change, mend the code first.
+If the plan comes from a mistake in your change, fix the code first.
 Then end the run that waits at its plan. Its plan was made from a
 listing that the wrong code read, so the run must not be taken up. When
 you abandon a run, it ends as stopped. This moves nothing, needs no key,

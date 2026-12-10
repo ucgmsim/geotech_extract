@@ -1197,7 +1197,7 @@ may be wrong and you want a new one: for example, a run stopped at its
 plan because known records missing from the listing still answer. It does
 not help a stop that a new run meets again in the same way, such as a
 plan that the apply would refuse, or folders that cannot take the run's
-moves: a new run lists NZGD again and stops in the same way. Mend the
+moves: a new run lists NZGD again and stops in the same way. Fix the
 folder that the message names; then `gex sync run` goes on.
 A run in its `apply` or `catalog` phase cannot be abandoned: the next
 `gex sync run` finishes it.

@@ -137,7 +137,7 @@ rules that were given up.
   November 2026, while AGS files were still read beside the others, so marked 361 pore pressures
   and 62 sleeve frictions. No count after the change of rule 9 is recorded.
 - The sleeve friction is stored as logged, not moved to the depth of the sleeve, unless a file
-  gives "clean" columns. Two source columns that change unit partway down are not mended.
+  gives "clean" columns. Two source columns that change unit partway down are not fixed.
 - Two pushes that meet few depths again are put in order as one: record 156765 holds two pushes
   interleaved in one trace, and three records each hold one stray row (4 December 2026).
 - Four sheets lose 4 to 24 rows of real readings at depths just below zero, where the zero was

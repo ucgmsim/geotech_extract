@@ -108,7 +108,7 @@ rules that were given up.
 
 ## Tried and not kept
 
-- **Mending the word search, or keeping it as a fallback where no label is found** (weighed before
+- **Fixing the word search, or keeping it as a fallback where no label is found** (weighed before
   the reader was written, and not chosen): each fault was a word matched without knowing what the
   cell is, and a value of a fallback cannot be told from a wrong one, such as the number in a rig's
   name.

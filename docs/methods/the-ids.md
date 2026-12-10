@@ -74,7 +74,7 @@ that a build no longer finds is retired. What to do when a build refuses is in
    or under a new key with the same readings (rule 5), takes its old id again; no other test is
    ever given it.
    - **Why:** an id that someone kept must still say what it was.
-   - **Evidence:** a build of 5 December 2026 held again 3 retired ids: a mended reader read
+   - **Evidence:** a build of 5 December 2026 held again 3 retired ids: a reader, once fixed, read
      their records again. The build of 10 December 2026 took the registry from 166,025 to
      166,057 entries, 32 new and none removed.
    - **Where:** `geotech_extract/db/registry.py::Registry.retired`. A copy of the registry and

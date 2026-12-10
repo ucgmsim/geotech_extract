@@ -904,7 +904,7 @@ What to do:
 1. The step failed, whatever it printed before. If `gex build-db` failed
    after it printed `as_extracted.db: Summary(...)`, the registry and
    `as_extracted.db` are already of the new build, and `site_context.db`
-   is not. The next two steps mend this too.
+   is not. The next two steps fix this too.
 2. Make room on the disk, or fix what the last line names.
 3. Run the same step again, until it ends with status 0.
 
@@ -932,7 +932,7 @@ the shared builds are another account's.
    folder; your `gex build-db` numbers with your copy.
 2. If you do, and the message is `the lock <path> is not there` or
    `the sync's store <path> cannot be read without writing`, only the owner
-   can mend it: ask the owner, as
+   can fix it: ask the owner, as
    [If it refuses](a-workspace-of-your-own.md#if-it-refuses) on that page
    says.
 3. Never change the owner or the modes of the folders, and never run

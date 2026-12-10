@@ -147,7 +147,7 @@ These three cells name nothing:
 - `Depth (mtrs)`: "mtrs" is not a known unit.
 - `Penetration (MPa)`: a depth cannot be in MPa.
 
-Such a header cannot be mended on this page: see
+Such a header cannot be fixed on this page: see
 [Where this page ends](#where-this-page-ends).
 
 Put the names in this order: depth, cone resistance, sleeve friction,
@@ -296,7 +296,7 @@ so for record 9 read the folder's own copy,
 `failed_cpt_trace/`, which said why it had none. Its row of
 `cpt_sheets.csv` now says `trace`. If the line `files only in B:` does not
 name its trace, the sheet still gives none: read its row in
-`my-record-9/results/cpt_sheets.csv`, mend the combination (step 4), and
+`my-record-9/results/cpt_sheets.csv`, fix the combination (step 4), and
 extract the record alone again. Its results there are those that the
 whole extraction will give it. Step 8 checks its columns.
 
@@ -866,7 +866,7 @@ speak of the order, such as
 
 ## Where this page ends
 
-This page mends a header whose names are not listed. It cannot mend:
+This page fixes a header whose names are not listed. It cannot fix:
 
 - a cell with a unit that the package does not know (`Depth (mtrs)`), or
   with another word or symbol in brackets. The known units are in
