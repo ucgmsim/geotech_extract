@@ -115,6 +115,42 @@ def test_labels_are_read_with_their_unit_and_from_any_column_alignment() -> None
     assert scale.depth(y_of(10.5)) == pytest.approx(10.5)
 
 
+def test_right_aligned_labels_of_one_and_two_figures_make_one_scale() -> None:
+    # "7", "8" and "9" are narrower than "10": only their right ends line up.
+    column = [
+        TextLine(120 - 6 * len(shown), y_of(depth) - 4, 120, y_of(depth) + 4, shown, 0)
+        for depth, shown in ((7, "7"), (8, "8"), (9, "9"), (10, "10"))
+    ]
+
+    scales = pdf_log.depth_scales(column)
+
+    assert [scale.labels for scale in scales] == [4]
+    assert scales[0].depth(y_of(8.5)) == pytest.approx(8.5)
+
+
+def test_of_two_lines_of_labels_that_fit_alike_the_first_from_the_top_is_taken() -> (
+    None
+):
+    # One column: 1, 2 and 3 lie on one line, and 10, 20 and 30 below them
+    # on another. Each line holds three values and misses none of them.
+    column = [
+        TextLine(100, y_of(depth) - 4, 110, y_of(depth) + 4, shown, 0)
+        for depth, shown in (
+            (1, "1"),
+            (2, "2"),
+            (3, "3"),
+            (4, "10"),
+            (5, "20"),
+            (6, "30"),
+        )
+    ]
+
+    scales = pdf_log.depth_scales(column)
+
+    assert [scale.labels for scale in scales] == [3]
+    assert scales[0].depth(y_of(2.5)) == pytest.approx(2.5)
+
+
 def test_a_scale_covers_one_step_beyond_its_labels_and_nothing_above_ground() -> None:
     scale = depth_scale(labels(1, 2, 3, 4, 5))
     assert scale is not None
@@ -250,6 +286,17 @@ def test_tests_are_moved_as_one_onto_the_half_metres_they_stand_beside() -> None
 
     assert depths == pytest.approx([1.5, 3.0, 4.5, 6.0])
     assert "half metres" in how
+
+
+def test_of_two_places_that_fit_alike_the_top_of_the_text_is_taken() -> None:
+    # The text of each test begins its block: the top of its text and the
+    # top of its block are one, and each puts every test on a half metre.
+    tests = [reading(depth) for depth in (1.5, 3.0, 4.5, 6.0)]
+
+    depths, how = pdf_log.depths_of_tests(tests)
+
+    assert depths == pytest.approx([1.5, 3.0, 4.5, 6.0])
+    assert how.startswith("where each test stands by the top of its text,")
 
 
 def test_text_set_about_the_middle_of_its_test_is_placed_by_its_middle() -> None:
@@ -1259,6 +1306,15 @@ def test_each_test_of_a_log_keeps_its_own_refusal() -> None:
     assert [
         (test.depth, test.blows, test.refusal_as_written) for test in read.tests
     ] == [(1.5, 14, None), (3.0, 50, "50+")]
+
+
+def test_the_first_mark_of_the_end_of_the_seating_drive_is_the_one_read() -> None:
+    # A second "//" follows 12. Read from the first, the blows are 5 for the
+    # seating drive and 10, 12, 13 and 15 for a complete main drive of 50:
+    # the count is no refusal, despite the length on the last line.
+    lines = ["5//", "10,12//", "13,", "15 for 75mm"]
+
+    assert pdf_log._refusal_as_written("N = 50", [], lines) is None
 
 
 @pytest.mark.parametrize(
