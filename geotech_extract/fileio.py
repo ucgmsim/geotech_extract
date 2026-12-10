@@ -11,6 +11,7 @@ macOS do); across filesystems the link fails with ``OSError``.
 import errno
 import hashlib
 import os
+import re
 import secrets
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -78,6 +79,42 @@ def atomic_path(
     finally:
         temporary_path.unlink(missing_ok=True)
     flush_folder(final_path.parent)
+
+
+def leftovers_of(final: Path) -> list[Path]:
+    """Find what a run that was killed left beside a file it writes.
+
+    A run killed outright (``kill -9``, a power cut) cleans nothing up: the
+    file it was writing stays under its temporary name. ``gex build-db``
+    and ``gex curate`` remove, when they start, what is left so of their own
+    files.
+
+    Parameters
+    ----------
+    final : Path
+        The database or a report.
+
+    Returns
+    -------
+    list[Path]
+        The files of its folder named as a run names what it writes before
+        it puts it in place (``<name>.<16 hex>.part``, as :func:`atomic_path`
+        names it, and such a file's own ``.<16 hex>.part`` and the journal
+        of a database written so) or what it keeps aside while it does
+        (``<name>.<16 hex>.old``): nothing else. A folder of such a name is
+        passed over.
+    """
+    if not final.parent.is_dir():
+        return []
+    pattern = re.compile(
+        rf"{re.escape(final.name)}\.[0-9a-f]{{16}}\."
+        r"(?:old|part(?:\.[0-9a-f]{16}\.part)?(?:-journal)?)"
+    )
+    return [
+        path
+        for path in final.parent.iterdir()
+        if path.is_file() and pattern.fullmatch(path.name)
+    ]
 
 
 @contextmanager

@@ -26,7 +26,6 @@ reports are written under temporary names and put in place together.
 
 import csv
 import os
-import re
 import secrets
 import shutil
 from collections.abc import Generator, Mapping, Sequence
@@ -50,7 +49,7 @@ from geotech_extract.curate import (
 from geotech_extract.curate.state import BOREHOLE, CPT, State
 from geotech_extract.curate.write import CurationError
 from geotech_extract.db import schema, shape
-from geotech_extract.fileio import atomic_path, flush_folder
+from geotech_extract.fileio import atomic_path, flush_folder, leftovers_of
 from geotech_extract.logs import say
 from geotech_extract.provenance import utc_now
 from geotech_extract.sql import connect_read_only
@@ -183,36 +182,6 @@ def _put_in_place(written: Mapping[Path, Path], token: str) -> None:
         flush_folder(folder)
 
 
-def _leftovers(final: Path) -> list[Path]:
-    """Find what a run that was killed left beside a file it writes.
-
-    Parameters
-    ----------
-    final : Path
-        The database or a report.
-
-    Returns
-    -------
-    list[Path]
-        The files of its folder named as a run names what it writes before
-        it puts it in place (``<name>.<16 hex>.part``, and such a file's own
-        ``.<16 hex>.part`` and the journal of a database written so) or
-        what it keeps aside while it does (``<name>.<16 hex>.old``): nothing
-        else.
-    """
-    if not final.parent.is_dir():
-        return []
-    pattern = re.compile(
-        rf"{re.escape(final.name)}\.[0-9a-f]{{16}}\."
-        r"(?:old|part(?:\.[0-9a-f]{16}\.part)?(?:-journal)?)"
-    )
-    return [
-        path
-        for path in final.parent.iterdir()
-        if path.is_file() and pattern.fullmatch(path.name)
-    ]
-
-
 @contextmanager
 def _written_together(
     finals: Sequence[Path],
@@ -325,7 +294,7 @@ def curate(
     }
     # What a run that was killed left beside the files it writes.
     for final in (database, *report_path.values()):
-        for path in _leftovers(final):
+        for path in leftovers_of(final):
             path.unlink(missing_ok=True)
     started = utc_now()
     near_settings = {

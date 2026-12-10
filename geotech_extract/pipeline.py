@@ -20,7 +20,7 @@ from geotech_extract import parameters, provenance, statements
 from geotech_extract.config import ConfigError, RunConfig, canonical_json
 from geotech_extract.db import shape
 from geotech_extract.errors import PipelineError
-from geotech_extract.fileio import sha256_file
+from geotech_extract.fileio import leftovers_of, sha256_file
 from geotech_extract.logs import say
 from geotech_extract.registry_place import (
     being_begun,
@@ -1444,7 +1444,9 @@ def build_databases(
     of ids as they were. The site context (the place names and the model
     values of the same records, from the record index) is built after it,
     in the same way and with the same build id; it is not begun if the
-    first fails.
+    first fails. What a build killed outright left of the two under their
+    temporary names (:func:`~geotech_extract.fileio.leftovers_of`) is
+    removed once the refusals that need no work have passed.
 
     Parameters
     ----------
@@ -1529,6 +1531,13 @@ def build_databases(
     # Before the index's hash and the build's record are made: a refused
     # build makes nothing.
     registry = checked_registry(workspace, config)
+    # What a build killed outright left of its own databases, under their
+    # temporary names, goes: nothing else removes it, and on the real data
+    # it is gigabytes. The workspace's lock keeps out any other command that
+    # writes them.
+    for database in (layout.as_extracted_db, layout.site_context_db):
+        for path in leftovers_of(database):
+            path.unlink(missing_ok=True)
 
     made = provenance.stamp()
     # Results made by other code are built, as a rebuild after a fix to one

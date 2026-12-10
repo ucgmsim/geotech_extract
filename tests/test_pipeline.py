@@ -3148,6 +3148,43 @@ def test_a_registry_this_account_cannot_write_stops_the_build_at_once_in_words(
     assert _under(tmp_path) == before
 
 
+def test_a_build_removes_what_a_killed_build_left_of_its_databases_and_nothing_else(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout = _with_the_results_in_place(workspace)
+    databases = layout.as_extracted_db.parent
+    databases.mkdir(parents=True, exist_ok=True)
+    # What a build killed outright leaves: each database under its temporary
+    # name, and the journal of a database written so.
+    left = [
+        databases / f"as_extracted.db.{'1' * 16}.part",
+        databases / f"as_extracted.db.{'1' * 16}.part-journal",
+        databases / f"site_context.db.{'a' * 16}.part",
+        databases / f"site_context.db.{'a' * 16}.part-journal",
+    ]
+    look_alikes = [
+        databases / f"curated.db.{'2' * 16}.part",
+        databases / f"as_extracted.db.{'3' * 15}.part",
+        databases / f"as_extracted.db.{'x' * 16}.part",
+        databases / f"site_context.db.{'4' * 16}.part.copy",
+        databases / "as_extracted.db.part",
+    ]
+    for path in left + look_alikes:
+        path.write_bytes(b"left")
+    folder = databases / f"site_context.db.{'5' * 16}.part"
+    folder.mkdir()
+    (folder / "inside").write_bytes(b"kept")
+    given = _stop_the_build(monkeypatch)
+
+    with pytest.raises(PipelineError, match="stopped here"):
+        pipeline.build_databases(workspace, config(), first_build=True)
+
+    assert len(given) == 1
+    assert [path.name for path in left if path.exists()] == []
+    assert [path.name for path in look_alikes if not path.exists()] == []
+    assert (folder / "inside").read_bytes() == b"kept"
+
+
 def test_summarise_names_the_first_missing_input(workspace: Workspace) -> None:
     layout = Layout(workspace)
     assert layout.record_summary == workspace.reports_dir / "record_summary.csv"
