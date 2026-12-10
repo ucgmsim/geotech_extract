@@ -1,13 +1,28 @@
-"""A signed link to a blob, and whether it can be asked for.
+"""The links to a record's files: the API's answer read, and each link kept secret.
 
-The API gives each file of a record a signed link to its blob in Azure's
-storage (``NzgdApi.files``): the blob's URL with a signature in its query
-(``sig=``), good for a few minutes, that lets whoever holds it read the
-blob. It is a secret: it lives in a :class:`SignedLink`, which shows nothing
-of it, and is read (:meth:`SignedLink.reveal`) only to ask for its blob
-(``sync/blobs.py``). :meth:`SignedLink.askable` tells whether a link can be
-asked for at all, and :meth:`SignedLink.host` names its host, and nothing
-else of it, for the words of an error or a log line.
+This file holds two things:
+
+1. :func:`parse_linked_files` reads the API's answer that gives a record's
+   files with their signed links, and gives a :class:`LinkedFile` for each
+   file. ``NzgdApi.files`` (``sync/client.py``) asks for that answer and
+   calls it. Change it when NZGD changes the shape of that answer: the
+   recipe ``docs/tasks/adapt-to-an-api-change.md`` says how. An answer of
+   another shape is :class:`UnexpectedAnswer`: the fetch of a run then notes
+   the event ``links not had`` for the record, and goes on.
+2. :class:`SignedLink` keeps one link. The API gives each file of a record
+   a signed link to its blob in Azure's storage: the blob's URL with a
+   signature in its query (``sig=``), good for a few minutes, that lets
+   whoever holds it read the blob. It is a secret: it lives in a
+   :class:`SignedLink`, which shows nothing of it, and is read
+   (:meth:`SignedLink.reveal`) only to ask for its blob (``sync/blobs.py``).
+   :meth:`SignedLink.askable` tells whether a link can be asked for at all,
+   and :meth:`SignedLink.host` names its host, and nothing else of it, for
+   the words of an error or a log line.
+
+Be careful: keep the special methods of :class:`SignedLink` (``__repr__``,
+``__reduce__``, ``__copy__`` and the others) as they are. They keep a link
+from being printed, logged, or written out by ``pickle``. Tests in
+``tests/sync/test_links.py`` and ``tests/sync/test_blobs.py`` hold them.
 """
 
 import re
