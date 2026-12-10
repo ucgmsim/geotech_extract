@@ -6,6 +6,13 @@ Changes that alter what the package produces or how it is used.
 
 ### Changed
 
+- Some words that `gex` prints are plainer, and no longer ask for what
+  the guides forbid. These words are printed only: no result, database,
+  statement or log holds them. `gex restore-registry`, where a registry of
+  ids is already there, now ends `a registry of ids is already at <path>;
+  a registry is never written over; there is nothing to make again`.
+  Before, it said to move the registry away first, which no one may do by
+  hand.
 - `gex build-db` and `gex restore-registry` refuse at once, before any
   work, in one line, a registry of ids that this account cannot write: the
   registry, its folder, its lock or the folder of its lock's notes, of

@@ -2668,8 +2668,7 @@ def restore_registry(workspace: Workspace, config: RunConfig) -> None:
         if registry.exists():
             raise PipelineError(
                 f"a registry of ids is already at {registry}; a registry is "
-                "never written over. Move it away first if the one of the "
-                "as-extracted database is to take its place"
+                "never written over; there is nothing to make again"
             )
         registry.parent.mkdir(parents=True, exist_ok=True)
         Registry.restore(registry, layout.as_extracted_db)

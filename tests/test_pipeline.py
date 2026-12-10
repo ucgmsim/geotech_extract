@@ -3866,9 +3866,13 @@ def test_restore_registry_makes_the_registry_of_the_as_extracted_database(
         behind=[], ahead=[], disagreeing=[]
     )
     before = registry.read_bytes()
-    # A registry is never written over.
-    with pytest.raises(PipelineError, match="already"):
+    # A registry is never written over, and nothing is asked of the reader.
+    with pytest.raises(PipelineError) as raised:
         pipeline.restore_registry(workspace, config())
+    assert str(raised.value) == (
+        f"a registry of ids is already at {registry}; a registry is never "
+        "written over; there is nothing to make again"
+    )
     assert registry.read_bytes() == before
     # Every registry is held by its lock, the workspace's own too.
     assert [path.name for path in workspace.root.rglob("*.lock")] == [
