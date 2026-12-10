@@ -49,10 +49,12 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
 ### Changed
 
 - What commands print. Each line below is a message whose words changed,
-  and nothing else changed. These words are printed. The words of a stop
-  of `gex sync run` also go into that run's `report.txt` and `run.log`,
-  and into its event `stopped` in the sync's store; no code reads them
-  back. No result, database or statement holds any of them.
+  or a line added; no check, limit or exit status changed. These words are
+  printed. The words of a stop of `gex sync run` also go into that run's
+  `report.txt` and `run.log`, and into its event `stopped` in the sync's
+  store; `gex sync status` shows their first sentence after `Why:`, and
+  the few words that it looks for in them did not change. No result,
+  database or statement holds any of them.
   - `gex sync status` and the stops of `gex sync run` say "fix", as the
     guides do, where they said "mend": `until a person fixes the cause`
     (`Next:`), `read the report, fix what its stop names` (`Do:`), `Its
