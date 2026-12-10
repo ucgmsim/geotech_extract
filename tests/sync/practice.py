@@ -323,7 +323,9 @@ def _inside_a_sync_or_the_repository(folder: Path) -> str | None:
     str or None
         The words of the refusal; None for a folder outside all of them.
     """
-    resolved = folder.resolve()
+    # realpath, unlike Path.resolve, does not raise on a loop of links: the
+    # mkdir of make then fails in one line.
+    resolved = Path(os.path.realpath(folder))
     for above in resolved.parents:
         if _holds_a_data_folder(above):
             data = above

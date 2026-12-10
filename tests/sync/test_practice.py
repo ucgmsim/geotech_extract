@@ -617,6 +617,22 @@ def test_a_second_make_on_the_folder_of_the_pages_says_it_is_not_empty(
     assert "is there from an earlier try" in prose or "from another try" in prose
 
 
+def test_make_through_a_loop_of_links_ends_in_one_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "one").symlink_to(tmp_path / "two")
+    (tmp_path / "two").symlink_to(tmp_path / "one")
+    folder = tmp_path / "one" / "new"
+    before = sorted(os.listdir(tmp_path))
+
+    assert practice.main(["make", str(folder), "--state", "done"]) == 1
+
+    (line,) = capsys.readouterr().err.splitlines()
+    assert line.startswith("Error: ")
+    assert "Too many levels of symbolic links" in line
+    assert sorted(os.listdir(tmp_path)) == before
+
+
 def test_make_refuses_a_relative_folder_given_in_the_repository(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
