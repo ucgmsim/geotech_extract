@@ -46,7 +46,7 @@ from geotech_extract.workspace import Workspace
 if TYPE_CHECKING:
     import pandas as pd
 
-    from geotech_extract.db import schema
+    from geotech_extract.db import assemble, schema
 
 
 @dataclass(frozen=True)
@@ -2111,6 +2111,118 @@ def _build_info(
     )
 
 
+def _assemble_as_extracted(
+    workspace: Workspace,
+    config: RunConfig,
+    registry: Path,
+    info: "schema.BuildInfo",
+    *,
+    first_build: bool,
+    allow_mass_retirement: bool,
+) -> "assemble.Summary":
+    """Assemble the as-extracted database, holding the registry of ids.
+
+    A refusal of the assembly becomes one line, which names the command
+    that mends it where there is one.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration: the name of the source, and the place of the
+        registry.
+    registry : Path
+        The file of the registry of ids (:func:`checked_registry`).
+    info : schema.BuildInfo
+        The record of the build (:func:`_build_info`).
+    first_build : bool
+        Whether this is said to be the first build.
+    allow_mass_retirement : bool
+        Whether the build may retire more than one in twenty of the ids of a
+        kind.
+
+    Returns
+    -------
+    assemble.Summary
+        What the as-extracted database holds.
+
+    Raises
+    ------
+    PipelineError
+        If the registry or the assembly refuses the build, or a result is one
+        that a build cannot use. The database and the registry that were
+        there stay.
+    LockHeldError
+        If another command holds the registry.
+    """
+    from geotech_extract.db import assemble
+    from geotech_extract.db.registry import RegistryError
+    from geotech_extract.inputs import InputError
+
+    layout = Layout(workspace)
+    try:
+        if not being_begun(registry):
+            assemble.refuse_to_number(layout.as_extracted_db, registry, first_build)
+        # The assembly reads the registry first and writes it last.
+        with holding_the_registry(workspace, config, registry, BUILD_COMMAND):
+            return assemble.build(
+                layout.as_extracted_db,
+                registry,
+                assemble.Inputs(
+                    record_index=layout.record_index,
+                    trace_dir=layout.cpt_trace_dir,
+                    cpt_sheets=layout.cpt_sheets,
+                    sheet_values=layout.supplemental_values,
+                    findings=layout.supplemental_findings,
+                    borehole_results=layout.spt_results_dir,
+                    groundwater_readings=layout.spt_ags_groundwater,
+                    velocity_columns=layout.velocity_columns,
+                    velocity_readings=layout.velocity_measurements,
+                    dilatometer_tests=layout.dilatometer_tests,
+                    dilatometer_readings=layout.dilatometer_readings,
+                    dilatometer_findings=layout.dilatometer_findings,
+                ),
+                info,
+                config.source,
+                first_build=first_build,
+                most_retired_share=(
+                    None if allow_mass_retirement else assemble.MOST_RETIRED_SHARE
+                ),
+            )
+    except assemble.RegistryDisagreesError as error:
+        # No command mends it: none is named.
+        raise PipelineError(str(error)) from error
+    except RegistryError as error:
+        # Only where there is neither a registry nor a database may the
+        # build be the first; only where the registry is missing or behind
+        # is making it again a remedy.
+        first = (
+            " For the first build ever: `gex build-db --first-build`."
+            if isinstance(error, assemble.NoRegistryYetError)
+            else ""
+        )
+        restore = (
+            " To make the registry again from the as-extracted database of the "
+            "last build: `gex restore-registry`."
+            if isinstance(error, assemble.RestorableRegistryError)
+            else ""
+        )
+        raise PipelineError(f"{error}.{first}{restore}") from error
+    except assemble.MassRetirementError as error:
+        raise PipelineError(
+            f"{error}: `gex build-db --allow-mass-retirement`."
+        ) from error
+    except assemble.BuildError as error:
+        raise PipelineError(str(error)) from error
+    except InputError as error:
+        # What the loaders refuse: results written by an earlier version
+        # or cut short, a result of a record that the index does not
+        # hold, a record that the index describes in a way that is not
+        # known. Any other error is a fault and keeps its traceback.
+        raise PipelineError(f"the databases were not built: {error}") from error
+
+
 def build_databases(
     workspace: Workspace,
     config: RunConfig,
@@ -2202,10 +2314,8 @@ def build_databases(
     layout = Layout(workspace)
     _require_the_results(layout)
 
-    from geotech_extract.db import assemble, site_context
-    from geotech_extract.db.registry import RegistryError
+    from geotech_extract.db import site_context
     from geotech_extract.files.records import read_index
-    from geotech_extract.inputs import InputError
 
     named = _the_rasters_named(workspace, config)
     rasters = {
@@ -2226,66 +2336,14 @@ def build_databases(
             path.unlink(missing_ok=True)
 
     info = _build_info(layout, config, stated)
-    try:
-        if not being_begun(registry):
-            assemble.refuse_to_number(layout.as_extracted_db, registry, first_build)
-        # The assembly reads the registry first and writes it last.
-        with holding_the_registry(workspace, config, registry, BUILD_COMMAND):
-            summary = assemble.build(
-                layout.as_extracted_db,
-                registry,
-                assemble.Inputs(
-                    record_index=layout.record_index,
-                    trace_dir=layout.cpt_trace_dir,
-                    cpt_sheets=layout.cpt_sheets,
-                    sheet_values=layout.supplemental_values,
-                    findings=layout.supplemental_findings,
-                    borehole_results=layout.spt_results_dir,
-                    groundwater_readings=layout.spt_ags_groundwater,
-                    velocity_columns=layout.velocity_columns,
-                    velocity_readings=layout.velocity_measurements,
-                    dilatometer_tests=layout.dilatometer_tests,
-                    dilatometer_readings=layout.dilatometer_readings,
-                    dilatometer_findings=layout.dilatometer_findings,
-                ),
-                info,
-                config.source,
-                first_build=first_build,
-                most_retired_share=(
-                    None if allow_mass_retirement else assemble.MOST_RETIRED_SHARE
-                ),
-            )
-    except assemble.RegistryDisagreesError as error:
-        # No command mends it: none is named.
-        raise PipelineError(str(error)) from error
-    except RegistryError as error:
-        # Only where there is neither a registry nor a database may the
-        # build be the first; only where the registry is missing or behind
-        # is making it again a remedy.
-        first = (
-            " For the first build ever: `gex build-db --first-build`."
-            if isinstance(error, assemble.NoRegistryYetError)
-            else ""
-        )
-        restore = (
-            " To make the registry again from the as-extracted database of the "
-            "last build: `gex restore-registry`."
-            if isinstance(error, assemble.RestorableRegistryError)
-            else ""
-        )
-        raise PipelineError(f"{error}.{first}{restore}") from error
-    except assemble.MassRetirementError as error:
-        raise PipelineError(
-            f"{error}: `gex build-db --allow-mass-retirement`."
-        ) from error
-    except assemble.BuildError as error:
-        raise PipelineError(str(error)) from error
-    except InputError as error:
-        # What the loaders refuse: results written by an earlier version
-        # or cut short, a result of a record that the index does not
-        # hold, a record that the index describes in a way that is not
-        # known. Any other error is a fault and keeps its traceback.
-        raise PipelineError(f"the databases were not built: {error}") from error
+    summary = _assemble_as_extracted(
+        workspace,
+        config,
+        registry,
+        info,
+        first_build=first_build,
+        allow_mass_retirement=allow_mass_retirement,
+    )
     say(f"{layout.as_extracted_db.name}: {summary}")
     rows = site_context.build(
         layout.site_context_db,
