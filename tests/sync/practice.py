@@ -310,7 +310,8 @@ def _inside_a_sync_or_the_repository(folder: Path) -> str | None:
     ``gex sync`` writes there), inside a practice sync, or inside the
     repository, where its made-up files would land in the repository. Each
     folder above the given one is looked at, after the links on the way are
-    followed, and the given one too.
+    followed. The given one itself is not: if it is one of them, it is not
+    empty, and :func:`_new_or_empty` says so.
 
     Parameters
     ----------
@@ -323,7 +324,7 @@ def _inside_a_sync_or_the_repository(folder: Path) -> str | None:
         The words of the refusal; None for a folder outside all of them.
     """
     resolved = folder.resolve()
-    for above in (resolved, *resolved.parents):
+    for above in resolved.parents:
         if _holds_a_data_folder(above):
             data = above
         elif above.name in _DATA_FOLDER_PARTS and _holds_a_data_folder(above.parent):
@@ -341,7 +342,7 @@ def _inside_a_sync_or_the_repository(folder: Path) -> str | None:
                 f"{folder} is inside {above}, a practice sync: a practice sync is"
                 f" not made inside another. Make it in {_INSTEAD}"
             )
-    if resolved == REPOSITORY or REPOSITORY in resolved.parents:
+    if REPOSITORY in resolved.parents:
         return (
             f"{folder} is inside the repository, {REPOSITORY}: a practice sync is"
             " made outside it, so that its made-up files never land in the"

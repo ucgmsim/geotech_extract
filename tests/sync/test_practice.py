@@ -468,11 +468,6 @@ def _the_state_of_a_sync(tmp_path: Path) -> tuple[Path, str]:
     return folder, _in_a_data_folder(folder, data)
 
 
-def _a_data_folder_itself(tmp_path: Path) -> tuple[Path, str]:
-    data = _a_sync(tmp_path)
-    return data, _in_a_data_folder(data, data)
-
-
 def _the_archive_of_a_practice_sync(tmp_path: Path) -> tuple[Path, str]:
     data = _a_practice_sync(tmp_path) / "data" / "nzgd"
     folder = data / "archive" / "new"
@@ -503,7 +498,6 @@ def _the_repository(tmp_path: Path) -> tuple[Path, str]:
         pytest.param(_the_mirror_of_a_sync, id="the mirror of a sync"),
         pytest.param(_the_top_of_a_data_folder, id="the top of a data folder"),
         pytest.param(_the_state_of_a_sync, id="the state of a sync"),
-        pytest.param(_a_data_folder_itself, id="a data folder itself"),
         pytest.param(_the_archive_of_a_practice_sync, id="a practice data folder"),
         pytest.param(_the_workspace_of_a_practice_sync, id="a practice sync"),
         pytest.param(_a_link_into_a_mirror, id="a link into a mirror"),
@@ -527,6 +521,100 @@ def test_make_refuses_a_folder_inside_a_data_folder_a_practice_sync_or_the_repos
     assert not make.called
     assert _tree(tmp_path) == before
     assert folder.exists() == existed
+
+
+def _not_empty(folder: Path) -> str:
+    """The line of make on a folder that holds something: what the pages promise."""
+    return (
+        f"Error: {folder} is not empty: a practice sync is made in a new or empty"
+        " folder, and nothing is written over\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        pytest.param(_a_practice_sync, id="a practice sync"),
+        pytest.param(_a_sync, id="a data folder of a sync"),
+        pytest.param(lambda _: ROOT, id="the repository"),
+    ],
+)
+def test_make_on_a_sync_a_data_folder_or_the_repository_itself_says_it_is_not_empty(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    given: Callable[[Path], Path],
+) -> None:
+    """No refusal says that a folder is inside itself: the folder given is not empty."""
+    folder = given(tmp_path)
+    before, names = _tree(tmp_path), sorted(os.listdir(folder))
+
+    with unittest.mock.patch.object(practice, "make") as make:
+        assert practice.main(["make", str(folder), "--state", "done"]) == 1
+
+    assert capsys.readouterr().err == _not_empty(folder)
+    assert not make.called
+    assert _tree(tmp_path) == before
+    assert sorted(os.listdir(folder)) == names
+
+
+def test_make_in_an_empty_folder_that_is_none_of_them_makes_it(
+    tmp_path: Path, no_network: NoNetwork, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "empty"
+    folder.mkdir()
+
+    _, layout = _make(folder, "done", capsys)
+
+    assert _runs(layout) == [("done", "")]
+
+
+def _make_lines(recipe: Path, heading: str) -> list[list[str]]:
+    """The words of each line python -m tests.sync.practice make of a section."""
+    return [
+        found[1]
+        for block in _section_blocks(recipe, heading)
+        if block.language in _SHELL_LANGUAGES
+        for _, command in _command_lines(block)
+        if (found := _practice_words(command)) is not None and found[1][0] == "make"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("recipe", "heading"),
+    [
+        *PRACTISE_THE_SYNC.items(),
+        (RECOVER_RECIPE, "5. Example: a typo in `types`"),
+    ],
+    ids=lambda found: found.name if isinstance(found, Path) else found,
+)
+def test_a_second_make_on_the_folder_of_the_pages_says_it_is_not_empty(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    no_network: NoNetwork,
+    capsys: pytest.CaptureFixture[str],
+    recipe: Path,
+    heading: str,
+) -> None:
+    """The pages tell a reader whose folder is there from an earlier try that make refuses.
+
+    The words are those of a folder that is not empty, which Getting started
+    and the pages describe.
+    """
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (words,) = _make_lines(recipe, heading)
+    words = [os.path.expanduser(word) for word in words]
+    folder = tmp_path / "gex-practice-sync"
+    assert words[1] == str(folder)
+    assert practice.main(words) == 0
+    capsys.readouterr()
+    before = _tree(tmp_path)
+
+    assert practice.main(words) == 1
+
+    assert capsys.readouterr().err == _not_empty(folder)
+    assert _tree(tmp_path) == before
+    prose = " ".join(_prose(recipe).split())
+    assert "is there from an earlier try" in prose or "from another try" in prose
 
 
 def test_make_refuses_a_relative_folder_given_in_the_repository(
