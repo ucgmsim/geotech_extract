@@ -15,6 +15,11 @@ package are explained in the [glossary](../glossary.md). The times in the
 names of runs and in the messages are in UTC (they end with `Z`). New
 Zealand summer time is UTC+13.
 
+`types` in `config.toml` holds NZGD's codes of the types of record to
+mirror, such as `SCP` for CPT records. Section 1, step 6 lists every code
+with NZGD's name of it. What the next run does with a run begun under
+other `types` is in the box below.
+
 > **Read this before you give any option.**
 >
 > A run that stopped at a safeguard waits at its plan. You can have the
@@ -41,7 +46,9 @@ Zealand summer time is UTC+13.
 > is right when the plan can never be carried out, or when you want a new
 > listing within 24 hours. You do not need it after you fix `types`: the
 > next `gex sync run` ends a waiting run whose types differ from those in
-> `config.toml`. The option is `--abandon`.
+> `config.toml`. A run at phase `fetch` or later is not ended: the next
+> `gex sync run` finishes it with the types it began with. The option is
+> `--abandon`.
 
 ## 1. Find the run and read what it says
 
@@ -138,6 +145,22 @@ for r in "$RUNS"/*/report.txt; do echo "$r: $(tr '\n' ' ' < "$r" | grep -o 'List
 ```text
 .../20261208T004704Z-1/report.txt: Listed records of each configured type: DMT 1, RC 2, SCP 4
 .../20261209T224704Z-2/report.txt: Listed records of each configured type: DMT 1, RC 2, SPC 0
+```
+
+   To see every code that NZGD has, with NZGD's name of it and its number
+   of records, read the sync's catalog. In the folder of the repository:
+
+```bash
+uv run python -c 'import pandas as pd, sys; print(pd.read_csv(sys.argv[1], usecols=["Type", "TypeDisplay"]).value_counts().to_string())' "$ROOT/nzgd/state/investigation_catalog.csv.gz"
+```
+
+   In December 2026 its first lines were:
+
+```text
+Type  TypeDisplay
+HA    Hand Auger                                84634
+SCP   CPT - Cone Penetration Test               60424
+RC    Rotary Cored borehole                     38280
 ```
 
 7. If the run stopped at its plan, read the plan. It has one action on
