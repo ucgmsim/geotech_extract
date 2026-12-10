@@ -1531,7 +1531,7 @@ class _Reader:
 
         A remark may hold the sentence that a logging program writes of
         the field measurement. That sentence is taken out and read first.
-        The rest of the words are read by :meth:`_read_the_water_words`.
+        The rest of the words are read by :meth:`_read_water_words_of_a_cell`.
 
         Parameters
         ----------
@@ -1566,12 +1566,12 @@ class _Reader:
         )
         depth = 0.0 if field is None else abs(float(field[2].replace(" ", "")))
         if field is None or not what or depth >= _DEEPEST_M:
-            return self._read_the_water_words(at, words, kind, alone)
+            return self._read_water_words_of_a_cell(at, words, kind, alone)
         if depth and what in (labels.MEASURED, labels.ASSUMED):
             self._add(GROUNDWATER_LEVEL, depth, what, at)
         before = len(self.findings)
         rest = f"{words[: field.start()]} {words[field.end() :]}".strip()
-        self._read_the_water_words(at, rest, kind, alone)
+        self._read_water_words_of_a_cell(at, rest, kind, alone)
         told_again = any(
             finding.quantity == COLLAPSE_DEPTH for finding in self.findings[before:]
         )
@@ -1579,7 +1579,7 @@ class _Reader:
             self._add(COLLAPSE_DEPTH, depth, labels.STATED, at)
         return True
 
-    def _read_the_water_words(
+    def _read_water_words_of_a_cell(
         self, at: _At, words: str, kind: str, alone: bool
     ) -> bool:
         """Read a level, a dry hole or a collapse from words without a field measurement.
