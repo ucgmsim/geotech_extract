@@ -470,7 +470,8 @@ class Layout:
         Parameters
         ----------
         stage : str
-            The kind of extraction, as ``gex extract --only`` names it.
+            The kind of extraction, as ``gex extract --only`` names it, or
+            ``index`` (``statements.INDEX``) for ``gex index``.
 
         Returns
         -------
