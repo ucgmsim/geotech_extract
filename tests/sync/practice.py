@@ -67,9 +67,6 @@ STATES = ("done", "stopped-at-plan", "interrupted-in-fetch", "interrupted-in-app
 REPOSITORY = Path(__file__).resolve().parents[2]
 """The folder of the repository: a practice sync is never made inside it."""
 
-_DATA_FOLDER_PARTS = ("mirror", "archive", "staging", "state")
-"""The folders of a data folder of the sync (``geotech_extract/sync/layout.py``)."""
-
 _INSTEAD = "a new folder of your own, such as ~/gex-practice-sync"
 """What a refusal of ``make`` asks for instead: the pages' own folder."""
 
@@ -328,14 +325,8 @@ def _inside_a_sync_or_the_repository(folder: Path) -> str | None:
     resolved = Path(os.path.realpath(folder))
     for above in resolved.parents:
         if _holds_a_data_folder(above):
-            data = above
-        elif above.name in _DATA_FOLDER_PARTS and _holds_a_data_folder(above.parent):
-            data = above.parent
-        else:
-            data = None
-        if data is not None:
             return (
-                f"{folder} is inside {data}, the data folder of a sync: nothing but"
+                f"{folder} is inside {above}, the data folder of a sync: nothing but"
                 f" gex sync writes in a data folder. Make the practice sync in"
                 f" {_INSTEAD}"
             )
