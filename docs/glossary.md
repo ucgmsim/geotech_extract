@@ -902,7 +902,8 @@ This word has three uses.
 
 The commands `gex sync run` and `gex sync verify`. They keep a copy of
 NZGD's files on your disk, for the types of record in `types`, equal to
-what NZGD lists.
+what NZGD lists. `gex sync status` says how the sync stands, and what the
+next `gex sync run` will do.
 
 ### root
 
@@ -990,6 +991,9 @@ same listing. If that plan is the same as the one you read, action for
 action, it carries it out: it fetches, archives and renames every file the
 plan names. If not, it writes the new plan and stops again.
 
+`gex sync status` shows a run stopped at a safeguard as
+`waits_for_a_person`, and the first sentence of the stop after `Why:`.
+
 Also written as: `max_archived_files`, `max_records_gone` and
 `max_fetched_files` under `[source.sync]`.
 
@@ -998,7 +1002,10 @@ Also written as: `max_archived_files`, `max_records_gone` and
 A run that stops is left unfinished. The next `gex sync run` takes it up:
 it goes on from where the run stopped. A run that has not reached its
 fetch is taken up only within 24 hours of its start, and only under the
-same `types`.
+same `types`: otherwise the next `gex sync run` ends it and begins a new
+run. `gex sync status` says which the next run will do (`take_it_up`, or
+`end_it_and_begin_a_new_run` in the state `next_run_ends_it`), and until
+when a run is taken up.
 
 Also written as: `taken up` (events of the store and the run's log).
 
@@ -1023,6 +1030,8 @@ Also written as: `--abandon` of `gex sync run` and of `gex sync verify`;
 A run that stopped in its `apply` or `catalog` phase. The mirror is only
 partly changed and the catalog is old. `gex index` and `gex extract` are
 refused until `gex sync run` finishes the run.
+
+Also written as: `half_applied` (the state that `gex sync status` shows).
 
 ### held back
 
