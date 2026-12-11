@@ -237,9 +237,9 @@ Before you run it:
   (429), it waits five minutes, or longer if NZGD asks (at most an
   hour), and asks again; it stops at the third time. A 429 does not
   count toward the ten.
-- Put the key in `NZGD_API_KEY` as the README says in
-  [Keeping a mirror of NZGD](../../README.md#keeping-a-mirror-of-nzgd).
-  Never type the key on a command line.
+- Put the key in `NZGD_API_KEY` as step 4 of [Run a sync and a
+  build](run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date)
+  says. Never type the key on a command line.
 - Never run it while a sync runs. The sync does not count these
   requests, so wait five minutes after the script before you start a
   sync.
@@ -539,7 +539,9 @@ You see:
 Error: environment variable NZGD_API_KEY is not set or is empty
 ```
 
-The key is not in the environment of this shell. Set it as the README
+The key is not in the environment of this shell. Set it as step 4 of
+[Run a sync and a
+build](run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date)
 says, then run the command again.
 
 ### The folder of the sync can be written by others

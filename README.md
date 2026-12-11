@@ -1263,10 +1263,17 @@ writes the catalog and a report. With `--plan-only` it stops at the plan
 and changes nothing in the mirror, the archive or `staging/`:
 
 ```bash
-export NZGD_API_KEY='<your key>'
+read -rsp "NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo
 gex sync run my-workspace --plan-only   # the plan, for a person to read
 gex sync run my-workspace               # the plan, carried out
 ```
+
+The first line asks for the key and does not show it. Never write the key
+itself on a command line, as in `export NZGD_API_KEY=...`: a line that you
+type stays in the history of your shell. In zsh, the first line is
+different: step 4 of [Run a sync and a
+build](docs/tasks/run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date)
+gives it.
 
 The API key is read from the environment variable `NZGD_API_KEY` and from
 nowhere else. It is sent in one request header and is not written to a
