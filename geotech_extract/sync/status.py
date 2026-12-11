@@ -3,9 +3,10 @@
 :func:`read_status` reads the sync's store and the lock of its data folder
 and says, in one dict, how the sync stands: the last run, its phase, whether
 it ended, stopped or was interrupted and why, what the next ``gex sync run``
-will do with it, where its report is, and the configured types beside those
-of the last run that ended as done. ``gex sync status`` prints that dict as
-JSON (``--json``, for a program that reads it) or as the
+will do with it (and whether it carries out a plan that
+``--allow-large-plan`` let through), where its report is, and the configured
+types beside those of the last run that ended as done. ``gex sync status``
+prints that dict as JSON (``--json``, for a program that reads it) or as the
 lines of :func:`status_lines` (for a person). The README's section "How the
 sync stands" lists every key.
 
@@ -119,6 +120,7 @@ KEYS = (
     "run.plan",
     "run.log",
     "run.listed_of_type",
+    "run.safeguards_let_through",
     "runs_since_last_done",
     "configured_types",
     "last_done",
@@ -213,8 +215,12 @@ _DANGEROUS_OPTIONS = (
     "--first-build",
     "--allow-mass-retirement",
 )
-"""Options that carry out or end a run or a build. The text never shows one:
-the stop's words name them before the report says what they do."""
+"""Options that carry out or end a run or a build. Status never shows one
+from a stop's words (:func:`_first_sentence`): there they come before what
+they do, which only the report says. Its own words name two, in one case
+only: where the run carries out a plan that ``--allow-large-plan`` let
+through, ``Let through:`` names that option, and ``Do:`` names ``--abandon``
+with what it does, while the run can still be ended (:func:`_let_through_do`)."""
 
 _SWEPT_BY_THE_NEXT_CALL = "the sweep at the start of the next call removes it"
 """The end of the words of a stop at a file where a record's folder goes in
@@ -523,6 +529,7 @@ def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
             "plan": None,
             "log": None,
             "listed_of_type": None,
+            "safeguards_let_through": None,
         },
         "runs_since_last_done": None,
         "configured_types": configured,
@@ -794,6 +801,9 @@ def _fill_run(
             shown[key] = str(folder / file)
     if _has_event(store, run["run_id"], EVENT_LISTED):
         shown["listed_of_type"] = _listed_of_type(store, run["run_id"], run["types"])
+    if not ended and run["phase"] in model.CARRYING_OUT_PHASES:
+        # Its plan is final: the next run carries it out as it stands.
+        shown["safeguards_let_through"] = _let_through(store, run["run_id"]) or None
     return _got_past_by_itself(stopped_by, words)
 
 
@@ -884,6 +894,34 @@ def _has_event(store: sqlite3.Connection, run_id: int, kind: str) -> bool:
         "SELECT 1 FROM event WHERE run_id = ? AND kind = ? LIMIT 1", (run_id, kind)
     ).fetchone()
     return found is not None
+
+
+def _let_through(store: sqlite3.Connection, run_id: int) -> list[str]:
+    """Read the safeguards that ``--allow-large-plan`` let through for a run's plan.
+
+    ``sync/run.py::_Running._through_the_safeguards`` notes one event of kind
+    ``common.EVENT_LET_THROUGH`` for each safeguard, its words the finding.
+    A run whose plan was let through more than once (the apply's check of
+    the plan refused it the first time) has each finding more than once.
+
+    Parameters
+    ----------
+    store : sqlite3.Connection
+        The store, open read-only.
+    run_id : int
+        The run.
+
+    Returns
+    -------
+    list[str]
+        The words of each safeguard, once, in the order they were noted;
+        empty if none was let through.
+    """
+    rows = store.execute(
+        "SELECT words FROM event WHERE run_id = ? AND kind = ? ORDER BY event_id",
+        (run_id, common.EVENT_LET_THROUGH),
+    ).fetchall()
+    return list(dict.fromkeys(words for (words,) in rows))
 
 
 def _listed_of_type(
@@ -1177,12 +1215,17 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     """Say how the sync stands in lines for a person, from what :func:`read_status` gives.
 
     Each line begins with what it is about: ``Data folder:``, ``State:``,
-    ``Readers:``, ``Run:``, ``Why:``, ``Types:`` (with the lines under it,
-    indented), ``Next:``, ``Do:``, ``Report:``, ``Plan:``, ``Log:`` and
-    ``Read:``. A line that has nothing to say is left out. On a practice data
-    folder (``practice``), a line after ``Data folder:`` says so, and names
-    the practice command. No line names an option that carries out or ends
-    a run: ``Why:`` gives the stop's first sentence only.
+    ``Readers:``, ``Run:``, ``Why:``, ``Let through:``, ``Types:`` (with the
+    lines under it, indented), ``Next:``, ``Do:``, ``Report:``, ``Plan:``,
+    ``Log:`` and ``Read:``. A line that has nothing to say is left out. On a
+    practice data folder (``practice``), a line after ``Data folder:`` says
+    so, and names the practice command. ``Why:`` gives the stop's first
+    sentence only, without an option that carries out or ends a run. Only
+    where the run carries out a plan that ``--allow-large-plan`` let through
+    (``run.safeguards_let_through``) do the lines name options: ``Let
+    through:`` names that one, and ``Do:`` names ``--abandon`` while the run
+    can still be ended. ``Read:`` is there where a person must look, and
+    where a plan was let through.
 
     Parameters
     ----------
@@ -1219,6 +1262,13 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     why = _why(status)
     if why is not None:
         lines.append(f"Why: {why}")
+    let_through = run["safeguards_let_through"]
+    if let_through:
+        lines.append(
+            f"Let through: --allow-large-plan let the plan of run {run['name']}"
+            f" through {common.counted(len(let_through), 'safeguard')}:"
+            f" {'; '.join(let_through)}."
+        )
     if status["state"] != "working":
         lines += _type_lines(status)
     lines.append(f"Next: {status['next']}.")
@@ -1226,7 +1276,7 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     for key, title in (("report", "Report"), ("plan", "Plan"), ("log", "Log")):
         if run[key] is not None:
             lines.append(f"{title}: {run[key]}")
-    if status["needs_a_person"]:
+    if status["needs_a_person"] or let_through:
         lines.append(f"Read: {_RECOVER}")
     return lines
 
@@ -1242,7 +1292,9 @@ def _do(status: Mapping[str, Any]) -> str:
     Returns
     -------
     str
-        A sentence, with its full stop.
+        A sentence, with its full stop; then, where the run carries out a
+        plan that ``--allow-large-plan`` let through, those of
+        :func:`_let_through_do`.
     """
     state = status["state"]
     command = model.RUN_COMMAND
@@ -1253,27 +1305,70 @@ def _do(status: Mapping[str, Any]) -> str:
             "finish the adoption with the version of gex that began it; the page"
             " under Read: says how."
         )
+    let_through = _let_through_do(status)
     if status["needs_a_person"] and state == "half_applied":
         return (
             f"read the report, fix what its stop names, then give {command}, which"
             " finishes the run; until then gex index and gex extract are refused."
             " The page under Read: says how, stop by stop."
-        )
+        ) + let_through
     if status["needs_a_person"]:
         return (
             f"read the report, fix what its stop names, then give {command};"
             " the page under Read: says how, stop by stop."
-        )
+        ) + let_through
     if state == "half_applied":
         return (
             f"give {command} soon: it finishes the run, with no key, and gex index"
             " and gex extract are refused until it has."
-        )
+        ) + let_through
+    if state == "next_run_takes_it_up" and let_through:
+        first = f"read the plan (the file under Plan:) before you give {command}."
+        return first + let_through
     if state == "next_run_takes_it_up":
         return f"give {command} when you choose: it goes on with the run by itself."
     if state == "next_run_ends_it":
         return f"give {command} when you choose: it ends this run and begins a new one."
     return f"nothing is needed; give {command} when you want the next sync."
+
+
+def _let_through_do(status: Mapping[str, Any]) -> str:
+    """Say, at the end of ``Do:``, that the run carries out a plan let through.
+
+    From its fetch on, a run's plan is final: the next ``gex sync run``
+    carries it out with the types the run began with, whatever ``types``
+    says now (``take_up.current_run``). Before its apply, nothing of the
+    mirror has been moved, and ``--abandon`` ends the run
+    (``sync/run.py::_abandon``); from its apply on, the run can only be
+    finished.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+
+    Returns
+    -------
+    str
+        Sentences, with a space before them, where the run carries out a
+        plan that ``--allow-large-plan`` let through
+        (``run.safeguards_let_through``); else nothing.
+    """
+    run = status["run"]
+    if not run["safeguards_let_through"]:
+        return ""
+    if run["phase"] in model.APPLYING_PHASES:
+        return (
+            " It carries out a plan that --allow-large-plan let through, and has"
+            " begun to move files: the run can no longer be ended, only finished."
+        )
+    return (
+        f" The next {model.RUN_COMMAND} carries this run's plan out as it stands,"
+        f" with the types the run began with ({common.named_types(run['types'])}),"
+        " whatever types in config.toml says now. If the plan is not right, give"
+        f" {take_up.ABANDON_COMMAND} first: it ends the run, and nothing in the"
+        " mirror has been moved yet; the page under Read: says how."
+    )
 
 
 def _runs_not_done(status: Mapping[str, Any]) -> str:
@@ -1350,6 +1445,12 @@ def _state_words(status: Mapping[str, Any]) -> str:
         if status["needs_a_person"]:
             words += " A person should look before the next run."
         return words
+    if state == "next_run_takes_it_up" and run["safeguards_let_through"]:
+        return (
+            f"run {run['name']} stopped, and the next {model.RUN_COMMAND} goes on"
+            " with it by itself: it carries out the plan that --allow-large-plan"
+            " let through, so a person should check that plan first."
+        )
     if state == "next_run_takes_it_up":
         return (
             f"run {run['name']} stopped, and the next {model.RUN_COMMAND} goes on"

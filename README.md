@@ -1633,10 +1633,16 @@ Read: docs/tasks/recover-a-stopped-sync.md
 stop only: the report gives the rest, with the options that would carry the
 plan out or end the run, and what each does. `Do:` says what a person
 does now, and `Read:`, there only when a person must look, names the page
-that says how, stop by stop. Where no person is needed but 3 runs or more
-in a row have not ended as done (`runs_since_last_done`), `Do:` adds so:
-each stopped by itself, but if that goes on, a person should read their
-reports. The state is one of:
+that says how, stop by stop. Where the run that has not ended carries out
+a plan that `--allow-large-plan` let through (`run.safeguards_let_through`),
+a line `Let through:` names the safeguards, `Read:` is there too, and `Do:`
+says to read the plan first: the next run carries it out as it stands,
+whatever `types` says now. Before the run's apply, `Do:` also names
+`--abandon`, which ends the run with nothing in the mirror moved; from its
+apply on, the run can only be finished. Where no person is needed but 3
+runs or more in a row have not ended as done (`runs_since_last_done`),
+`Do:` adds so: each stopped by itself, but if that goes on, a person
+should read their reports. The state is one of:
 
 - `no_run_yet`: the store is not there; the first run makes it.
 - `working`: a `gex sync` command holds the source's lock alone now
@@ -1728,6 +1734,7 @@ one is added.
 | `run.plan` | Its `plan.tsv`, if it is there. |
 | `run.log` | Its `run.log`, if it is there. |
 | `run.listed_of_type` | The records its listing gave of each of its types, once its listing reached its end. |
+| `run.safeguards_let_through` | For a run not ended and at its fetch or later: the safeguards that `--allow-large-plan` let its plan through, a list of their words, each once. The next `gex sync run` carries that plan out as it stands, with the run's own types, whatever `types` says now. `null` if none was let through, the run has ended, or it is before its fetch. |
 | `runs_since_last_done` | How many runs of kind `run` began after the last that ended as done (all of them, if none did); `null` while the state is `working`. A run given with `--plan-only` counts too, so a person who gives several plans in a row sees the sentence that `Do:` then adds, and may pass over it. |
 | `configured_types` | The `types` of `config.toml`, sorted. |
 | `last_done` | The last run that ended as done; its keys are `null` if there is none, and while the state is `working`. |

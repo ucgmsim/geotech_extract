@@ -88,6 +88,7 @@ KEYS = (
     "run.plan",
     "run.log",
     "run.listed_of_type",
+    "run.safeguards_let_through",
     "runs_since_last_done",
     "configured_types",
     "last_done",
@@ -419,6 +420,287 @@ def test_a_run_interrupted_in_its_apply_is_half_applied(
         "KeyboardInterrupt",
     )
     assert found["run"]["take_up_until"] is None
+
+
+# A plan let through by --allow-large-plan, and the run stopped before its end.
+
+LET_THROUGH = [
+    (
+        "records with files in the mirror that left the configured types: 4,"
+        " more than the limit of 0"
+    ),
+    "no record of type SPC is listed",
+]
+"""The safeguards the plan under the typo trips, in the words of their events."""
+
+
+def _let_through_then_stopped(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    where: Any,
+    name: str,
+    stop: BaseException,
+) -> tuple[Workspace, RunConfig]:
+    """The run under the typo, its plan let through by --allow-large-plan an hour
+    after it began, as a person might, then stopped by ``stop`` in place of
+    ``where.name``."""
+    workspace, config = copy("stopped-at-plan")
+    clock = FakeTime(NOW + HOUR)
+    with (
+        unittest.mock.patch.object(where, name, side_effect=stop),
+        pytest.raises(type(stop)),
+    ):
+        states.run_once(
+            workspace, config, states.now_site(clock), clock, allow_large_plan=True
+        )
+    return workspace, config
+
+
+def _let_through_lines(name: str) -> tuple[str, str]:
+    """The line ``Let through:`` of run ``name``, and the end of ``Do:`` from its fetch."""
+    let = (
+        f"Let through: --allow-large-plan let the plan of run {name} through 2"
+        f" safeguards: {LET_THROUGH[0]}; {LET_THROUGH[1]}."
+    )
+    do_end = (
+        " The next gex sync run carries this run's plan out as it stands, with"
+        " the types the run began with (DMT, RC, SPC), whatever types in"
+        " config.toml says now. If the plan is not right, give gex sync run"
+        " --abandon first: it ends the run, and nothing in the mirror has been"
+        " moved yet; the page under Read: says how."
+    )
+    return let, do_end
+
+
+@pytest.mark.parametrize("types", [states.MISTYPED, states.TYPES])
+def test_a_plan_let_through_and_stopped_in_its_fetch_is_named_with_the_way_to_end_it(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], types: tuple[str, ...]
+) -> None:
+    # As in the trial: a typo in types, the option given all the same, and
+    # the run stopped in its fetch; then, maybe, the typo mended.
+    workspace, config = _let_through_then_stopped(
+        copy, fetch, "fetch_all", KeyboardInterrupt("made up: Ctrl-C in the fetch")
+    )
+    config = _with_types(config, types)
+    layout = _layout(workspace, config)
+    mirror = _tree(layout.mirror)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["next_action"]) == (
+        "next_run_takes_it_up",
+        "take_it_up",
+    )
+    assert found["needs_a_person"] is False
+    run = found["run"]
+    assert (run["phase"], run["types"]) == ("fetch", ["DMT", "RC", "SPC"])
+    assert not _agreement(found)
+    lines = status.status_lines(found)
+    name = run["name"]
+    let, do_end = _let_through_lines(name)
+    assert lines[1] == (
+        f"State: run {name} stopped, and the next gex sync run goes on with it by"
+        " itself: it carries out the plan that --allow-large-plan let through, so"
+        " a person should check that plan first."
+    )
+    assert lines[lines.index(let) - 1].startswith("Why: ")
+    assert (
+        "Do: read the plan (the file under Plan:) before you give gex sync run."
+        + do_end
+    ) in lines
+    assert lines[-1] == "Read: docs/tasks/recover-a-stopped-sync.md"
+    assert "no person is needed" not in "\n".join(lines)
+    assert run["safeguards_let_through"] == LET_THROUGH
+    # What it says is what the runs do. --abandon ends the run, and moves
+    # nothing; or the next run carries the plan out, whatever types says.
+    folder = workspace.root.parent
+    copied = folder.with_name(f"{folder.name}-carried-out")
+    shutil.copytree(folder, copied)
+    clock = FakeTime(NOW + 2 * HOUR)
+    states.run_once(workspace, config, states.now_site(clock), clock, abandon=True)
+    assert _runs(layout)[2] == ("stopped", "abandoned by hand")
+    assert _tree(layout.mirror) == mirror
+    workspace, config = _workspace(copied)
+    states.go_on(workspace, _with_types(config, types), now=NOW + 2 * HOUR)
+    layout = _layout(workspace, config)
+    assert _runs(layout)[2] == ("done", "")
+    archived = _tree(layout.archive_dir(name))
+    files = [each for each, data in archived.items() if data is not None]
+    assert len(files) == 7 + 1  # the seven files of the CPT records, and the manifest
+    held = [each for each, data in _tree(layout.mirror).items() if data is not None]
+    assert not any(each.split("/")[0] in ("1", "2", "3", "4") for each in held)
+
+
+def test_a_plan_let_through_is_named_where_a_person_is_needed_too(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = _let_through_then_stopped(
+        copy, fetch, "fetch_all", SyncStop("made up: a stop in the fetch")
+    )
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["needs_a_person"]) == ("waits_for_a_person", True)
+    lines = status.status_lines(found)
+    let, do_end = _let_through_lines(found["run"]["name"])
+    assert let in lines
+    assert (
+        "Do: read the report, fix what its stop names, then give gex sync run;"
+        " the page under Read: says how, stop by stop." + do_end
+    ) in lines
+    assert lines.count("Read: docs/tasks/recover-a-stopped-sync.md") == 1
+    assert found["run"]["safeguards_let_through"] == LET_THROUGH
+
+
+def test_a_plan_let_through_and_half_carried_out_names_no_way_to_end_it(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = _let_through_then_stopped(
+        copy, apply_run, "apply_run", KeyboardInterrupt("made up: Ctrl-C")
+    )
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["next_action"]) == ("half_applied", "finish_it")
+    lines = status.status_lines(found)
+    let, _ = _let_through_lines(found["run"]["name"])
+    assert let in lines
+    assert (
+        "Do: give gex sync run soon: it finishes the run, with no key, and gex"
+        " index and gex extract are refused until it has. It carries out a plan"
+        " that --allow-large-plan let through, and has begun to move files: the"
+        " run can no longer be ended, only finished."
+    ) in lines
+    assert "--abandon" not in "\n".join(lines)
+    assert lines[-1] == "Read: docs/tasks/recover-a-stopped-sync.md"
+    assert found["run"]["safeguards_let_through"] == LET_THROUGH
+    # It is so: --abandon is refused at the apply.
+    clock = FakeTime(NOW + 2 * HOUR)
+    with pytest.raises(SyncStop, match="is finished, not abandoned"):
+        states.run_once(workspace, config, states.now_site(clock), clock, abandon=True)
+
+
+def test_a_plan_let_through_in_a_run_now_done_is_not_named(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = copy("stopped-at-plan")
+    states.go_on(workspace, config, now=NOW + HOUR, allow_large_plan=True)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert found["state"] == "done"
+    shown = json.dumps(found) + "\n".join(status.status_lines(found))
+    for option in DANGEROUS:
+        assert option not in shown
+    assert "Let through:" not in shown
+    assert "Read:" not in shown
+    assert found["run"]["safeguards_let_through"] is None
+
+
+def test_gex_sync_status_names_a_plan_let_through_in_its_text_and_its_json(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, _ = _let_through_then_stopped(
+        copy, fetch, "fetch_all", KeyboardInterrupt("made up: Ctrl-C in the fetch")
+    )
+
+    text = runner.invoke(app, ["sync", "status", str(workspace.root)])
+    given = runner.invoke(app, ["sync", "status", str(workspace.root), "--json"])
+
+    assert text.exit_code == given.exit_code == 0, text.output + given.output
+    found = json.loads(given.stdout)
+    assert found["state"] == "next_run_takes_it_up"
+    let, do_end = _let_through_lines(found["run"]["name"])
+    lines = text.stdout.splitlines()
+    assert let in lines
+    assert any(line.startswith("Do: ") and line.endswith(do_end) for line in lines)
+    assert found["run"]["safeguards_let_through"] == LET_THROUGH
+
+
+_PRINTED_BEFORE = {
+    "interrupted-in-fetch": """\
+Data folder: <root>/data/nzgd
+State: run <start>-2 stopped, and the next gex sync run goes on with it by itself: no person is needed.
+Run: <start>-2, begun <time>, at phase fetch.
+Why: interrupted from the keyboard (Ctrl-C): made up: interrupted at the first file fetched.
+Types: configured now DMT, RC, SCP; the last run that ended as done, <start>-1, kept DMT, RC, SCP.
+  Records listed of each type: by run <start>-2, DMT 1, RC 2, SCP 5; by run <start>-1, DMT 1, RC 2, SCP 4.
+Next: the next gex sync run takes run <start>-2 up at its phase fetch, whatever its age, with the types it began with.
+Do: give gex sync run when you choose: it goes on with the run by itself.
+Report: <root>/data/nzgd/state/runs/<start>-2/report.txt
+Plan: <root>/data/nzgd/state/runs/<start>-2/plan.tsv
+Log: <root>/data/nzgd/state/runs/<start>-2/run.log
+""",
+    "interrupted-in-apply": """\
+Data folder: <root>/data/nzgd
+State: run <start>-2 stopped in its apply: its plan is half carried out, and the mirror half applied, so gex index and gex extract are refused until it is finished.
+Run: <start>-2, begun <time>, at phase apply.
+Why: interrupted from the keyboard (Ctrl-C): made up: interrupted as the apply began.
+Types: configured now DMT, RC, SCP; the last run that ended as done, <start>-1, kept DMT, RC, SCP.
+  Records listed of each type: by run <start>-2, DMT 1, RC 2, SCP 5; by run <start>-1, DMT 1, RC 2, SCP 4.
+Next: the next gex sync run takes run <start>-2 up at its phase apply and tries to finish it; it needs no key and asks NZGD nothing.
+Do: give gex sync run soon: it finishes the run, with no key, and gex index and gex extract are refused until it has.
+Report: <root>/data/nzgd/state/runs/<start>-2/report.txt
+Plan: <root>/data/nzgd/state/runs/<start>-2/plan.tsv
+Log: <root>/data/nzgd/state/runs/<start>-2/run.log
+""",
+    "a stop in the fetch": """\
+Data folder: <root>/data/nzgd
+State: run <start>-2 stopped, and waits for a person: the next run cannot get past its stop without one.
+Run: <start>-2, begun <time>, at phase fetch.
+Why: made up: a stop in the fetch.
+Types: configured now DMT, RC, SCP; the last run that ended as done, <start>-1, kept DMT, RC, SCP.
+  Records listed of each type: by run <start>-2, DMT 1, RC 2, SCP 5; by run <start>-1, DMT 1, RC 2, SCP 4.
+Next: the next gex sync run takes run <start>-2 up at its phase fetch, whatever its age, with the types it began with; it stopped there before, and stops the same way until a person fixes the cause.
+Do: read the report, fix what its stop names, then give gex sync run; the page under Read: says how, stop by stop.
+Report: <root>/data/nzgd/state/runs/<start>-2/report.txt
+Plan: <root>/data/nzgd/state/runs/<start>-2/plan.tsv
+Log: <root>/data/nzgd/state/runs/<start>-2/run.log
+Read: docs/tasks/recover-a-stopped-sync.md
+""",
+    "a plan let through, now done": """\
+Data folder: <root>/data/nzgd
+State: the last run ended as done.
+Run: <start>-2, begun <time>, ended <time> as done.
+Types: configured now DMT, RC, SPC; the last run that ended as done, <start>-2, kept DMT, RC, SPC.
+  Records listed of each type: by run <start>-2, DMT 1, RC 2, SPC 0.
+  A type with no record listed is almost always a typo in types, in config.toml.
+Next: the next gex sync run begins a new run, which lists NZGD from the start.
+Do: nothing is needed; give gex sync run when you want the next sync.
+Report: <root>/data/nzgd/state/runs/<start>-2/report.txt
+Plan: <root>/data/nzgd/state/runs/<start>-2/plan.tsv
+Log: <root>/data/nzgd/state/runs/<start>-2/run.log
+""",
+}
+"""What status printed, before a plan let through was named, in states where it
+could have been named: a run with no plan let through prints the same still."""
+
+
+@pytest.mark.parametrize("label", list(_PRINTED_BEFORE))
+def test_a_run_with_no_plan_let_through_prints_what_it_printed_before(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], label: str
+) -> None:
+    if label == "a stop in the fetch":
+        workspace, config = copy("done")
+        clock = FakeTime(NOW + HOUR)
+        with (
+            unittest.mock.patch.object(
+                fetch, "fetch_all", side_effect=SyncStop("made up: a stop in the fetch")
+            ),
+            pytest.raises(SyncStop),
+        ):
+            states.run_once(workspace, config, states.now_site(clock), clock)
+    elif label == "a plan let through, now done":
+        workspace, config = copy("stopped-at-plan")
+        states.go_on(workspace, config, now=NOW + HOUR, allow_large_plan=True)
+    else:
+        workspace, config = copy(label)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    printed = "\n".join(status.status_lines(found)) + "\n"
+    root = str(Path(found["data_folder"]).parents[1])
+    assert _without_times(printed, root) == _PRINTED_BEFORE[label]
+    assert found["run"]["safeguards_let_through"] is None
 
 
 def test_a_command_that_holds_the_lock_alone_is_working_and_status_does_not_wait(

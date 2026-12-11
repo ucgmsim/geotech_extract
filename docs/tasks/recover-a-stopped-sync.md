@@ -67,7 +67,9 @@ other `types` is in the box below.
 > fix `types`: the next `gex sync run` ends a waiting run whose types
 > differ from those in `config.toml`. A run at phase `fetch` or later is
 > not ended: the next `gex sync run` finishes it with the types it began
-> with. The option is `--abandon`.
+> with. The option is `--abandon`. If you gave `--allow-large-plan` and
+> then find that the plan is wrong, read
+> [The option was given and the plan is wrong](#the-option-was-given-and-the-plan-is-wrong).
 
 ## Practise first
 
@@ -199,11 +201,16 @@ Read: docs/tasks/recover-a-stopped-sync.md
    - `Run:` the newest run, when it began, and its phase, or how it ended.
    - `Why:` what stopped the run, and the first sentence of its message.
      Find that message in section 2.
+   - `Let through:` the safeguards of a plan that `--allow-large-plan`
+     let through, which the next `gex sync run` carries out. The line is
+     there only for such a run: read
+     [The option was given and the plan is wrong](#the-option-was-given-and-the-plan-is-wrong).
    - `Types:` the types of record (step 4).
    - `Next:` what the next `gex sync run` will do.
    - `Do:` what you do now.
    - `Report:`, `Plan:` and `Log:` the run's files (steps 5 and 6).
-   - `Read:` this page. The line is there only when a person must look.
+   - `Read:` this page. The line is there only when a person must look,
+     or when a line `Let through:` is there.
 
    If it prints a line that begins `Error:` instead, or your version of
    the package has no `gex sync status`, read the reports by hand, as
@@ -221,7 +228,7 @@ Read: docs/tasks/recover-a-stopped-sync.md
 | `the last run ended as planned` | `planned` | Nothing to recover: a run with `--plan-only` made its plan and changed nothing. |
 | `the last run was ended as stopped` | `ended_stopped` | If the line ends `A person should look before the next run.`, find the message of `Why:` in section 2. If not, nothing: the next `gex sync run` lists NZGD again. |
 | `run <name> stopped, and waits for a person` | `waits_for_a_person` | Find the message of `Why:` in section 2, and do what it says. Read steps 4 to 6 first. |
-| `run <name> stopped, and the next gex sync run goes on with it by itself` | `next_run_takes_it_up` | Run `gex sync run "$SYNC"` when you choose, with the network and the key. |
+| `run <name> stopped, and the next gex sync run goes on with it by itself` | `next_run_takes_it_up` | Run `gex sync run "$SYNC"` when you choose, with the network and the key. If the line goes on `it carries out the plan that --allow-large-plan let through`, read [The option was given and the plan is wrong](#the-option-was-given-and-the-plan-is-wrong) first. |
 | `run <name> has not ended, and the next gex sync run ends it` | `next_run_ends_it` | Run `gex sync run "$SYNC"` when you choose, with the network and the key. It lists NZGD again, and the new run meets every safeguard again. |
 | `run <name> stopped in its apply` (or `catalog`) | `half_applied` | Run `gex sync run "$SYNC"` soon: it finishes the run, with no key and no network. If the line says `A person must look first`, read [The run stopped in its apply or its catalog](#the-run-stopped-in-its-apply-or-its-catalog) first. |
 
@@ -472,6 +479,38 @@ What to do:
 3. If the same records are named again, and the rest of the plan is right,
    the plan can be carried out (section 3). These records keep their
    files.
+
+#### The option was given and the plan is wrong
+
+Usual cause: `--allow-large-plan` was given, and the run stopped before
+it had carried the plan out (for example, NZGD did not answer). Then you
+find that the plan is wrong, for example because of a typo in `types`.
+
+`gex sync status "$SYNC"` shows a line that begins
+`Let through: --allow-large-plan let the plan of run <name> through`,
+with the safeguards. The plan is final: the next `gex sync run` carries it
+out as it stands, with the types the run began with, even after you fix
+`types`. The line `Do:` says so.
+
+What to do:
+
+1. Read the plan (section 1, step 5). If every action is right, run
+   `gex sync run "$SYNC"` when you choose: it finishes the run.
+2. If the plan is wrong, and the line `Run:` says that the run is at phase
+   `fetch`, end the run. This needs no network and no key, and moves
+   nothing in the mirror:
+
+```bash
+gex sync run "$SYNC" --abandon
+```
+
+3. Fix what made the plan wrong, such as `types` in `config.toml`. The
+   next `gex sync run` lists NZGD again, and its new plan meets every
+   safeguard again.
+
+At phase `apply` or `catalog`, the run has begun to move files. It cannot
+be ended, only finished: see
+[The run stopped in its apply or its catalog](#the-run-stopped-in-its-apply-or-its-catalog).
 
 ### Two other stops at the plan
 
@@ -1018,7 +1057,8 @@ changed), it writes the new plan in its place and stops again: read it.
 Once the run begins to carry the plan out (phase `fetch`), the plan is
 final. Fixing `config.toml` no longer changes it. Before the apply
 begins, `--abandon` can still end the run; after that, the run can only
-be finished.
+be finished. See
+[The option was given and the plan is wrong](#the-option-was-given-and-the-plan-is-wrong).
 
 ## 4. What you can do without the network
 

@@ -2613,6 +2613,18 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   the commands that read the mirror now, and `mirror`, by which a program
   tells that a build is due), and, when the state cannot be read, one
   object that says why; the exit status is 0 whenever the state was read.
+- `gex sync status` says when the run that has not ended carries out a
+  plan that `--allow-large-plan` let through. A line `Let through:` names
+  the safeguards, and `Do:` says to read the plan first: the next
+  `gex sync run` carries it out as it stands, with the types the run began
+  with, whatever `types` says now. Before the run's apply, `Do:` names
+  `gex sync run --abandon`, which ends the run with nothing in the mirror
+  moved; from its apply on, it says that the run can only be finished. The
+  line `Read:` names the recover recipe, which has an entry for this case,
+  and the JSON has the key `run.safeguards_let_through`. Before, status
+  said "no person is needed" and "give gex sync run when you choose", also
+  after `types` was fixed. A run with no plan let through prints what it
+  printed.
 - Each stage of `gex extract` states, when it ends, what its results were
   made from, in `results/statements/<stage>.json`: when it began and ended,
   the SHA-256 of the record index it read, the sync's last run that moved a
