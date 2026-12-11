@@ -7,7 +7,8 @@ Changes that alter what the package produces or how it is used.
 ### In brief
 
 What a user of the databases must know. Each item is a short form of entries below, which give the
-rule and its numbers. Changes of the commands, the sync and the code alone are left out.
+rule and its numbers. Changes of the commands, the sync and the code alone are left out of this
+list; the second list, after it, is for the person who maintains the package.
 
 - The databases have a new shape: `curated.db`, one row for each physical test, is the one to use;
   `as_extracted.db` holds every reading of every file; `site_context.db` the place names and model
@@ -45,6 +46,21 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   investigations ended within 90 days of each other.
 - Vs30 estimates come from an optional step, `gex vs30`, into a file of their own: they are not
   part of the published databases.
+
+What the person who maintains the package gains. Each item but the first is a short form of entries
+under Added.
+
+- Guides for a maintainer who writes Python now and then: a map of them (`docs/README.md`),
+  Getting started, a recipe for each common task under `docs/tasks/`, the glossary, the pages on
+  the methods under `docs/methods/`, and `AGENTS.md` for a coding assistant.
+- A practice workspace of made-up records, `python -m tests.synthetic_workspace FOLDER`, and a
+  practice sync, `python -m tests.sync.practice make FOLDER --state STATE`, to try each step and
+  each recipe without the real data and without asking NZGD.
+- `gex extract WORKSPACE --record ID --to FOLDER` extracts chosen records alone, in minutes, to
+  try a change on them; `gex compare` says what differs between two extractions or two
+  databases, and with `--no-values` prints no value taken from a file or a database.
+- `gex sync status` says how the sync stands and what the next `gex sync run` will do. It asks
+  NZGD nothing.
 
 ### Changed
 
@@ -2542,12 +2558,16 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   the id of the shared build; the ids they give to other tests are
   provisional, so their databases are for checking a change, never to hand
   over. Nothing that the package stores changes.
-- `gex build-db` removes, once the refusals that need no work have passed,
-  what a build killed outright left of its own two databases under their
-  temporary names (`as_extracted.db.<16 hex>.part`, `site_context.db.<16
-  hex>.part` and their journals), as `gex curate` already did for its own.
-  Nothing removed them before, and on the real data they are gigabytes.
-  No other file is removed, and no folder of such a name.
+- `gex build-db` removes what a build killed outright left of its own two
+  databases under their temporary names (`as_extracted.db.<16 hex>.part`,
+  `site_context.db.<16 hex>.part` and their journals), as `gex curate`
+  already did for its own. It removes them once the results, the rasters
+  and the place of the registry of ids have passed its checks, and before
+  it reads the registry: so a build that the registry then refuses (none
+  there, one there with `--first-build`, one behind or one that
+  disagrees, or a mass retirement) has removed them too. Nothing removed
+  them before, and on the real data they are gigabytes. No other file is
+  removed, and no folder of such a name.
 - `gex compare BEFORE AFTER` compares two folders of results (or folders
   that hold `results/`) and says what differs: for each kind of result, the
   files that differ and those on one side only, the records whose results
@@ -2606,6 +2626,17 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   Run a sync and a build, and A workspace of your own on the shared data
   give the command instead, with what it prints on the practice workspace.
   Nothing that a build stores changes.
+- `python -m geotech_extract`, and `python -m geotech_extract.cli`, run
+  `gex` where the command `gex` is not found:
+  `python -m geotech_extract index my-workspace` does what
+  `gex index my-workspace` does. Importing either module runs nothing.
+- `python -m tests.synthetic_workspace FOLDER`, given in the folder of the
+  repository, makes the practice workspace of the guides in a new or empty
+  folder: nine made-up records with files of every kind that the package
+  reads (the records of the tests, and a ninth CPT record whose sheet gives
+  no trace), and the inputs that its configuration names. It refuses a
+  folder that is a file or that holds something, and then writes nothing.
+  Getting started builds it.
 - A practice data folder: a data folder whose `<root>/nzgd/` holds the file
   `practice-folder.txt` is a made-up sync, for practice. `gex sync run` and
   `gex sync verify` never read the API key for it: where they would read
