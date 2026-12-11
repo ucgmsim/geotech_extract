@@ -39,10 +39,10 @@ Its maintainers are researchers who write Python now and then.
      ever made for these data: the practice workspace, a new set of data,
      or the first build of part of NZGD with a new registry of its own
      that `id_registry` names (never a copy of the shared registry). The
-     real data of NZGD has one, under the sync's root. If `gex build-db` says none is there,
-     the registry is lost or `root` is wrong. Do not give the option, and
-     do not copy an older copy of the registry into its place. Tell the
-     person, and read [The registry of ids is
+     real data of NZGD has one, under the sync's root. If `gex build-db`
+     says none is there, the registry is lost or `root` is wrong. Do not
+     give the option, and do not copy an older copy of the registry into
+     its place. Tell the person, and read [The registry of ids is
      missing](docs/tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing).
      Why: researchers cite the ids, and an id given to another test
      misleads those who cite it.
