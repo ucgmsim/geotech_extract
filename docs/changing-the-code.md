@@ -38,7 +38,10 @@ uv sync --all-extras --dev
 It installs the package, the tool of the tests (pytest), the libraries
 that read maps, and the tools of the checks (ruff, ty, npdlint and
 deptry). Without its options, uv sync takes pytest and the libraries of
-the maps out of `.venv` again. Never run uv sync without them.
+the maps out of `.venv` again. Never run uv sync without them. Run it
+again after the code changes, such as after git pull or a switch of
+branch: the version that `gex --version` prints, and that each database
+stores, is fixed when it runs.
 
 Then set up the checks that run when you commit and when you push. You do
 this once for each clone:
@@ -936,6 +939,8 @@ line `columns not compared (they change in every build):`. Any
 other line is a change: find out why before you go on. When you show the
 lines of `gex compare` to anyone, or to an assistant, give it
 `--no-values` (see [Ask an assistant for help](#ask-an-assistant-for-help)).
+A coding assistant gives it to every `gex compare` it runs, as rule 7 of
+[AGENTS.md](../AGENTS.md) says.
 
 ### A change that is meant to change what is stored
 

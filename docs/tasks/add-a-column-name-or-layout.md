@@ -501,7 +501,8 @@ the same record. Any other record or file in the list is a change to look
 at. Before you paste these lines into a message, an issue or a chat with an
 assistant, run the command again with `--no-values`: it prints the same
 lines without the values taken from the files, which can hold names of
-people.
+people. A coding assistant gives `--no-values` to every `gex compare` it
+runs, as rule 7 of [AGENTS.md](../../AGENTS.md) says.
 
 The reports are not results. Compare them with diff:
 

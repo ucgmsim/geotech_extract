@@ -1010,7 +1010,7 @@ as `gex extract` does.
 gex compare my-workspace-before my-workspace
 gex compare my-workspace-before my-workspace --no-values
 gex compare my-workspace-before/databases/curated.db my-workspace/databases/curated.db
-gex compare "$LAST/databases/as_extracted.db" "$NEW/databases/as_extracted.db" --ids-only
+gex compare "$LAST/databases/as_extracted.db" "$NEW/databases/as_extracted.db" --ids-only --no-values
 ```
 
 `gex compare` compares two folders of results, A and B, or two
@@ -1233,8 +1233,8 @@ numbers, and are not shown`. Keys that are whole numbers, such as
 command, or when what it prints will leave the computer.
 
 **`--ids-only`** compares only the table `id_registry` of each database,
-and prints the one line `ids of A that B does not keep: <n> of <n>`. The
-exit status is 0 when B keeps every id of A, 1 when not, and 2 when a
+and prints the one line `ids of A that B does not keep: <n> of <n>`, with
+or without `--no-values`. The exit status is 0 when B keeps every id of A, 1 when not, and 2 when a
 database has no table `id_registry`, or for two folders. Give it the
 `as_extracted.db` of the last build and of the new one: the check of the
 ids in [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md#how-to-check-the-result)

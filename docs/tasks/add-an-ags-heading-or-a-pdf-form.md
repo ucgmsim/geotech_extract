@@ -540,7 +540,9 @@ gives its ids for good.
    each line means, in
    [Comparing two extractions](../../README.md#comparing-two-extractions-gex-compare).
    Before you paste these lines into a message, an issue or a chat with an
-   assistant, run the command again with `--no-values`.
+   assistant, run the command again with `--no-values`. A coding assistant
+   gives `--no-values` to every `gex compare` it runs, here and in steps 1
+   and 4, as rule 7 of [AGENTS.md](../../AGENTS.md) says.
 3. Build again: `gex build-db my-workspace`, then `gex curate my-workspace`.
    In the line `as_extracted.db: Summary(...)`, `retired` must not grow:
    it must be the number that the build before your change printed (0 on

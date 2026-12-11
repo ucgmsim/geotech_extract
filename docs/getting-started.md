@@ -25,7 +25,9 @@ The last command makes the folder `.venv` in the repository. It holds the
 package, the libraries it needs, and the tools of the tests. Always give
 uv sync the option --all-extras: it brings pytest and the libraries that
 `gex index` needs to read maps, and a plain uv sync takes them out of
-`.venv` again.
+`.venv` again. Run it again each time the code changes, such as after
+git pull: the version that `gex --version` prints, and that each database
+stores, is fixed when it runs.
 
 Then check that the `gex` command runs. Run it through uv, from the folder
 of the repository:

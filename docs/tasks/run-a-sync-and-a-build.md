@@ -91,6 +91,11 @@ two are not the same:
 - The practice workspace, for Part 2: nine made-up records, whose files
   the steps of a build read. It has no sync.
 
+The commands below put them in two folders of your home folder:
+`~/gex-practice-sync` holds the practice sync, for Part 1 only, and
+`~/gex-practice-run` the practice workspace, for Part 2 only. Any folder
+that you can write will do: change the folder in each line that names it.
+
 ### Practise the sync
 
 Make a practice sync in the state `done`, in the folder of the
@@ -450,6 +455,13 @@ nohup bash -c 'gex sync run "$1"; echo "ended with status $?"' _ "$SYNC" > "$SYN
    `record <n> is held back`). If the run ends with status 0, these lines
    are not faults.
 
+   While it runs, `gex sync status "$SYNC"` says that a gex sync command
+   works on this data folder now, and names its process: the run is still
+   working, so wait. If status no longer says so, and the last line of the
+   log is not `ended with status <n>`, the run was cut off: read
+   [Recover a stopped sync](recover-a-stopped-sync.md), which begins with
+   `gex sync status`.
+
    When the run went well, the last two lines of the log are
    `run <name>: <n> files fetched, <n> archived, <n> renamed; the report is <path>`
    and `ended with status 0`. The first may also say
@@ -483,7 +495,33 @@ it, as a researcher does to check a change of the code, follow
 [A workspace of your own on the shared data](a-workspace-of-your-own.md)
 instead.
 
-8. Make a new workspace for the build. Copy into it the configuration and
+8. Bring the package up to date, then make a new workspace for the build.
+
+   Each database stores the version of the package that built it
+   (`package_version`), and that version is fixed when
+   uv sync --all-extras --dev runs. If the code of the clone changed since
+   then, for example after git pull, run it again, in the folder of the
+   clone:
+
+```bash
+uv sync --all-extras --dev
+```
+
+   Then check that the version names the commit of the clone:
+
+```bash
+gex --version
+git -C /path/to/the/clone rev-parse --short HEAD
+```
+
+   `gex --version` prints a version such as `0.0.1.dev693+gbac11254c`.
+   The letters after `+g` are the start of the commit that was installed;
+   git prints the start of the commit of the clone. One of the two must be
+   the start of the other. If not, run uv sync --all-extras --dev in that
+   clone again. (`git_commit`, which each database stores too, is read
+   when the build runs, so it is right either way.)
+
+   Then make the new workspace. Copy into it the configuration and
    the location assignments of the last build. A record keeps its place
    names from one build to the next because you copy
    `location_assignments.csv.gz`: the build only adds the new records to
@@ -742,7 +780,7 @@ for databases in [last, new]:
    workspace you wrote down in step 15 of the last update.
 
 ```bash
-gex compare "$LAST/databases/as_extracted.db" "$NEW/databases/as_extracted.db" --ids-only
+gex compare "$LAST/databases/as_extracted.db" "$NEW/databases/as_extracted.db" --ids-only --no-values
 ```
 
    Each `as_extracted.db` holds a copy of the registry of ids, in its
@@ -755,7 +793,10 @@ gex compare "$LAST/databases/as_extracted.db" "$NEW/databases/as_extracted.db" -
    and is given to no other, but the test itself has left the databases.
    The retired ids are in the table `retired_id`, and the whole comparison,
    without `--ids-only`, shows a line for it when it differs. The command
-   only reads the two databases. You see (practice workspace):
+   only reads the two databases. With `--ids-only` it prints only the line
+   of counts below, with or without `--no-values`; give `--no-values` all
+   the same, as rule 7 of [AGENTS.md](../../AGENTS.md) asks of a coding
+   assistant for every `gex compare`. You see (practice workspace):
 
 ```text
 ids of A that B does not keep: 0 of 18

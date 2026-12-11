@@ -65,7 +65,9 @@ What you must know, each with its reason:
   only those records, into a folder of their own. Then
   `gex compare my-workspace <folder>` compares them with your workspace's
   results (see [Trying a change on a few
-  records](../../README.md#trying-a-change-on-a-few-records)).
+  records](../../README.md#trying-a-change-on-a-few-records)). A coding
+  assistant gives every `gex compare` the option `--no-values`, as rule 7
+  of AGENTS.md says.
   It keeps the owner's sync out for minutes, not hours. A coding assistant
   asks you first all the same: it reads the same files.
 - **You cannot run `gex sync run` on the shared folder, and must not.**
@@ -170,15 +172,18 @@ gex curate my-workspace
 6. Check that your build kept every id of the last shared build:
 
 ```bash
-gex compare "$LAST/databases/as_extracted.db" my-workspace/databases/as_extracted.db --ids-only
+gex compare "$LAST/databases/as_extracted.db" my-workspace/databases/as_extracted.db --ids-only --no-values
 ```
 
    Each `as_extracted.db` holds a copy of the registry of ids, in its
    table `id_registry`. The command looks for each id of the last shared
    build (A) in your build's copy (B): the same kind and number, for the
    same record of the same source, given by the same build. It only reads
-   the two databases, so it needs no right to write in `$LAST`. You see
-   one line; the second number was about 166,000 in December 2026:
+   the two databases, so it needs no right to write in `$LAST`. With
+   `--ids-only` it prints one line of counts, with or without
+   `--no-values`; the option is given as rule 7 of AGENTS.md asks of every
+   `gex compare`. You see this line; the second number was about 166,000
+   in December 2026:
 
 ```text
 ids of A that B does not keep: 0 of <n>
