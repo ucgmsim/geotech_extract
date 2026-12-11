@@ -29,9 +29,18 @@ names of runs and in the messages are in UTC (they end with `Z`). New
 Zealand summer time is UTC+13.
 
 `types` in `config.toml` holds NZGD's codes of the types of record to
-mirror, such as `SCP` for CPT records. Section 1, step 4 lists every code
-with NZGD's name of it. What the next run does with a run begun under
-other `types` is in the box below.
+mirror, such as `SCP` for CPT records. This command lists every code in
+the sync's catalog, with NZGD's name of it and its number of records. Set
+`DATA` to the folder that the line `Data folder:` of `gex sync status`
+names (section 1, step 4 says more):
+
+```bash
+DATA=/path/printed/after/Data/folder
+python -c 'import pandas as pd, sys; print(pd.read_csv(sys.argv[1], usecols=["Type", "TypeDisplay"]).value_counts().to_string())' "$DATA/state/investigation_catalog.csv.gz"
+```
+
+What the next run does with a run begun under other `types` is in the box
+below.
 
 > **Read this before you give any option.**
 >
@@ -256,6 +265,7 @@ DATA=/path/printed/after/Data/folder
 python -c 'import pandas as pd, sys; print(pd.read_csv(sys.argv[1], usecols=["Type", "TypeDisplay"]).value_counts().to_string())' "$DATA/state/investigation_catalog.csv.gz"
 ```
 
+   It prints every code, one on each line, with its number of records.
    In December 2026 its first lines were:
 
 ```text
@@ -773,7 +783,10 @@ What to do: fix the proxy setting of your terminal, then run again.
 
 #### `an answer this client does not expect`
 
-Also a message about a row, a field or a page of the listing.
+Also a message about a row, a field or a page of the listing, such as
+`record <n> of the listing: it has no field <name>`. That message names
+the field as the catalog names it: NZGD may have renamed the field, which
+the message does not say.
 
 Usual cause: NZGD had a short fault, or NZGD changed its API.
 
