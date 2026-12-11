@@ -1714,7 +1714,7 @@ def _a_record_more(sync: Path, day: str) -> None:
 def test_a_build_of_a_sync_moved_between_index_and_extraction_is_refused(
     tmp_path: Path,
 ) -> None:
-    """The review's case: a run between them adds a record that the index lacks."""
+    """A run of the sync between them adds a record that the index lacks."""
     workspace, sync = _a_sync_of_the_synthetic_workspace(tmp_path)
     _gex("index", workspace.root, "--new-location-assignments")
     moved = sync.parent.rename(tmp_path / "root moved") / "local"
@@ -2841,7 +2841,9 @@ def test_no_build_passes_by_the_registry_of_the_workspace(
 ) -> None:
     """With another registry at the place in use or none, with the flag or not.
 
-    The reviewer's five cases. A setting of `IN_USE` that begins with `..` is
+    The five ways of `IN_USE` to name the registry in use: by `root`, or by
+    `id_registry`, relative or absolute, beside a `root` or not. Each is
+    refused alike. A setting of `IN_USE` that begins with `..` is
     given as it is (taken from the workspace); every other is made absolute
     under ``tmp_path``.
     """
@@ -4134,7 +4136,8 @@ def test_curate_checks_its_settings_first(workspace: Workspace) -> None:
 def test_restore_registry_is_refused_while_the_workspace_s_own_is_passed_by(
     built: SimpleNamespace, workspace: Workspace, root: tuple[str, Path]
 ) -> None:
-    # The guard of gex build-db (the branch review's deferred Minor of task 10).
+    # gex build-db has this guard too: a registry in the workspace that its
+    # builds no longer number with is not passed by, here as there.
     setting, source = root
     rooted = config({"root": setting})
     layout = Layout(workspace)

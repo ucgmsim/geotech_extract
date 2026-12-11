@@ -1539,8 +1539,10 @@ def test_gex_sync_verify_without_a_store_ends_with_one_line(
     assert not (ws.root / "data" / "nzgd").exists()
 
 
-# A sync's mirror is known by its folder (the security review's M4), and is
-# not read half applied (the branch review's M-9).
+# A workspace that names a sync's mirror by files_dir, not by root, holds the
+# sync's lock all the same, so that the mirror cannot change while it is read.
+# And a mirror that a run left half applied is not read: a record's old copy
+# may be archived and its new one not yet moved in.
 
 
 def _a_sync_s_folder(top: Path) -> SourceLayout:
@@ -1781,7 +1783,7 @@ def test_the_store_is_only_read_and_never_made_by_an_extraction(
 
 
 def test_the_help_of_gex_vs30_says_what_the_limits_on_a_profile_withhold() -> None:
-    """The design's paragraph in substance: why, how to raise them, what then."""
+    """It says why the limits withhold a profile, how to raise them, what then."""
     words = _help("vs30")
 
     assert "Estimate Vs30 for each CPT sounding" in words

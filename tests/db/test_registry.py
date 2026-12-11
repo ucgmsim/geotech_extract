@@ -889,7 +889,7 @@ def test_how_the_registry_stands_to_an_id_of_a_database_in_every_case(
 def test_the_last_build_is_the_one_known_to_be_after_the_others_whatever_the_clock(
     tmp_path: Path,
 ) -> None:
-    """G1: A gave 100 ids at 10:00; B, its clock set back to 05:00, held 96 of them.
+    """A gave 100 ids at 10:00; B, its clock set back to 05:00, held 96 of them.
 
     B last held ids that A gave, so B came after A. C holds the 4 that B
     let go and 4 of B's 96: it would retire 92 of the 96 that B held.

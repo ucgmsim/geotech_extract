@@ -2316,9 +2316,10 @@ def _assemble_as_extracted(
         raise PipelineError(str(error)) from error
     except InputError as error:
         # What the loaders refuse: results written by an earlier version,
-        # a result of a record that the index does not hold, a record that
-        # the index describes in a way that is not known. Any other error
-        # is a fault and keeps its traceback.
+        # a result file that is damaged (empty, or not a whole gzip, CSV or
+        # parquet file), a result of a record that the index does not hold,
+        # a record that the index describes in a way that is not known. Any
+        # other error is a fault and keeps its traceback.
         raise PipelineError(f"the databases were not built: {error}") from error
 
 

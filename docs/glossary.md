@@ -48,7 +48,7 @@ names of each value side by side.
   assignments](#location-assignments), [place names](#place-names),
   [model](#model), [site context](#site-context), [stage](#stage),
   [results](#results), [statement](#statement), [chosen
-  records](#chosen-records), [build](#build),
+  records](#chosen-records), [build](#build), [trial build](#trial-build),
   [as-extracted database](#as-extracted-database), [curation](#curation),
   [pass](#pass), [curated database](#curated-database), [stands](#stands),
   [merged record](#merged-record), [folded copy](#folded-copy),
@@ -828,6 +828,15 @@ share one build id.
 Also written as: `build_info.build_id`, made of the time of the build and
 the first seven characters of the commit (for example
 `2026-12-10T01:38:36Z-2864cb9`).
+
+### trial build
+
+A build of the real data made only to compare: its results and databases
+are compared with those of a build before a change of the code. It is
+never handed over. In a workspace whose `id_registry` names a copy of the
+registry of ids, it leaves the shared registry as it is; without a copy,
+the ids it gives are given for good. Rule 8 of
+[AGENTS.md](../AGENTS.md) says when one may be run.
 
 ### as-extracted database
 

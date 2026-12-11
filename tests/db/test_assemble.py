@@ -737,7 +737,7 @@ def _sheet(number: int, name: str, given: str, last: str) -> tuple:
 def test_the_remedy_of_a_rename_is_not_given_where_the_registry_lacks_ids_too(
     tmp_path: Path,
 ) -> None:
-    """The re-review's I3: a registry made again from an older database, then built.
+    """A registry made again from an older database, then built.
 
     Lineage Y (the registry) renamed n1 to n2 and gave n1 a new id; lineage
     X (the database) gave records 200 and 300 ids that Y lacks. Every
