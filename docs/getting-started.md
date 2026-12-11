@@ -98,6 +98,13 @@ A [build](glossary.md#build) is the steps from `gex index` to
 each command is a part of what it prints; `...` stands for the text left
 out.
 
+The same steps build a workspace of your own, whose `config.toml` names
+your catalog and your files. Two options below, `--new-location-assignments`
+and `--first-build`, are only for data that has no build yet. For data
+that has one, such as NZGD's, follow
+[Run a sync and a build](tasks/run-a-sync-and-a-build.md), which also says
+what to do if a file of the last build is lost.
+
 **The record index.** A new workspace has no location assignments, so
 `gex index` needs the option `--new-location-assignments`. It gives every
 record its place names anew, from the boundary files. It is right here,
