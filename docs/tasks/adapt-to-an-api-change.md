@@ -94,13 +94,15 @@ For a run that stopped, the last lines of `run.log`, beside the report,
 show where the code stopped:
 
 ```text
-  File ".../geotech_extract/sync/listing.py", line 149, in parse_record
+  File ".../geotech_extract/sync/listing.py", line 168, in parse_record
     raise UnexpectedAnswer(f"{place}: it has no field {name}")
 geotech_extract.sync.errors.UnexpectedAnswer: record 1 of the listing: it has no field EndDate
 ```
 
-The line number can differ in your copy. Each answer of NZGD is read in
-one place. Find the start of your words in this list:
+The line number moves each time `geotech_extract/sync/listing.py`
+changes, so yours can differ: look for the file and the function
+(`parse_record`). Each answer of NZGD is read in one place. Find the
+start of your words in this list:
 
 - `a row of the listing ...`, or `record <id> of the listing: ...`: a
   record of a page of the listing. Read by
@@ -250,8 +252,10 @@ Before you run it:
 python ~/field_names.py
 ```
 
-Against the made-up API of the example, it prints (the lists are cut
-here):
+The block below is an example, which you cannot run as it is: the script
+asks NZGD. These lines were printed when the made-up API of the tests,
+with `EndDate` renamed `InvestigationEndDate`, answered in place of NZGD
+(the lists are cut here). On NZGD you see its own fields:
 
 ```text
 The fields of a record: ['CreatedOn', 'Eastings', ..., 'InvestigationEndDate', ...]
@@ -272,9 +276,9 @@ The last line names each field of a file that the sync reads and that a
 file of the page lacks. If `FileId` or `FileName` is among them, a run
 stops (step 2). The other six do not stop a run: the sync reads a missing
 one as null (`IsDeleted` as false) in every file, and gives no warning.
-If one of them is in that line, NZGD has renamed it or taken it away. On
-the made-up API, with
-`LastModifiedOn` renamed, the line is:
+If one of them is in that line, NZGD has renamed it or taken it away.
+For example, on the made-up API, with `LastModifiedOn` renamed, the line
+is:
 
 ```text
 Fields that the sync reads and a file lacks: ['LastModifiedOn']
