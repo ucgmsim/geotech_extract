@@ -1734,7 +1734,7 @@ one is added.
 | `run.plan` | Its `plan.tsv`, if it is there. |
 | `run.log` | Its `run.log`, if it is there. |
 | `run.listed_of_type` | The records its listing gave of each of its types, once its listing reached its end. |
-| `run.safeguards_let_through` | For a run not ended and at its fetch or later: the safeguards that `--allow-large-plan` let its plan through, a list of their words, each once. The next `gex sync run` carries that plan out as it stands, with the run's own types, whatever `types` says now. `null` if none was let through, the run has ended, or it is before its fetch. |
+| `run.safeguards_let_through` | For a run not ended and at its fetch or later: the safeguards that its plan tripped and `--allow-large-plan` let through, a list of their words, each once. The next `gex sync run` carries that plan out as it stands, with the run's own types, whatever `types` says now. `null` if none was let through, the run has ended, or it is before its fetch. |
 | `runs_since_last_done` | How many runs of kind `run` began after the last that ended as done (all of them, if none did); `null` while the state is `working`. A run given with `--plan-only` counts too, so a person who gives several plans in a row sees the sentence that `Do:` then adds, and may pass over it. |
 | `configured_types` | The `types` of `config.toml`, sorted. |
 | `last_done` | The last run that ended as done; its keys are `null` if there is none, and while the state is `working`. |
