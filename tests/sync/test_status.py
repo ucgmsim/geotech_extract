@@ -115,7 +115,8 @@ DANGEROUS = (
     "--first-build",
     "--allow-mass-retirement",
 )
-"""The options that carry out or end a run (or a build): never shown by status."""
+"""The options that carry out or end a run (or a build). Status never shows one
+from a stop's words; its own words name two, where a plan was let through."""
 
 needs_permissions = pytest.mark.skipif(
     os.geteuid() == 0, reason="a folder's permissions do not bind root"
@@ -594,6 +595,39 @@ def test_a_plan_let_through_in_a_run_now_done_is_not_named(
     assert "Let through:" not in shown
     assert "Read:" not in shown
     assert found["run"]["safeguards_let_through"] is None
+
+
+def test_a_plan_let_through_in_a_run_since_abandoned_is_not_named_for_the_next_run(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    # The run whose plan was let through is abandoned. The next run, with the
+    # typo mended, stops in its own fetch: its plan tripped no safeguard, and
+    # the events of the run before are not its own.
+    workspace, config = _let_through_then_stopped(
+        copy, fetch, "fetch_all", KeyboardInterrupt("made up: Ctrl-C in the fetch")
+    )
+    clock = FakeTime(NOW + 2 * HOUR)
+    states.run_once(workspace, config, states.now_site(clock), clock, abandon=True)
+    config = _with_types(config, states.TYPES)
+    clock = FakeTime(NOW + 3 * HOUR)
+    with (
+        unittest.mock.patch.object(
+            fetch, "fetch_all", side_effect=KeyboardInterrupt("made up: Ctrl-C again")
+        ),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        states.run_once(workspace, config, states.now_site(clock), clock)
+
+    found = _read(workspace, config, now=NOW + 4 * HOUR)
+
+    run = found["run"]
+    assert (run["phase"], run["types"]) == ("fetch", ["DMT", "RC", "SCP"])
+    assert _runs(_layout(workspace, config))[2] == ("stopped", "abandoned by hand")
+    assert run["safeguards_let_through"] is None
+    shown = json.dumps(found) + "\n".join(status.status_lines(found))
+    for option in DANGEROUS:
+        assert option not in shown
+    assert "Let through:" not in shown
 
 
 def test_gex_sync_status_names_a_plan_let_through_in_its_text_and_its_json(
