@@ -165,7 +165,7 @@ def scan_file(root: Path, rel_path: str, secrets: Collection[str] = ()) -> list[
         ("data/catalog.csv.gz", 10),
         ("results/trace.parquet", 10),
         ("deploy/gex.env", 10),
-        ("mantle.env", 10),
+        ("some-host.env", 10),
         (".envrc", 10),
         (".superpowers/sdd/plan/progress.md", 10),
         ("geotech_extract/big.py", MAX_TRACKED_FILE_BYTES + 1),
