@@ -65,7 +65,7 @@ choosing, outside the package.
 gex init my-workspace       # create the directory and a starter config.toml
 gex index my-workspace      # build the record index from the source's catalog
 gex extract my-workspace    # CPT traces and values, borehole data, velocity profiles, dilatometer tests
-gex build-db my-workspace --first-build   # --first-build: only where no registry was ever made; see Ids
+gex build-db my-workspace   # the as-extracted database and the site context; a first build: read below
 gex curate my-workspace     # one row for each physical test: the database to use
 gex vs30 my-workspace       # optional: Vs30 estimates, not part of the published database
 gex combine my-workspace    # optional: the curated database and the site context in one file

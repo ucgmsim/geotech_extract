@@ -906,7 +906,7 @@ Never hand over these. They never leave the group:
   it is not the data.
 - The API key. It goes in no file and no message.
 
-Never delete, move or replace these:
+Never delete or move these:
 
 - the shared registry of ids, `<root>/nzgd/state/id_registry.db`;
 - the sync's store, `<root>/nzgd/state/sync.sqlite`: it knows each file
@@ -918,7 +918,9 @@ Never delete, move or replace these:
   from which a lost registry is made again;
 - the `location_assignments.csv.gz` of the last build: without it, the
   next build must place every record anew (see
-  [there are no location assignments at](#there-are-no-location-assignments-at)).
+  [there are no location assignments at](#there-are-no-location-assignments-at));
+- the folder of a run that has not ended, `<root>/nzgd/state/runs/<run>/`:
+  the next `gex sync run` takes the run up from its plan there.
 
 ## If it refuses
 

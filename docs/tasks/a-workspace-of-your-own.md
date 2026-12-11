@@ -9,8 +9,9 @@
   account: the owner, the account that runs the sync. You may read that
   folder, and not write in it.
 - **Before you start:** the package installed in a clone of your own, as
-  [Getting started](../getting-started.md) shows; the path of the shared
-  data folder, which `root` names; and the workspace of the last shared
+  [Getting started](../getting-started.md) shows; the path that `root`
+  names, the folder that holds the shared data folder `<root>/nzgd/`; and
+  the workspace of the last shared
   build, to copy two files from. You must be able to read the boundary
   files and the rasters that its `config.toml` names. A build uses about
   11 GB of disk.
@@ -18,8 +19,9 @@
 **Where you work.** Work in a folder of your own, outside the folder of
 the repository: your workspace, `my-workspace`, and the script of step 4
 are made there, and every command of this page runs there. The
-commands name the shared data folder `$ROOT` and the workspace of the
-last shared build `$LAST`, which you set in step 1. The commands `gex` and
+commands call the folder that `root` names `$ROOT` (the shared data
+folder is then `$ROOT/nzgd`), and the workspace of the last shared build
+`$LAST`. You set both in step 1. The commands `gex` and
 python on this page are those of the environment where the package is
 installed. If you work from a clone of the repository, activate its
 environment in each new terminal:
@@ -82,12 +84,12 @@ What you must know, each with its reason:
 
 ## Steps
 
-1. Set two names in your terminal. `ROOT` is the shared data folder, the
-   folder that `root` names. `LAST` is the workspace of the last shared
-   build. Set them again in each new terminal:
+1. Set two names in your terminal. `ROOT` is the folder that `root`
+   names: the shared data folder is `$ROOT/nzgd`. `LAST` is the workspace
+   of the last shared build. Set them again in each new terminal:
 
 ```bash
-ROOT=/path/to/the/shared/data/folder
+ROOT=/path/that/root/names
 LAST=/path/to/the/workspace/of/the/last/shared/build
 ```
 
@@ -113,8 +115,8 @@ id_registry = "state/id_registry.db"
 ```
 
    A relative path is read from the workspace, so this is
-   `my-workspace/state/id_registry.db`. Keep `root` as it is: it names
-   the shared data folder, which your steps read.
+   `my-workspace/state/id_registry.db`. Keep `root` as it is: your steps
+   read the shared data folder under it.
 
 4. Fill that file with a copy of the shared registry. Save this script as
    `copy_registry.py`:

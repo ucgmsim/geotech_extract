@@ -161,6 +161,13 @@ Its maintainers are researchers who write Python now and then.
   [Trace a value](docs/tasks/trace-a-value.md).
 - Teach the package a column name or a label:
   [Add a column name or a layout](docs/tasks/add-a-column-name-or-layout.md).
+- Teach the package an AGS heading, a form of a PDF log or a record type:
+  [Add an AGS heading, a PDF form or a record
+  type](docs/tasks/add-an-ags-heading-or-a-pdf-form.md).
+- Try a change on the real data, where the data folder belongs to
+  another account:
+  [A workspace of your own on the shared
+  data](docs/tasks/a-workspace-of-your-own.md), and rule 8.
 - Run a sync and a build:
   [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md), and
   rule 1.

@@ -199,12 +199,21 @@ The databases are now in `databases/` of the workspace.
   `databases/as_extracted.db` in the workspace of the last build. It holds
   a copy of the registry of ids: `gex restore-registry` makes a lost
   registry again from it.
+- **The location assignments of the last build:**
+  `location_assignments.csv.gz` in the workspace of the last build. The
+  next build copies it, so that each record keeps its place names. Without
+  it, the next build must place every record anew.
 - **The sync's store:** `<root>/nzgd/state/sync.sqlite`. It knows every
   record and file that the mirror holds, what was checked, and every run.
   Without it, the sync no longer knows what the mirror holds.
+- **The mirror:** `<root>/nzgd/mirror/`. The sync's store knows each of
+  its files. Never change a file in it by hand either.
 - **The archive:** `<root>/nzgd/archive/`. It is the only copy of the files
   that NZGD replaced, flagged deleted or no longer lists. The sync never
   deletes a file: it moves it there.
+- **The folder of a run that has not ended:**
+  `<root>/nzgd/state/runs/<run>/`. The next `gex sync run` takes the run
+  up from its plan there.
 
 The mirror and the archive hold personal data: never hand them over.
 

@@ -55,10 +55,11 @@ names of each value side by side.
   [cluster](#cluster),
   [rejected](#rejected), [emptied channel](#emptied-channel), [value
   conflict](#value-conflict), [combined database](#combined-database),
-  [summary](#summary), [Vs30 estimate](#vs30-estimate), [report](#report),
+  [published database](#published-database), [summary](#summary), [Vs30 estimate](#vs30-estimate), [report](#report),
   [data dictionary](#data-dictionary), [vocabulary](#vocabulary),
   [build_info](#build_info), [refused](#refused).
-- **The sync:** [sync](#sync), [root](#root), [mirror](#mirror),
+- **The sync:** [sync](#sync), [root](#root), [data
+  folder](#data-folder), [the owner](#the-owner), [mirror](#mirror),
   [archive](#archive), [staging](#staging), [store](#store), [run](#run),
   [call](#call), [phase](#phase), [under way](#under-way),
   [listing](#listing), [known and listed](#known-and-listed),
@@ -964,6 +965,19 @@ Also written as: `databases/combined.db`; the role `combined`
 estimates, from `gex combine --with-vs30`; its role is
 `combined with vs30 estimates`).
 
+### published database
+
+The databases of a shared build that are handed over to the users of the
+data: the [curated database](#curated-database) and the
+[site context](#site-context), or the
+[combined database](#combined-database) that holds both. The Vs30
+estimates and the [as-extracted database](#as-extracted-database) are
+not part of it. [What to hand
+over](tasks/run-a-sync-and-a-build.md#what-to-hand-over-and-what-never-leaves-the-group)
+lists each file.
+
+Also written as: `curated.db` and `site_context.db`, or `combined.db`.
+
 ### summary
 
 A table with one row for each record of the catalog, with or without
@@ -1041,6 +1055,24 @@ folder of NZGD is `<root>/nzgd/`: it holds the mirror, the archive,
 staging and the state.
 
 Also written as: `root` under `[source]` in `config.toml`.
+
+### data folder
+
+The folder of one source under the [root](#root): `<root>/nzgd/` for
+NZGD. It holds the mirror, the archive, staging and `state/`, with the
+sync's store, the catalog, the registry of ids, the lock and a folder for
+each run. The shared data folder is the one that the group's sync keeps,
+and that the shared builds read.
+
+Also written as: `<root>/nzgd/`; the sync's folder.
+
+### the owner
+
+The account that owns the shared data folder. It runs the sync and the
+shared builds, and only it writes in that folder. Another account may
+read the folder, and builds in [a workspace of its
+own](tasks/a-workspace-of-your-own.md). Of a file or a folder, its owner
+is the account that `ls -l` shows in its third column.
 
 ### mirror
 
