@@ -52,7 +52,9 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   it was first shared, to take personal details out of old versions of
   test files. Every commit but the first few got a new id; no file of the
   newest commit changed. The commits that the guides and the comments
-  cite are given by their new ids. Four builds had given ids before that
+  cite are given by their new ids, but for two that the text stored in
+  the databases names. That text, and the places that quote it, will
+  change in a commit of their own. Four builds had given ids before that
   day, and their build ids keep the old commit for good:
   [the page on ids](docs/methods/the-ids.md#four-builds-named-with-a-commit-that-the-repository-no-longer-holds)
   gives the commit that took the place of each. A database built before
