@@ -216,6 +216,10 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   which asked a person to move away the file that the next build needs. It
   now ends `Leave the option out to keep them. Start afresh only if the
   assignments of the last build are lost
+  (docs/tasks/run-a-sync-and-a-build.md).` Its neighbour, the refusal of
+  `gex index` where no location assignments are there, still offers
+  `--new-location-assignments`, and now ends `but only for data that has
+  no build yet, or if the assignments of the last build are lost
   (docs/tasks/run-a-sync-and-a-build.md).`
 - `gex build-db` and `gex restore-registry` refuse at once, before any
   work, in one line, a registry of ids that this account cannot write: the

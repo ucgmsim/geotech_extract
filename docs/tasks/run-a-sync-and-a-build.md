@@ -1126,7 +1126,10 @@ What to do: copy `location_assignments.csv.gz` from `$LAST` (step 8).
 If the file of the last build is lost, the only way left is to place
 every record anew from the boundary files. An old record may then get
 other place names than in the last build: say so when you hand the
-databases over. The option for it is `--new-location-assignments`.
+databases over. The option for it is `--new-location-assignments`. The
+message says so too: it names the option, but only for data that has no
+build yet, such as the practice workspace, or if the assignments of the
+last build are lost.
 
 #### `--new-location-assignments was given, but there are already location assignments at`
 

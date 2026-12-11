@@ -791,7 +791,9 @@ def _refuse_location_assignments_not_as_asked(
             f"there are no location assignments at {assignments}. To keep the "
             "assignments of an earlier build, copy its file there. To classify "
             "every record afresh from the boundary files, run `gex index` again "
-            "with --new-location-assignments."
+            "with --new-location-assignments, but only for data that has no build "
+            "yet, or if the assignments of the last build are lost "
+            "(docs/tasks/run-a-sync-and-a-build.md)."
         )
 
 

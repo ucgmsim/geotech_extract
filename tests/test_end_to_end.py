@@ -87,7 +87,9 @@ def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stag
         f"Error: there are no location assignments at {layout.location_assignments}. "
         "To keep the assignments of an earlier build, copy its file there. To "
         "classify every record afresh from the boundary files, run "
-        "`gex index` again with --new-location-assignments.\n"
+        "`gex index` again with --new-location-assignments, but only for data "
+        "that has no build yet, or if the assignments of the last build are "
+        "lost (docs/tasks/run-a-sync-and-a-build.md).\n"
     )
     assert not layout.location_assignments.exists()
     assert not layout.record_index.exists()
