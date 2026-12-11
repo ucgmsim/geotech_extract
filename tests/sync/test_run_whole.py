@@ -18,6 +18,7 @@ import csv
 import gzip
 import logging
 import os
+import re
 import shutil
 import sqlite3
 from collections import Counter
@@ -903,6 +904,83 @@ def _started_at(site: Site, run_id: int) -> str:
 def _deadline(site: Site, run_id: int) -> str:
     """The time until which the flag is taken for a run: its start and 24 hours."""
     return utc_text(utc_seconds(_started_at(site, run_id)) + DAY)
+
+
+RECOVER_RECIPE = (
+    Path(__file__).parents[2] / "docs" / "tasks" / "recover-a-stopped-sync.md"
+)
+"""The recipe whose sections the words of a stop at a plan name."""
+
+
+def _places_of_the_recipe(text: str) -> dict[str, str]:
+    """The text of each place of the recipe that a stop's words can name.
+
+    The box at the top: the lines of the block quote above section 1. A
+    section: from its heading (``## 2. ...``) to the next ``## ``. A step:
+    from ``4. `` at the start of a line of its section, above the section's
+    first ``### `` (the list of steps of a later heading is another), to the
+    next step or heading.
+    """
+    head, _, _ = text.partition("\n## 1. ")
+    places = {
+        "the box at the top": "\n".join(
+            line for line in head.splitlines() if line.startswith(">")
+        )
+    }
+    for part in re.split(r"^## ", text, flags=re.MULTILINE)[1:]:
+        if number := re.match(r"(\d+)\. ", part):
+            section = f"section {number.group(1)}"
+            places[section] = part
+            steps = part.split("\n### ")[0]
+            for step in re.finditer(
+                r"^(\d+)\. (.*?)(?=^\d+\. |^#{2,6} |\Z)",
+                steps,
+                flags=re.MULTILINE | re.DOTALL,
+            ):
+                places[f"{section}, step {step.group(1)}"] = step.group(2)
+    return places
+
+
+def test_each_place_of_the_recipe_that_a_stop_at_a_plan_names_holds_what_it_is_named_for(
+    tmp_path: Path,
+) -> None:
+    """The words of the stop are kept in report.txt and in the store.
+
+    So a section that moves in the recipe must not leave them naming another:
+    each place they name must still hold what they send the person there for.
+    """
+    site = _site(tmp_path)
+    _holding_101(site)
+    with pytest.raises(SyncStop) as raised:
+        site.run()
+    words = str(raised.value)
+    # What each place is named for, as the words say, and words that it holds.
+    named_for = {
+        "section 2": (
+            "the plan and its report: what each safeguard means",
+            ["### The run stopped at its plan: a safeguard", "#### `files to archive:"],
+        ),
+        "section 1, step 4": (
+            "the lines under Types: of gex sync status",
+            ["the lines under `Types:`"],
+        ),
+        "the box at the top": (
+            "when --abandon is right: the listing may be wrong",
+            ["right when the listing may be wrong", "`--abandon`"],
+        ),
+        "section 3": (
+            "what --allow-large-plan does",
+            ["--allow-large-plan", "makes the plan again from the same listing"],
+        ),
+    }
+    places = _places_of_the_recipe(RECOVER_RECIPE.read_text(encoding="utf-8"))
+
+    assert "docs/tasks/recover-a-stopped-sync.md" in words
+    named = set(re.findall(r"section \d+(?:, step \d+)?|the box at the top", words))
+    assert named == set(named_for), "a place named anew needs its check here"
+    for place, (what, held) in named_for.items():
+        for each in held:
+            assert each in places.get(place, ""), f"{place} no longer holds {what}"
 
 
 def test_a_plan_that_trips_a_safeguard_stops_at_its_plan_and_is_let_through(

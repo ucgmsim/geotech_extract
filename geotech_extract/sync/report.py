@@ -102,8 +102,8 @@ _WHY_NOT_FETCHED = (fetch.EVENT_NOT_FETCHED, apply_run.EVENT_FETCH_LOST)
 """The kinds of event that say why one file was not fetched."""
 _WHY_RECORD = (fetch.EVENT_NO_LINKS, apply_run.EVENT_RECORD_LEFT)
 """The kinds of event that say why no file of a record was fetched."""
-# The words of the head that section 1, step 3 of
-# docs/tasks/recover-a-stopped-sync.md has a person look for: never broken
+# The words of the head that step 3 of "When status cannot tell", in section 1
+# of docs/tasks/recover-a-stopped-sync.md, has a person look for: never broken
 # over two lines.
 _DONE = "ended as done"
 _UNDER_WAY = "is under way at phase"
