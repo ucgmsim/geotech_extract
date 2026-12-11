@@ -2347,7 +2347,8 @@ def build_databases(
     in the same way and with the same build id; it is not begun if the
     first fails. What a build killed outright left of the two under their
     temporary names (:func:`~geotech_extract.fileio.leftovers_of`) is
-    removed once the refusals that need no work have passed.
+    removed once the checks of the results, the rasters and the place of
+    the registry have passed, and before the registry is read.
 
     Parameters
     ----------

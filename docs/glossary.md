@@ -55,7 +55,8 @@ names of each value side by side.
   [cluster](#cluster),
   [rejected](#rejected), [emptied channel](#emptied-channel), [value
   conflict](#value-conflict), [combined database](#combined-database),
-  [published database](#published-database), [summary](#summary), [Vs30 estimate](#vs30-estimate), [report](#report),
+  [published database](#published-database), [summary](#summary),
+  [Vs30 estimate](#vs30-estimate), [report](#report),
   [data dictionary](#data-dictionary), [vocabulary](#vocabulary),
   [build_info](#build_info), [refused](#refused).
 - **The sync:** [sync](#sync), [root](#root), [data

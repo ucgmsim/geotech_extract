@@ -158,8 +158,11 @@ under Added.
     each does not know the record: `The group <group> of <path> is not
     read: <why>`, `Efficiency of <n> per cent in <path> is outside <low> to
     <high> and is not stored` and `Could not extract efficiency from
-    <path>: <why>`. The run recipe's search of the log of `gex extract`
-    leaves out the new words of the diameter.
+    <path>: <why>`. A fourth, `Record <n>: its AGS file could not be
+    mined (<error>)`, names the record, but the words of the error can
+    hold the path of the file, and they are shown as the error gives them.
+    The run recipe's search of the log of `gex extract` leaves out the new
+    words of the diameter.
   - The refusal of `gex build-db` of a velocity profile without all its
     readings ends `velocity_columns.csv and velocity_measurements.csv are
     not of one run: run gex extract --only velocity again.`, as the same
