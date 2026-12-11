@@ -35,9 +35,11 @@ Its maintainers are researchers who write Python now and then.
    stop and tell the person what it said. Each option is right in one case
    only:
    - `--first-build` begins a new registry of ids, which gives every
-     record and test a new id. It is right only where no registry exists
-     for the data yet, as in the practice workspace. The real data of NZGD
-     has one, under the sync's root. If `gex build-db` says none is there,
+     record and test a new id. It is right only where no registry was
+     ever made for these data: the practice workspace, a new set of data,
+     or the first build of part of NZGD with a new registry of its own
+     that `id_registry` names (never a copy of the shared registry). The
+     real data of NZGD has one, under the sync's root. If `gex build-db` says none is there,
      the registry is lost or `root` is wrong. Do not give the option, and
      do not copy an older copy of the registry into its place. Tell the
      person, and read [The registry of ids is

@@ -990,10 +990,12 @@ not printed.
 - **Never give a dangerous option to see what it does.** Each is right
   only in one case, which the glossary and the recipes name:
   - `--first-build` begins a new registry of ids, which gives every
-    record and test new ids. It is right only where no registry exists
-    for the data yet, as in the practice workspace
-    ([first build](glossary.md#first-build)). The real data of NZGD has
-    one, under the sync's root.
+    record and test new ids. It is right only where no registry was ever
+    made for these data: the practice workspace, a new set of data, or
+    the first build of part of NZGD with a new registry of its own that
+    `id_registry` names (never a copy of the shared registry; see [first
+    build](glossary.md#first-build)). The real data of NZGD has one,
+    under the sync's root.
   - `--allow-mass-retirement` lets a build go on when it would retire
     more than one in twenty of the ids of a kind: the tests it does not
     find leave its databases, and their ids are listed as retired. It is
