@@ -14,6 +14,17 @@
   a copy of its `results/`, `databases/` and `reports/`, and the Python of
   the environment where the package is installed.
 
+**In short.**
+
+- Keep a copy of the workspace's results, databases and reports (step 3).
+- Put the four names of the header as a combination in the workspace's
+  `config.toml` for a trial or for one workspace; put them in the
+  package's list, `geotech_extract/resources/defaults.toml`, once you know
+  that the names are right in NZGD's files (step 4).
+- Run `gex extract my-workspace --only cpt`, then `gex build-db my-workspace`
+  and `gex curate my-workspace` (steps 5 to 7).
+- Show what changed with `gex compare`, the copy first (step 8).
+
 **Where you work.** Work in a folder of your own, outside the folder of
 the repository, so that nothing you make on this page lands in the
 repository. A step that must run in the folder of the repository says so.
