@@ -852,8 +852,10 @@ def _first_sentence(words: str) -> str:
 
     A stop at the plan names, after its first sentence, the options that
     would carry the plan out or end the run (:data:`_DANGEROUS_OPTIONS`):
-    status never shows them, in its lines or its JSON. The report gives
-    the words whole, with what each option does.
+    status never shows them from a stop's words, in its lines or its JSON.
+    The report gives the words whole, with what each option does. (Status
+    names two of them in words of its own, in one case only: see
+    :data:`_DANGEROUS_OPTIONS`.)
 
     Parameters
     ----------

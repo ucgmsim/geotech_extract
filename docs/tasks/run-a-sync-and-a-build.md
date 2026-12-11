@@ -514,12 +514,15 @@ gex --version
 git -C /path/to/the/clone rev-parse --short HEAD
 ```
 
-   `gex --version` prints a version such as `0.0.1.dev693+gbac11254c`.
+   `gex --version` prints a version such as `0.0.1.dev1349+gdfb190cab`.
    The letters after `+g` are the start of the commit that was installed;
-   git prints the start of the commit of the clone. One of the two must be
-   the start of the other. If not, run uv sync --all-extras --dev in that
-   clone again. (`git_commit`, which each database stores too, is read
-   when the build runs, so it is right either way.)
+   git prints the start of the commit of the clone, here dfb190ca. One of
+   the two must be the start of the other, as here. If not, run
+   uv sync --all-extras --dev in that clone again. A date after the
+   commit, such as `.d20261211`, means that the clone had changes not
+   committed when it was installed: it is not part of the commit.
+   (`git_commit`, which each database stores too, is read when the build
+   runs, so it is right either way.)
 
    Then make the new workspace. Copy into it the configuration and
    the location assignments of the last build. A record keeps its place
