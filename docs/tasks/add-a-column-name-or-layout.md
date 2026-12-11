@@ -80,6 +80,17 @@ workspace, nothing else.
 
 On your own workspace, your records and numbers will differ.
 
+**Where you check.** Do the steps of this page on the practice workspace
+first. On the real data, do them only with the word of the person
+responsible for the databases, in a workspace whose `id_registry` names a
+copy of the registry of ids, as
+[A workspace of your own on the shared data](a-workspace-of-your-own.md)
+shows. There, `gex extract` reads files that hold personal data, and
+while it runs, for hours, a `gex sync run` is refused (rule 8 of
+[AGENTS.md](../../AGENTS.md)). The databases you build there are for this
+check: never hand them over. A build that numbers with the shared registry
+gives its ids for good.
+
 ## Steps
 
 ### 1. Find the sheet and the names in its header
@@ -586,13 +597,23 @@ value](trace-a-value.md). Before you paste these lines anywhere, run the
 command again with `--no-values`: it then prints no key that holds
 anything but whole numbers, such as those of `id_registry`.
 
+A combination in the package's list changes what every later build
+stores. That is rule 8 of [AGENTS.md](../../AGENTS.md): a decision of a
+person, an entry in [CHANGELOG.md](../../CHANGELOG.md), and a proof, this
+comparison. Read [A change that is meant to change what is
+stored](../changing-the-code.md#a-change-that-is-meant-to-change-what-is-stored).
+
 ## Before you hand the databases over
 
 The databases of a build say which commit of the package made them, in
 the column `git_commit` of the table `build_info`. After a change of the
 package, steps 5 to 7 alone give a build of mixed commits: the other
-stages' results were made by the commit before. Do this in the same
-workspace (a new workspace has no registry of ids):
+stages' results were made by the commit before. On the real data, hand
+over only databases built with the shared registry, as Part 2 of [Run a
+sync and a build](run-a-sync-and-a-build.md#part-2-build-the-databases)
+does; never those of a workspace of your own: their new ids are
+provisional. Elsewhere, do this in the same workspace, whose registry of
+ids numbered its builds:
 
 1. Commit the change, with a message that says what was added and why.
 2. Run every command from `gex index my-workspace` to
