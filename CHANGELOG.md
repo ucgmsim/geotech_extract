@@ -64,13 +64,20 @@ under Added.
 
 ### Changed
 
+- The data dictionary of each database names two commits of the package
+  by their times alone, where it named them by their ids too: in what it
+  says of `git_commit` in `build_info`, `curation_run` and `vs30_run`, the
+  words `from commit <id> (2026-12-04T21:31Z) on` are now `since its commit
+  of 2026-12-04T21:31Z`, and likewise for the commit of 2026-12-04T21:50Z.
+  The id of a commit does not outlive a history that is rewritten (the
+  next entry); its time does. Nothing else that a database holds changes:
+  a database built with this version differs from one built before it in
+  these descriptions, and in what records the build.
 - The history of this repository was rewritten on 11 December 2026, before
   it was first shared, to take personal details out of old versions of
   test files. Every commit but the first few got a new id; no file of the
   newest commit changed. The commits that the guides and the comments
-  cite are given by their new ids, but for two that the text stored in
-  the databases names. That text, and the places that quote it, will
-  change in a commit of their own. Four builds had given ids before that
+  cite are given by their new ids. Four builds had given ids before that
   day, and their build ids keep the old commit for good:
   [the page on ids](docs/methods/the-ids.md#four-builds-named-with-a-commit-that-the-repository-no-longer-holds)
   gives the commit that took the place of each. A database built before
@@ -1648,7 +1655,7 @@ under Added.
   commit alone, as if its code had made them. Where git cannot be asked
   whether the checkout has changes, the commit is `unknown`, as where it
   cannot be found. The data dictionary says what the mark means, from
-  which commit it is written (`aa495a1`, 2026-12-04T21:31Z), that a bare
+  which commit it is written (the commit of 2026-12-04T21:31Z), that a bare
   commit older than it says nothing of its checkout and that
   `package_version` does not tell which; of `vs30_estimates.db`, that its
   `build_info.git_commit` is the Vs30 run's own stamp.
@@ -1704,8 +1711,8 @@ under Added.
   checkout with changes (a stage extracted again after a fix), is built as
   before, and `build_info.git_commit` follows the build's commit with
   `(results not made by this commit)`, or `(uncommitted changes; results
-  not made by this commit)`, as the data dictionary says, from commit
-  `1d1552e` (2026-12-04T21:50Z) on. It named the build's commit alone.
+  not made by this commit)`, as the data dictionary says, from the commit
+  of 2026-12-04T21:50Z on. It named the build's commit alone.
 - `gex index` writes the record index, and the location assignments, with no
   time and no name in the gzip header, as the sync writes its catalog: the
   same content is the same file. Each `gex index` wrote another file of the

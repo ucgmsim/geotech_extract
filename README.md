@@ -1998,9 +1998,9 @@ another commit, or from a checkout with changes, as their statements say,
 `(results not made by this commit)` follows the commit of the build; both
 marks together are `(uncommitted changes; results not made by this
 commit)`. The statements in the workspace's `results/statements/` say which
-step was made by which. The package writes the first mark from commit
-aa495a1 (2026-12-04T21:31Z) on, the second from commit 1d1552e
-(2026-12-04T21:50Z): a bare commit older than these, as in any database
+step was made by which. The package writes the first mark since its
+commit of 2026-12-04T21:31Z, the second since its commit of
+2026-12-04T21:50Z: a bare commit older than these, as in any database
 built before then (its `built_at`; one curated or combined since among
 them), says nothing of its checkout. `package_version` does not tell which:
 it is fixed when the environment is installed. The `build_info`
