@@ -719,15 +719,70 @@ def test_water_rows_that_cannot_be_read_do_not_cost_a_file_its_other_data(
 
     monkeypatch.setattr(groundwater, "groundwater_level", fail)
 
-    with pytest.warns(
-        UserWarning,
-        match=r"Could not read the water readings of .*Borehole_7\.ags: two location",
-    ):
+    with pytest.warns(UserWarning, match="water readings") as caught:
         result = ags_miner.process_borehole(RECORD, ags_file, name, default_parameters)
 
+    assert _said(caught.list, "water readings") == (
+        f"Record {RECORD}: the water readings of its AGS file could not be read "
+        "(two location columns); the record gets no groundwater depth from it"
+    )
     assert _depths(result.report) == [1.5, 3.0]
     assert result.report.measured_gwl_m is None
     assert result.groundwater_rows == []
+
+
+def test_an_error_of_the_water_readings_that_names_the_file_is_said_without_it(
+    tmp_path: Path,
+    default_parameters: BoreholeParameters,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file's name can hold a person's name: the warning says "the file"."""
+    ags_file = synthetic.write_water_ags(tmp_path / "Made Up Name 7.ags")
+
+    def fail(*arguments: object) -> None:
+        raise ValueError(f"cannot read {ags_file}, nor {ags_file.name} alone")
+
+    monkeypatch.setattr(groundwater, "groundwater_level", fail)
+
+    with pytest.warns(UserWarning, match="water readings") as caught:
+        ags_miner.process_borehole(
+            RECORD, ags_file, _naming("BH01"), default_parameters
+        )
+
+    said = _said(caught.list, "water readings")
+    assert "(cannot read the file, nor the file alone)" in said
+    assert ags_file.name not in said
+    assert str(tmp_path) not in said
+
+
+def test_a_file_without_a_diameter_says_so_by_the_record_and_names_no_file(
+    tmp_path: Path, default_parameters: BoreholeParameters
+) -> None:
+    """The warning goes to the screen and the log: it names the record alone."""
+    ags_file = synthetic.write_spt_ags(
+        tmp_path / "Made Up Name 7.ags", [("1.50", "", "17", "17", "", *[""] * 12)]
+    )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ags_miner.process_borehole(
+            RECORD, ags_file, _naming("BH01"), default_parameters
+        )
+
+    assert _said(caught, "gives no diameter") == (
+        f"Record {RECORD}: its AGS file gives no diameter of the record's hole "
+        "(no HDIA_DIAM that is a number other than 0)"
+    )
+    assert _said(caught, "gives no casing diameter") == (
+        f"Record {RECORD}: its AGS file gives no casing diameter of the record's "
+        "hole (no CDIA_DIAM that is a number other than 0)"
+    )
+    assert not [
+        warning
+        for warning in caught
+        if ags_file.name in str(warning.message)
+        or str(tmp_path) in str(warning.message)
+    ]
 
 
 def test_an_efficiency_of_a_few_percent_in_an_ags_file_is_not_stored(

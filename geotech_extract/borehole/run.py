@@ -3,7 +3,7 @@
 The records whose type is listed in ``record_types`` of
 ``[parameters.borehole]`` are mined. Of each record, one AGS file is mined
 (:func:`ags_file_to_mine`), and every PDF file (:func:`pdf_files_to_mine`).
-An AGS file that is left out is named in a warning. The record index gives
+The AGS files that are left out are counted in a warning. The record index gives
 the name of each borehole and the depth at which it ends: the PDF miner uses
 them to tell the record's log from others, and to bound the parts of a log
 split over several files.
@@ -150,8 +150,8 @@ def mine_boreholes(
     every PDF file of the record (see :func:`pdf_files_to_mine`, which says
     what the reader of the logs can and cannot tell apart); the record's
     PDF report is the largest report of those files, with the further parts
-    of a log split over several files joined to it. Each AGS file that is
-    left out is named in a warning. Each report is written to a file of its
+    of a log split over several files joined to it. The AGS files that are
+    left out are counted in a warning. Each report is written to a file of its
     own in the folder of the results, and nothing else holds what was
     mined: the databases are built from those files.
 
@@ -217,13 +217,22 @@ def mine_boreholes(
         if ags_file is None:
             continue
         ags_files.append((nzgd_id, ags_file, investigations.get(nzgd_id)))
-        for left_out in available_files:
-            if left_out.suffix.lower() == suffixes.AGS and left_out != ags_file:
-                warnings.warn(
-                    f"AGS file not mined: {left_out.name} "
-                    f"(record {nzgd_id} is mined from {ags_file.name})",
-                    stacklevel=2,
-                )
+        # The files left out are counted, so that none is left out unseen.
+        # The warning goes to the screen and the log: a file's name can hold
+        # a person's name or an address, so it names none.
+        left_out = [
+            entry
+            for entry in available_files
+            if entry.suffix.lower() == suffixes.AGS and entry != ags_file
+        ]
+        if left_out:
+            warnings.warn(
+                f"record {nzgd_id}: AGS files of the record that are not mined, "
+                f"since a record is mined from one alone: {len(left_out)}; the "
+                "extraction status, all_spt_ags_extraction_status.csv, names the "
+                "one that is",
+                stacklevel=2,
+            )
 
     ags_miner.mine_borehole_log(
         ags_files,

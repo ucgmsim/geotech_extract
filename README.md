@@ -454,7 +454,8 @@ borehole that was mined, with whether it was adopted or why it was not; its
 `usable_readings` and `usable_spread_m` columns show which boreholes have
 several readings and how far apart they are. One AGS file is mined for a
 record, the one named for it; the result of the record says which, and
-a warning names each AGS file that was left out.
+a warning counts the AGS files of the record that were left out (it names
+no file, since a file's name can hold a person's name).
 An SPT that an AGS file gives only as the blows of each increment
 (`ISPT_INC1` to `ISPT_INC6`) is given the blows of its main drive
 (`ISPT_MAIN`): the seating drive is the first 150 mm of penetration and the
@@ -606,8 +607,9 @@ further part of the same log and is added to the report, unless it starts
 below the depth at which the index says the borehole ends (`FinalDepth`);
 the report's `source_file` then names every file it is made of, separated
 by `; `. A copy of the log, another version of it or another log over the
-same depths is left out, and a file that is left out although it holds
-readings or soil layers the report does not is named in a warning.
+same depths is left out, and a warning counts the files of a record that
+are left out although they hold readings or soil layers the report does
+not (it names no file, since a file's name can hold a person's name).
 
 A PDF log is a drawing: the depth of a test or of a layer is where it stands
 on its page. Each page is read against its own depth scale: the numbers

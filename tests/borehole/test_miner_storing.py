@@ -380,7 +380,7 @@ def test_a_file_that_gives_nothing_is_not_stored_and_is_in_the_report_of_the_pag
     )
 
 
-def test_a_file_left_out_is_named_where_it_holds_a_row_the_report_does_not(
+def test_a_file_left_out_is_counted_where_it_holds_a_row_the_report_does_not(
     store: Store,
 ) -> None:
     stored = store(
@@ -399,9 +399,11 @@ def test_a_file_left_out_is_named_where_it_holds_a_row_the_report_does_not(
 
     assert stored.source() == "a.pdf"
     assert stored.warnings == [
-        f"PDF file not stored: {name} holds readings or soil layers that the "
-        "report of borehole 9, from a.pdf, does not"
-        for name in ("c.pdf", "d.pdf")
+        (
+            "record 9: PDF logs of the record that are not stored, though each "
+            "holds readings or soil layers that its stored report does not: 2; "
+            "the report of the pages, pdf_pages.csv, names its PDF files"
+        )
     ]
 
 

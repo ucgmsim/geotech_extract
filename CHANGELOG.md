@@ -134,6 +134,32 @@ under Added.
     `No such file or directory`, since it writes a name with a quote, a
     backslash, a tab or a byte that is not UTF-8 in another form. The note
     in `pdf_pages.csv` is as before.
+  - Five more warnings of the borehole stage of `gex extract` name the
+    record and no longer the file, for the same reason. `No diameter data
+    found in <path>` is now `Record <n>: its AGS file gives no diameter of
+    the record's hole (no HDIA_DIAM that is a number other than 0)`, and
+    `No casing diameter data found in <path>` is `Record <n>: its AGS file
+    gives no casing diameter of the record's hole (no CDIA_DIAM that is a
+    number other than 0)`. `Could not read the water readings of <path>:
+    <why>` is `Record <n>: the water readings of its AGS file could not be
+    read (<why>); the record gets no groundwater depth from it`, where
+    `<why>` says `the file` for the path or the name. `AGS file not mined:
+    <name> (record <n> is mined from <name>)`, one for each file, is one
+    warning for the record: `record <n>: AGS files of the record that are
+    not mined, since a record is mined from one alone: <count>; the
+    extraction status, all_spt_ags_extraction_status.csv, names the one
+    that is`. `PDF file not stored: <name> holds readings or soil layers
+    that the report of borehole <n>, from <name>, does not`, one for each
+    file, is one warning for the record: `record <n>: PDF logs of the
+    record that are not stored, though each holds readings or soil layers
+    that its stored report does not: <count>; the report of the pages,
+    pdf_pages.csv, names its PDF files`. Three warnings of the same stage
+    still name the path of the AGS file, since the function that gives
+    each does not know the record: `The group <group> of <path> is not
+    read: <why>`, `Efficiency of <n> per cent in <path> is outside <low> to
+    <high> and is not stored` and `Could not extract efficiency from
+    <path>: <why>`. The run recipe's search of the log of `gex extract`
+    leaves out the new words of the diameter.
   - The refusal of `gex build-db` of a velocity profile without all its
     readings ends `velocity_columns.csv and velocity_measurements.csv are
     not of one run: run gex extract --only velocity again.`, as the same

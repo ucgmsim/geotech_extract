@@ -808,7 +808,10 @@ def _filter_by_investigation(
         if matched and unique_loca_ids[0].upper() == matched.strip().upper():
             return df
 
-    # Use the matched hole from diagnostics
+    # The record's hole was found once for the whole file, by its
+    # investigation name among the holes that the SPTs and geology name
+    # (diagnostics). Every group is read for that one hole, so that the
+    # groups of one file agree on which borehole is the record's.
     matched_loca_id = diagnostics.matched_loca_id
 
     # If no match was found in InvestigationId, return empty DataFrame
@@ -1210,13 +1213,21 @@ def process_borehole(
     # for a telescoped borehole). For SPT correction, the diameter at the test
     # depth matters. Grabbing the first parseable value (typically the top-of-hole
     # diameter) is a known simplification.
+    # These warnings go to the screen and the log. A file's name can hold a
+    # person's name or an address, so they name the record, not the file.
     diameter = _first_diameter(tables, "HDIA", investigation_id, diagnostics)
     if diameter is None:
-        warnings.warn(f"No diameter data found in {report}")
+        warnings.warn(
+            f"Record {borehole_id}: its AGS file gives no diameter of the record's "
+            "hole (no HDIA_DIAM that is a number other than 0)"
+        )
 
     casing_diameter = _first_diameter(tables, "CDIA", investigation_id, diagnostics)
     if casing_diameter is None:
-        warnings.warn(f"No casing diameter data found in {report}")
+        warnings.warn(
+            f"Record {borehole_id}: its AGS file gives no casing diameter of the "
+            "record's hole (no CDIA_DIAM that is a number other than 0)"
+        )
 
     # The water readings of the record's own borehole, and the one adopted as
     # its groundwater depth. The rows are picked without the matching
@@ -1233,7 +1244,13 @@ def process_borehole(
     except Exception as e:
         # A file keeps what else is mined from it when its water rows cannot
         # be read; it gets no groundwater depth and no rows in the report.
-        warnings.warn(f"Could not read the water readings of {report}: {e}")
+        # The words of the error say "the file" where they name it.
+        printed = str(e).replace(str(report), "the file")
+        printed = printed.replace(report.name, "the file")
+        warnings.warn(
+            f"Record {borehole_id}: the water readings of its AGS file could not "
+            f"be read ({printed}); the record gets no groundwater depth from it"
+        )
         groundwater_level = groundwater.GroundwaterLevel(None, [])
 
     efficiency = _hammer_efficiency(

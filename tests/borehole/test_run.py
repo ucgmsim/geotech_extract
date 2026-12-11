@@ -177,18 +177,23 @@ def test_a_stray_copy_of_another_records_file_is_not_mined(
     synthetic.write_water_ags(folder / "Borehole_77_AGS01.ags")
     synthetic.write_water_ags(folder / "Borehole_1_AGS01.ags")
 
-    # A file that is left out is named, so that it is not left out unseen.
+    # The files left out are counted, so that they are not left out unseen.
+    # A file's name can hold a person's name, and the warning goes to the
+    # screen and the log: it names none.
     with pytest.warns(UserWarning, match="not mined") as caught:
         _mine(workspace, default_parameters)
 
-    left_out = sorted(
+    left_out = [
         str(warning.message)
         for warning in caught
         if "not mined" in str(warning.message)
-    )
-    assert [message.split(": ")[1] for message in left_out] == [
-        "Borehole_1_AGS01.ags (record 7 is mined from Borehole_7_AGS01.ags)",
-        "Borehole_77_AGS01.ags (record 7 is mined from Borehole_7_AGS01.ags)",
+    ]
+    assert left_out == [
+        (
+            f"record {AGS_BOREHOLE}: AGS files of the record that are not mined, "
+            "since a record is mined from one alone: 2; the extraction status, "
+            "all_spt_ags_extraction_status.csv, names the one that is"
+        )
     ]
 
     assert _mined_ags_files(workspace) == [(AGS_BOREHOLE, "Borehole_7_AGS01.ags")]

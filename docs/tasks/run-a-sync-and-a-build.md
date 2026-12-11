@@ -590,9 +590,9 @@ nohup bash -c 'gex extract "$1"; echo "ended with status $?"' _ "$NEW" > "$NEW/l
      `Cannot set gray non-stroke color`;
    - some fifteen thousand Python warnings, lines with
      `WARNING py.warnings`, each followed by the line of code that gave
-     it. Most of them are `No diameter data found in`, from the package,
-     or `Data Validation extension is not supported`, from openpyxl, the
-     library that reads workbooks;
+     it. Most of them are `its AGS file gives no diameter`, from the
+     package, or `Data Validation extension is not supported`, from
+     openpyxl, the library that reads workbooks;
    - about ten lines with `ERROR python_ags4`, from the library that reads
      AGS files.
 
@@ -628,15 +628,15 @@ grep -a -E 'geotech_extract(\.|/[a-z_/]+\.py:)' "$NEW/logs/extract.log" | less -
    then where in the package it was written: the name of a module, such
    as geotech_extract.cpt.supplemental_record, or, for a Python warning,
    py.warnings, then the file of the package and the line in it, such
-   as geotech_extract/borehole/ags_miner.py:2612.
+   as geotech_extract/borehole/ags_miner.py:2629.
 
    On the real data this finds some thirteen thousand lines, nearly all
-   `No diameter data found in`: an AGS file that gives no diameter of the
-   record's hole (no `HDIA_DIAM` that is a number other than 0). To see
-   the others, nine in December 2026, leave those out:
+   `its AGS file gives no diameter`: an AGS file that gives no diameter of
+   the record's hole (no `HDIA_DIAM` that is a number other than 0). To
+   see the others, nine in December 2026, leave those out:
 
 ```bash
-grep -a -E 'geotech_extract(\.|/[a-z_/]+\.py:)' "$NEW/logs/extract.log" | grep -a -v 'No diameter data found in' | less -S
+grep -a -E 'geotech_extract(\.|/[a-z_/]+\.py:)' "$NEW/logs/extract.log" | grep -a -v 'its AGS file gives no diameter' | less -S
 ```
 
    Of a failure, the search finds little: not the line `Error: ...` of a

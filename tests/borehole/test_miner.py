@@ -337,7 +337,7 @@ def _warnings_about_files_not_stored(
     ]
 
 
-def test_a_file_left_out_with_readings_of_its_own_is_named_in_a_warning(
+def test_a_file_left_out_with_readings_of_its_own_is_counted_in_a_warning(
     tmp_path: Path,
     default_parameters: BoreholeParameters,
 ) -> None:
@@ -363,11 +363,13 @@ def test_a_file_left_out_with_readings_of_its_own_is_named_in_a_warning(
 
     messages = _warnings_about_files_not_stored(files, results_dir, default_parameters)
 
+    # A file's name can hold a person's name, and the warning goes to the
+    # screen and the log: it names the record, and counts the files.
     assert messages == [
         (
-            "PDF file not stored: Borehole_9_Rep01.pdf holds readings or soil "
-            "layers that the report of borehole 9, from Borehole_9_Rep02.pdf, "
-            "does not"
+            "record 9: PDF logs of the record that are not stored, though each "
+            "holds readings or soil layers that its stored report does not: 1; "
+            "the report of the pages, pdf_pages.csv, names its PDF files"
         )
     ]
 

@@ -694,8 +694,8 @@ def reports_to_store(
         order of their depths, the other values of its first-chosen file,
         and all the file names as its source file. A report without a
         hammer efficiency takes that of another part, or of a file of the
-        borehole that gives nothing else. Each file left out that holds a
-        reading or a soil layer the report does not is named in a warning.
+        borehole that gives nothing else. The files left out that hold a
+        reading or a soil layer the report does not are counted in a warning.
     """
     by_borehole: dict[int, list[PdfReport]] = {}
     for report in reports:
@@ -811,13 +811,21 @@ def _one_report(reports: list[PdfReport], final_depth: float | None) -> PdfRepor
     if _missing(stored.efficiency):
         stored = _with_the_efficiency_of_another_file(stored, members, largest_first)
     used = set(stored.file_name.split("; "))
-    for report in largest_first:
-        if report.file_name not in used and _rows(report) - _rows(stored):
-            warnings.warn(
-                f"PDF file not stored: {report.file_name} holds readings "
-                f"or soil layers that the report of borehole {first.record}, "
-                f"from {stored.file_name}, does not"
-            )
+    # The files left out that hold rows of their own are counted. The warning
+    # goes to the screen and the log: a file's name can hold a person's name
+    # or an address, so it names none.
+    left_out = [
+        report
+        for report in largest_first
+        if report.file_name not in used and _rows(report) - _rows(stored)
+    ]
+    if left_out:
+        warnings.warn(
+            f"record {first.record}: PDF logs of the record that are not stored, "
+            "though each holds readings or soil layers that its stored report "
+            f"does not: {len(left_out)}; the report of the pages, pdf_pages.csv, "
+            "names its PDF files"
+        )
     return stored
 
 
