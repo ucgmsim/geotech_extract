@@ -1606,7 +1606,11 @@ does not bring on. It holds the source's lock shared for an instant,
 without waiting, to learn whether a command holds it alone, and writes
 nothing else, but in the one case below. So an account that may read the
 source's folder but not write in it can give it, and it does not refuse a
-folder another account owns, as the other `gex sync` commands do. While a
+folder another account owns, as the other `gex sync` commands do. A
+`gex sync` command given in the instant that status holds the lock is
+refused, in one line that says the lock is `held by a process that left no
+note`: so a program that runs the sync asks status before it gives the
+run, not at the same time. While a
 `gex sync` command holds the source's lock alone, it says so at once,
 naming the command, and does not read the store, which that command is
 writing. The one case: a command cut off in the middle of a write (a kill,
