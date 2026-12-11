@@ -178,6 +178,11 @@ too, in `measured_gwl_kind` and `assumed_gwl_kind`. In `value_source`, a
 test is named by `test_kind` (`cpt`, `borehole` or `dilatometer`) and
 `test_id` (its `cpt_id`, `borehole_id` or `dilatometer_id`).
 
+The worked example below is the practice workspace's own sounding,
+20000001 of record 1: the blocks shown are what the practice workspace
+gives. For your own value, run each query on your databases, then open
+the file at the cell that the query names and look at the cell yourself.
+
 This query gives every finding that gave a value to the sounding
 20000001:
 
@@ -233,6 +238,12 @@ of it (at most three columns to the right), in the cell under it, or in
 the same cell after the label (`Predrill: 1.2 m`). Look there for
 `value_as_written`. In the example, cell B2 holds `1.5`.
 
+**A labelled number.** A number beside its label, as in the example, is
+read by `geotech_extract/cpt/supplemental.py::_Reader._read_label`, which
+finds the cells where the value may stand. `_Reader._read_value` reads the
+cell as a number, and `_Reader._add_level` keeps a groundwater level as a
+finding, with its kind and its note.
+
 **A value read from words.** Under a label of free text, such as
 `Remarks` or `Notes`, the value was read from the words of a text: a
 termination reason, a groundwater level, or a predrill depth written in a
@@ -268,7 +279,12 @@ and no column.
   when `gex extract my-workspace` reads the sheet: one of the best rank
   (a groundwater level by its kind, below; a predrill depth that is not 0
   before a 0), and of those, the first in the sheet. Its docstring gives
-  the whole rule. Curation can change the choice: see section 9.
+  the whole rule. The value chosen for each sheet is written to
+  `results/supplemental_values/cpt_supplemental_values.csv`.
+  `gex build-db` puts it in the row of `cpt`
+  (`geotech_extract/db/soundings.py::load`), and links it to its finding
+  in `value_source` (`geotech_extract/db/findings.py::load_cpt`).
+  Curation can change the choice: see section 9.
 - **The kind** says which column the value can go to. The groundwater
   level is chosen only among `measured`, `derived` and `stated` findings,
   in that order. An `estimated` or `assumed` finding never becomes the
@@ -287,7 +303,9 @@ and no column.
 - **The label** of a CPT file or a dilatometer file must be listed. Write
   `label_as_written` in lower case, without a closing colon
   (`water level (m)`), and search for it in
-  `geotech_extract/cpt/supplemental_labels.py::LABELS`. Its entry says
+  `geotech_extract/cpt/supplemental_labels.py::LABELS`. A unit in brackets
+  after the label is part of it: `water level (m)` is listed apart from
+  `water level`. Its entry says
   where the value may stand, the kind of the label, and its unit. The
   class `geotech_extract/cpt/supplemental_labels.py::Label` explains each
   part of an entry.
