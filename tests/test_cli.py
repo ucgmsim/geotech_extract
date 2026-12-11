@@ -1348,6 +1348,40 @@ def test_the_help_of_first_build_says_never_to_give_it_because_no_registry_is_th
     assert "no registry is there yet" not in words
 
 
+def test_the_help_of_new_location_assignments_says_it_is_not_a_choice_equal_to_a_copy() -> (
+    None
+):
+    """Only for data with no build yet: else the next build needs the old file."""
+    words = _help("index")
+
+    assert (
+        "Only for data that has no build yet, or if the location assignments of "
+        "the last build are lost: otherwise copy location_assignments.csv.gz of "
+        "the last build into the workspace." in words
+    )
+    assert "Needed for the first build" not in words
+
+
+def test_the_help_of_allow_mass_retirement_says_when_it_is_right() -> None:
+    words = _help("build-db")
+
+    assert "It is right only when those tests have truly left the source." in words
+
+
+def test_the_help_of_allow_large_plan_says_when_it_is_right_and_raises_no_limit() -> (
+    None
+):
+    """A limit is changed only with the word of the person responsible."""
+    words = _help("sync", "run")
+
+    assert (
+        "It is right only once a person has read every action of the plan, in "
+        "its plan.tsv." in words
+    )
+    assert "raise max_records_gone" not in words
+    assert "this flag does not let it through" in words
+
+
 def test_the_help_of_gex_sync_says_what_a_run_does() -> None:
     words = _help("sync")
 

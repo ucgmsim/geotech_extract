@@ -458,9 +458,11 @@ def index(
         bool,
         typer.Option(
             "--new-location-assignments",
-            help="Start this workspace's location assignments, classifying every "
-            "record from the boundary files. Needed for the first build in a "
-            "workspace that was not given the assignments of an earlier one.",
+            help="Begin this workspace's location assignments: give every record "
+            "its place names anew from the boundary files. Only for data that "
+            "has no build yet, or if the location assignments of the last build "
+            "are lost: otherwise copy location_assignments.csv.gz of the last "
+            "build into the workspace.",
         ),
     ] = False,
 ) -> None:
@@ -600,9 +602,10 @@ def build_db(
         typer.Option(
             "--allow-mass-retirement",
             help="Let the build retire more than one in twenty of the ids of a "
-            "kind that the last build held. It is refused otherwise, because so "
-            "many readings gone at once mean extraction results that are not "
-            "whole.",
+            "kind that the last build held: the tests it does not find leave its "
+            "databases. It is refused otherwise, because so many readings gone at "
+            "once mean extraction results that are not whole. It is right only "
+            "when those tests have truly left the source.",
         ),
     ] = False,
 ) -> None:
@@ -906,10 +909,12 @@ def sync_run_command(
             "record is listed, a held file lost without a copy, more files to "
             "fetch than max_fetched_files, less room on the disk than twice the "
             "bytes to fetch, and known records missing from the listing that "
-            "still answer when asked for directly (kept as known). And more "
-            "known records missing from the listing than max_records_gone end "
-            "the run before any is asked for: raise max_records_gone to have "
-            "them asked. With --plan-only the flag changes nothing.",
+            "still answer when asked for directly (kept as known). It is right "
+            "only once a person has read every action of the plan, in its "
+            "plan.tsv. A run with more known records missing from the listing "
+            "than max_records_gone ends before any is asked for, and this flag "
+            "does not let it through (Recover a stopped sync, in docs/tasks/, "
+            "says what to do). With --plan-only the flag changes nothing.",
         ),
     ] = False,
     abandon: Annotated[

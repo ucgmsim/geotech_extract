@@ -166,10 +166,12 @@ each name as the boundary file writes it, and
 keeps them in `location_assignments.csv.gz` in the workspace root. A record
 that has names in that file keeps them; only new records, and records that
 the file holds with no name at all, are classified from the boundary files. A workspace therefore has to be told where its
-assignments come from before its first `gex index`: either copy the file of
-an earlier workspace into the new one, or run
-`gex index my-workspace --new-location-assignments` to classify every record
-afresh. Without one or the other the command stops and says so.
+assignments come from before its first `gex index`. Copy
+`location_assignments.csv.gz` of the last build into the new workspace.
+Only for data that has no build yet, or if the location assignments of the
+last build are lost, run `gex index my-workspace --new-location-assignments`
+instead, to classify every record afresh. Without one or the other the
+command stops and says so.
 
 A record's place is the latitude and longitude that the catalog lists. Where
 the catalog gives 0 for both, as NZGD does for the records made since

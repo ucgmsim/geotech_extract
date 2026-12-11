@@ -222,7 +222,20 @@ rule and its numbers. Changes of the commands, the sync and the code alone are l
   `gex index` where no location assignments are there, still offers
   `--new-location-assignments`, and now ends `but only for data that has
   no build yet, or if the assignments of the last build are lost
-  (docs/tasks/run-a-sync-and-a-build.md).`
+  (docs/tasks/run-a-sync-and-a-build.md).` The help of
+  `--new-location-assignments` says so too: `Only for data that has no
+  build yet, or if the location assignments of the last build are lost:
+  otherwise copy location_assignments.csv.gz of the last build into the
+  workspace.` It said `Needed for the first build in a workspace that was
+  not given the assignments of an earlier one`, as if the option and a
+  copy were equal choices. The help of `--allow-mass-retirement` of
+  `gex build-db` now ends `It is right only when those tests have truly
+  left the source.`, and that of `--allow-large-plan` of `gex sync run`
+  says `It is right only once a person has read every action of the
+  plan, in its plan.tsv.` The second no longer says `raise
+  max_records_gone to have them asked`, since a limit is changed only
+  with the word of the person responsible: it says that the flag does not
+  let such a run through, and names the recover recipe.
 - `gex build-db` and `gex restore-registry` refuse at once, before any
   work, in one line, a registry of ids that this account cannot write: the
   registry, its folder, its lock or the folder of its lock's notes, of
