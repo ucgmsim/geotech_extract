@@ -137,6 +137,23 @@ start of your words in this list:
   the ETag of an answer), `geotech_extract/sync/blobs.py::_Call.take_another_status`
   (a status that is not the blob) and
   `geotech_extract/sync/blobs.py::Blobs._begin` (the start of a download).
+- `GET <host>: the link's host is not a standard address of Azure Blob
+  Storage on port 443`, with the host only: the run stopped, because the
+  API gave a link to a host that is not of the form
+  `<account>.blob.core.windows.net`. No request was sent to that host.
+  Either NZGD moved its file store, or an answer of the API is wrong.
+  Every next `gex sync run` stops at the same link until it is mended. Do
+  this:
+  1. Ask NZGD whether its file store has moved, and to which host. Keep
+     the link private: it holds a signature. The host in the words is
+     safe to quote.
+  2. Change the pattern `geotech_extract/sync/blobs.py::_FILE_STORE` only
+     for a host that NZGD confirms. Add a test for a first link and one
+     for a renewed link (see `test_only_the_file_store_is_contacted` in
+     `tests/sync/test_blobs.py`), and an entry in `CHANGELOG.md`.
+  3. If NZGD says the host is wrong, tell NZGD, and do not change the
+     pattern.
+  Read by `geotech_extract/sync/blobs.py::_Call._check`.
 
 A record of the listing must give the 26 fields of
 `geotech_extract/catalog_columns.py::CATALOG_FIELDS`, and `Files` as a

@@ -1302,6 +1302,35 @@ class _Slow:
         self.time.now += 301
 
 
+class _OnAnotherHost:
+    """Links of a host that is not the file store's."""
+
+    def link(self, record_id: int, file_id: str) -> str:
+        return f"https://elsewhere.invalid/files/{record_id}/{file_id}?sig=x"
+
+
+def test_a_link_to_a_host_that_is_not_the_file_store_stops_a_verify(  # [link]
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    site.holds(1, (11, "a.xls"))
+    site.nzgd.blobs = _OnAnotherHost()
+
+    with pytest.raises(SyncStop, match="not a standard address of Azure") as raised:
+        site.verify()
+
+    assert str(raised.value).startswith("HEAD elsewhere.invalid: ")
+    assert "sig=" not in str(raised.value)
+    assert site.files.requests == []
+    ((_, kind, phase, _),) = site.runs()
+    assert kind == model.KIND_VERIFY
+    assert phase != model.DONE
+    # The next call stops at the same link.
+    with pytest.raises(SyncStop, match="not a standard address of Azure"):
+        site.verify()
+    assert site.files.requests == []
+
+
 def test_nothing_written_holds_a_link_or_the_key(  # [link]
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

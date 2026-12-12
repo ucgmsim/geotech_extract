@@ -1722,3 +1722,26 @@ def test_a_download_is_noted_as_fetched_by_its_own_fields_and_a_time() -> None:
     assert [field.name for field in dataclasses.fields(Downloaded)] == [
         field.name for field in dataclasses.fields(Fetched)
     ][:-1]
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("host", ["other.invalid", f"{HOST}:8443", f"{HOST}.invalid"])
+@pytest.mark.parametrize("renewed", [False, True])
+def test_only_the_file_store_is_contacted(
+    method: str, host: str, renewed: bool, part: Path
+) -> None:
+    time, files = _made()
+    other = SignedLink(f"https://{host}/document?sig={SIGNATURE}")
+    if renewed:
+        files.answer(1, 403)
+    first = _link(files) if renewed else other
+    with pytest.raises(SyncStop, match="not a standard address of Azure") as refusal:
+        _ask(method, make_blobs(files, time), first, part, lambda: other)
+    assert len(files.requests) == int(renewed)
+    assert str(refusal.value).startswith(f"{method} {host}: ")
+    assert "port 443" in str(refusal.value)
+    assert "no request was sent to it" in str(refusal.value)
+    assert "docs/tasks/adapt-to-an-api-change.md" in str(refusal.value)
+    assert SIGNATURE not in str(refusal.value)
+    assert "/document" not in str(refusal.value)
+    assert not part.exists()

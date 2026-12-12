@@ -32,6 +32,14 @@ below): it is that file's failure, not the server's. A link that names
 the API's own host (``api.nzgd.org.nz``, whatever its case and port) is a
 :class:`BlobError` too, and does not count either: a request there would
 not be counted by the API's limiter, so it is not made.
+Last, the host must have the form of Azure Blob Storage's standard
+address, ``<account>.blob.core.windows.net``, on port 443 or none
+(``_FILE_STORE``). A link to any other host is a plain
+:class:`~geotech_extract.sync.errors.SyncStop`, raised before any request
+to that host: the run stops for a person, and every next call stops at the
+same link until the cause is mended. It is a stop and not a file's failure
+because, if NZGD moved its file store, every link would fail, and giving up
+thousands of files one by one would hide it.
 
 What an answer means, to either:
 
@@ -52,9 +60,10 @@ What an answer means, to either:
   always fails is given up: not fetched, or left unchecked. The tenth
   failure in a row of a :class:`Blobs`, over all its calls, is
   :class:`~geotech_extract.sync.errors.FailuresInARow`: the file store is
-  down. It is the only stop that this file raises. One call gives its file
-  up at the fifth failure, so, when every request fails, this stop comes at
-  the latest in the second file. The failures in a row end at an answer had
+  down. This file raises two stops: this one, and the stop at a link to a
+  host that is not the file store's (above). One call gives its file up at
+  the fifth failure, so, when every request fails, this stop comes at the
+  latest in the second file. The failures in a row end at an answer had
   whole: a HEAD's 200, a download's 200 or 206 read to its end, a 404.
 - Any other status is :class:`BlobError`.
 
@@ -85,6 +94,7 @@ other.
 import base64
 import hashlib
 import logging
+import re
 import shutil
 import time
 from collections.abc import Callable, Mapping
@@ -93,6 +103,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from geotech_extract.sync.backoff import FailureRow
+from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.links import SignedLink
 from geotech_extract.sync.part import Part
 from geotech_extract.sync.transport import (
@@ -120,6 +131,16 @@ _MOST_CHANGES = 2
 """In one download, the second change of the blob gives its file up. Why:
 set by hand when the sync was built (December 2026); no study is
 recorded."""
+_FILE_STORE = re.compile(r"[a-z0-9]{3,24}\.blob\.core\.windows\.net(?::443)?")
+"""The host of a link to a blob, in lower case, must match this whole: the
+standard address of Azure Blob Storage, ``<account>.blob.core.windows.net``,
+with port 443 or none. Why: the link comes from NZGD's API, and the sync
+asks the host it names; a wrong or hostile answer could send this computer
+to any host, also one inside the group's network. On 12 December 2026 the
+files of 109 records, of all 35 record types, from the oldest to the newest
+of each, were asked of NZGD: their 159 links named one host, of this form,
+with no port. It does not prove that a file is NZGD's: any storage account
+of Azure fits the form. It limits where this computer sends a request."""
 _API_HOST = urlsplit(BASE_URL).hostname or ""
 """The host of NZGD's API. A link to a blob must not name it: only the API's
 client asks that host, and its limiter counts every request there."""
@@ -258,7 +279,9 @@ class _Call:
 
         Such a link would fail as no answer every time, and the tenth would
         stop the run at the same file each time: it is this file's failure,
-        not the server's, and is not counted in the failures in a row.
+        not the server's, and is not counted in the failures in a row. A link
+        to a host that is not of the file store's form is not a file's
+        failure: it stops the run.
 
         Raises
         ------
@@ -268,6 +291,10 @@ class _Call:
             to 65535 if any; no user, no ``%``); or if it names the API's own
             host, whose requests the limiter counts. Its words name the host,
             or ``no host``, and nothing else of the link.
+        SyncStop
+            If the link's host is not of the form of ``_FILE_STORE``. Its
+            words name the host only. It is a plain ``SyncStop``: the run
+            is left unfinished, and every next call stops at the same link.
         """
         if not self.link.askable():
             raise BlobError(self.say("the link cannot be asked for"))
@@ -276,6 +303,15 @@ class _Call:
                 self.say(
                     "the link names the API's own host, whose requests only the"
                     " API's client makes, counted by its limiter: not asked"
+                )
+            )
+        if not _FILE_STORE.fullmatch(self.link.host().lower()):
+            raise SyncStop(
+                self.say(
+                    "the link's host is not a standard address of Azure Blob"
+                    " Storage on port 443, which is where NZGD keeps its files:"
+                    " no request was sent to it; if NZGD has moved its file"
+                    " store, read docs/tasks/adapt-to-an-api-change.md"
                 )
             )
 

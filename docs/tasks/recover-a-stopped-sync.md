@@ -785,6 +785,22 @@ Usual cause: a proxy setting in the environment is wrong.
 
 What to do: fix the proxy setting of your terminal, then run again.
 
+#### `the link's host is not a standard address of Azure Blob Storage`
+
+The message begins `GET <host>:` or `HEAD <host>:`, with the host only.
+
+Usual cause: NZGD moved its file store to another host, or an answer of
+the API is wrong. The sync asks a file only of a host of the form
+`<account>.blob.core.windows.net`, and it sent no request to this one.
+
+`gex sync status` shows the run as waiting for a person: every next run
+stops at the same link.
+
+What to do: read the entry of this message in
+[Adapt to an API change](adapt-to-an-api-change.md). Ask NZGD whether its
+file store moved. Keep the link private. Do not change the code to get
+past the stop until NZGD confirms the new host.
+
 #### `an answer this client does not expect`
 
 Also a message about a row, a field or a page of the listing, such as

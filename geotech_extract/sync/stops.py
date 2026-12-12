@@ -42,6 +42,9 @@ records by would only hide it. These stops are:
   asks for more than an hour (the next call waits out what NZGD asked, an
   hour at most, by itself);
 - a request that cannot be sent (it would be the same for every record);
+- a link to a host that is not of the file store's form
+  (``blobs._FILE_STORE``): it would be the same for every record, and if NZGD
+  moved its file store, passing records by would hide it;
 - the key refused (``client.Refused``: the request and the count are
   refused, and a person mends the key);
 - an answer not expected (``UnexpectedAnswer``). The caller takes it as a

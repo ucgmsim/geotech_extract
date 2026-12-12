@@ -1501,6 +1501,21 @@ stops in the same way. Fix the folder, and the next `gex sync run` goes
 on. A plan-only run is not stopped by the safeguards; its report lists
 those its plan trips.
 
+The sync asks a file only of a host of the form of Azure Blob Storage's
+standard address, `<account>.blob.core.windows.net`, with port 443 or none.
+It checks the host of each link, a new link given after a 403 too, before
+it sends a request. A link to any other host stops the run (a plain stop,
+as a refusal of the key does): the run is left unfinished, no request
+goes to that host, the words name the host only, and every next call
+stops at the same link until the cause is mended. This is so because the
+API gives the link, and a wrong or hostile answer could otherwise send
+this computer to any host, also one inside the group's network. On 12
+December 2026 the 159 links of the files of 109 records, of all 35 record
+types, named one host, of this form. Any storage account of Azure fits
+the form, so the check limits where this computer sends a request; it does
+not prove that a file is NZGD's. If NZGD moves its file store, read
+[Adapt to an API change](docs/tasks/adapt-to-an-api-change.md).
+
 The client asks NZGD's API one request at a time, at most 250 in any
 300 seconds and 2 more (a margin: NZGD counts a request when it arrives,
 the client when it sends it), so a listing of all of NZGD (some 4,500 pages of 50

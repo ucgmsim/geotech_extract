@@ -64,6 +64,16 @@ under Added.
 
 ### Changed
 
+- `gex sync run` and `gex sync verify` now ask a file only of a host of the form of Azure Blob
+  Storage's standard address, `<account>.blob.core.windows.net`, with port 443 or none, and stop
+  at a link to any other host, before any request to it. The stop is a plain `SyncStop`: the run
+  is left unfinished, its words name the host only, and every next call stops at the same link
+  until a person mends the cause (`docs/tasks/adapt-to-an-api-change.md` says how). Before, the
+  sync asked any plain host that was not the API's own, so a wrong or hostile answer of the API
+  could send this computer to any host. On 12 December 2026 the 159 links of the files of 109
+  records, of all 35 record types, named one host, of this form. Any storage account of Azure
+  fits the form, so it limits where a request goes; it does not prove that a file is NZGD's.
+  Nothing stored changes.
 - `gex build-db` now names each cause of the refusal for results that extracting some stages again
   cures on a line of its own, with the command that cures them all on the last line. Before, it
   gave one long sentence. The words of each cause are as before, but a stage run with other

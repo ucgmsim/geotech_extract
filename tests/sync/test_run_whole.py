@@ -42,6 +42,7 @@ from geotech_extract.sync import (
     fetch,
     folder,
     model,
+    status,
     stops,
     take_up,
 )
@@ -1916,6 +1917,47 @@ def test_nothing_written_holds_a_link_or_the_key(
     err = capsys.readouterr().err
     for secret in (SIGNATURE, "sig=", key):
         assert secret not in err
+
+
+class _OnAnotherHost:
+    """Links of a host that is not the file store's."""
+
+    def link(self, record_id: int, file_id: str) -> str:
+        return f"https://elsewhere.invalid/files/{record_id}/{file_id}?sig=x"
+
+
+def test_a_link_to_a_host_that_is_not_the_file_store_stops_the_run_for_a_person(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    site.lists(1, (11, "a.pdf"))
+    site.nzgd.blobs = _OnAnotherHost()
+
+    with pytest.raises(SyncStop) as raised:
+        site.run()
+
+    words = str(raised.value)
+    assert words.startswith("GET elsewhere.invalid: the link's host is not a standard")
+    assert "sig=" not in words
+    # No request went to that host: the made-up site would fail on one.
+    assert site.files.requests == []
+    # The run is left unfinished at its phase, with the words in its report.
+    assert site.runs() == [(1, model.FETCH, "")]
+    assert f"SyncStop: {words}" in _flat(site.report())
+    # Status says that a person must act, and does not say that the next run
+    # gets past the stop.
+    found = status.read_status(site.workspace, site.config, now=site.time.now)
+    assert found["needs_a_person"] is True
+    assert found["run"]["stopped_by"] == "SyncStop"
+    lines = status.status_lines(found)
+    why = next(line for line in lines if line.startswith("Why:"))
+    assert "not a standard address of Azure Blob Storage" in why
+    assert "docs/tasks/adapt-to-an-api-change.md" in why
+    assert not any("by itself" in line for line in lines)
+    # The next call stops at the same link.
+    with pytest.raises(SyncStop, match="not a standard address"):
+        site.run()
+    assert site.files.requests == []
 
 
 def test_the_api_key_is_not_needed_for_a_missing_store_with_abandon(
