@@ -525,7 +525,7 @@ def test_a_429_that_asks_for_more_than_an_hour_stops(
     [
         {},
         {"Retry-After": "10"},
-        {"Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT"},
+        {"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"},
         {"Retry-After": "-500"},
         {"Retry-After": "4e5"},
         {"Retry-After": "12.5"},
@@ -1232,3 +1232,26 @@ def test_a_body_longer_than_64_mb_stops_and_nothing_of_it_is_kept(
     )
     assert MOST_BODY_BYTES == 64 * 2**20
     assert len(fake.requests) == 1
+
+
+def test_a_429_honours_a_future_http_date(store: Store) -> None:
+    from email.utils import formatdate
+
+    clock = FakeTime()
+    fake = FakeNzgd([record(1)])
+    fake.answer(1, 429, {"Retry-After": formatdate(clock.now + 900, usegmt=True)})
+    assert make_api(fake, store, clock).count() == 1
+    assert clock.sleeps == [900.0]
+
+
+def test_a_long_wait_by_date_survives_a_restart(store: Store) -> None:
+    from email.utils import formatdate
+
+    clock = FakeTime()
+    fake = FakeNzgd([record(1)])
+    fake.answer(1, 429, {"Retry-After": formatdate(clock.now + 4000, usegmt=True)})
+    with pytest.raises(SyncStop, match="4000 s"):
+        make_api(fake, store, clock).count()
+    assert len(fake.requests) == 1
+    assert make_api(fake, store, clock).count() == 1
+    assert clock.sleeps == [3600.0]

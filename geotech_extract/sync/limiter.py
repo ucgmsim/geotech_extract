@@ -118,6 +118,16 @@ class Limiter:
         self._sleep = sleep
         self._first_seen_late: dict[float, float] = {}
 
+    def now(self) -> float:
+        """Read the same clock that records the wait after a 429.
+
+        Returns
+        -------
+        float
+            Seconds since the Unix epoch.
+        """
+        return self._clock()
+
     def hold_off(self, seconds: float) -> None:
         """Make no request for a time, in this process and in those after it.
 

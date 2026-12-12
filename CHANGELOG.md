@@ -963,6 +963,10 @@ under Added.
 
 ### Fixed
 
+- A 429 of NZGD that says by a date when to ask again (a `Retry-After` that
+  is an HTTP date) is now waited out, as one that says it in seconds. Before,
+  the client read only seconds, and waited 300 seconds for a date. The limits
+  stay: the third 429 stops the run, and so does a wait of more than an hour.
 - `gex build-db` refuses in one line a result file that lacks what its
   stage writes now, as a stage that gained a field and was not run again
   leaves its results. The line names the file and what it lacks, and ends

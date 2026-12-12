@@ -1494,7 +1494,8 @@ records) takes about 90 minutes; the run's log says how far it has come
 every 100 pages. The times of recent requests are kept in the store, so
 that the limit holds across a restart. A refused key (401, 403) stops the
 run; a request to slow down (429) waits 300 seconds, or longer if NZGD
-asks, and the third stops the run, as does one that asks for more than
+asks in seconds or by an HTTP date. The third stops the run, as does
+one that asks for more than
 an hour. That wait is kept in the store too, so a run begun right after
 a stop waits it out (an hour at most) before it asks. A server error or
 no answer is asked again after 2, 4, 8, ... seconds, up to 300, and the

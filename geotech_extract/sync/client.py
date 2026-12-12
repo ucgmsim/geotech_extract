@@ -50,7 +50,7 @@ What an answer means:
   is good, and only that record is refused: ``record_exists`` raises
   :class:`RecordRefused`, and ``files`` raises :class:`UnexpectedAnswer`.
   The client remembers nothing of it.
-- 429 waits 300 s, or what ``Retry-After`` says in whole seconds if that is
+- 429 waits 300 s, or the wait given by ``Retry-After`` (seconds or a date) if
   longer, and asks again. The third 429 of one client is :class:`SyncStop`,
   and so is a 429 that asks for more than an hour (the run holds the
   source's lock, so it does not wait that long). No person need look: the
@@ -88,8 +88,11 @@ and their links).
 
 import json
 import logging
+import math
 import time
 from collections.abc import Callable, Sequence
+from datetime import UTC
+from email.utils import parsedate_to_datetime
 from typing import Any, NoReturn, TypeGuard
 from urllib.parse import quote, urlsplit
 
@@ -249,26 +252,39 @@ def _refuse_constant(name: str) -> NoReturn:
     raise ValueError(f"{name} is not JSON")
 
 
-def _retry_after(value: str | None) -> int | None:
+def _retry_after(value: str | None, now: float) -> int | None:
     """Read how long a 429 says to wait.
 
     Parameters
     ----------
     value : str or None
         The ``Retry-After`` header, if any.
+    now : float
+        Time on the limiter's clock, in seconds since the Unix epoch.
 
     Returns
     -------
     int or None
         Its seconds, if it is a whole number of them of at most
         :data:`~geotech_extract.sync.transport.MOST_DIGITS` digits; None if
-        it has more (an answer not expected: ``int`` is not called); 0 if it
-        is anything else (absent, a date, a fraction, a sign, rubbish).
+        it has more. For an HTTP date, the wait rounded up to whole
+        seconds. For a past date or an unreadable header, zero.
     """
     number, too_long = header_number(value)
     if too_long:
         return None
-    return 0 if number is None else number
+    if number is not None:
+        return number
+    if not value:
+        return 0
+    try:
+        until = parsedate_to_datetime(value)
+        if until.tzinfo is None:
+            # The older asctime form of an HTTP date is also UTC.
+            until = until.replace(tzinfo=UTC)
+        return max(0, math.ceil(until.timestamp() - now))
+    except (ValueError, OverflowError, OSError):
+        return 0
 
 
 class NzgdApi:
@@ -732,7 +748,7 @@ class NzgdApi:
             If the limiter's store cannot be written.
         """
         self._rate_limits += 1
-        asked = _retry_after(retry_after)
+        asked = _retry_after(retry_after, self._limiter.now())
         if asked is None:
             self._limiter.hold_off(_RATE_LIMIT_WAIT)
             raise UnexpectedAnswer(
