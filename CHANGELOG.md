@@ -36,7 +36,8 @@ list; the second list, after it, is for the person who maintains the package.
   test and soil layer is stored once, not twice.
 - Three more borehole records (NZGD's ids 177651, 177652 and 177653) have SPT tests, 89 in all,
   and soil layers: a newer version of the PDF library reads their logs, which the earlier one
-  could not read.
+  could not read. `curated.db` holds two of the three boreholes: the third has the readings of a
+  borehole already there and is merged into it.
 - A borehole's groundwater depth is read from more water readings of its AGS file; the earliest
   dated one is adopted. A borehole's layers (`soil_layer`, `density_layer`) are numbered by depth
   from 1.
@@ -994,8 +995,17 @@ under Added.
   the new library. Of its 25,114 result files, 25,110 are byte for byte
   those of the build of 10 December 2026; the three records' files are new;
   and `pdf_pages.csv` differs in the rows of these three records only (3
-  rows gone, 17 new). No other record changes. The next build gives the
-  three records and their tests their ids.
+  rows gone, 17 new). No other record changes. A whole build with the new
+  library was then compared with the build of record. Every row of its
+  four databases is there again, and every new row belongs to the three
+  records: 3 records, 3 boreholes, 89 SPT tests, 99 soil layers, 18 rows of
+  `site_context.db` and 6 ids (166,063 where there were 166,057; none is
+  gone). In `curated.db` the borehole of record 177651 is merged into the
+  borehole of record 141653, 8.7 m away, by the rule `identical readings`:
+  its 14 tests have the same depths and N values. So `curated.db` gains 2
+  boreholes, 75 SPT tests and 76 soil layers, and `vs30_estimates.db` 12
+  estimates. The next build gives the three records and their boreholes
+  their ids.
 - The library of the workspace's lock, filelock, must now be 4.2.12 or later
   (the lock file of the environment has 4.2.12; it had 4.2.10). Before
   4.2.12, on Unix, two processes could hold one lock once another account
@@ -1008,7 +1018,11 @@ under Added.
   group DMTT has no row of headings`, and go on. Before, the file ended the
   whole extraction with `KeyError: 'HEADING'`, which named no record. No
   file of the mirror of December 2026 is of this kind: every extraction of
-  it ended. So nothing stored changes for the data of today.
+  it ran to its end. So nothing stored changes for the data of today. The
+  proof: the velocity stage and the dilatometer stage were run on that
+  mirror with the change. Their 7 result files are those of the build of
+  10 December 2026, byte for byte, and their two statements say the same
+  but for the time, the commit and the version.
 - `gex sync run` keeps a listed text that holds a NUL character (U+0000)
   with U+FFFD in its place, with a warning in the run's log that names the
   record and the field, as it does for a lone surrogate. The reader of the
