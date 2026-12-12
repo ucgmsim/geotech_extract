@@ -411,7 +411,9 @@ Types: configured now DMT, RC, SCP; the last run that ended as done, 20261210T05
    names the types on a line of its own.
 
 4. Set the API key. It does not show on the screen, and it does not go
-   into the history of your terminal. Never write it in a file. In bash:
+   into the history of your terminal. Never write it in a file. Give the
+   line alone: type or paste the key at its question, and press Enter. A
+   line pasted together with it is taken as the key. In bash:
 
 ```bash
 read -rsp "NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo

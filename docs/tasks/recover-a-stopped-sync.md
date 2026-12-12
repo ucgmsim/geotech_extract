@@ -562,7 +562,9 @@ Nothing was asked of NZGD.
 Usual cause: the key is not set in this terminal.
 
 What to do: set it. The key does not show on the screen. Never write it
-in a file. In bash:
+in a file. Give the line alone: type or paste the key at its question,
+and press Enter. A line pasted together with it is taken as the key. In
+bash:
 
 ```bash
 read -rsp "NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo

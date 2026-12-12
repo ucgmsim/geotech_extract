@@ -1272,23 +1272,30 @@ it fetches each file to fetch from NZGD's file store into `staging/`,
 moves it into the mirror, takes what left NZGD or changed there to the
 archive, renames what NZGD renamed, records every move in its store, and
 writes the catalog and a report. With `--plan-only` it stops at the plan
-and changes nothing in the mirror, the archive or `staging/`:
+and changes nothing in the mirror, the archive or `staging/`. Give the
+line that asks for the key alone: type or paste the key at its question,
+and press Enter. A line pasted together with it is taken as the key.
 
 ```bash
 read -rsp "NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo
+```
+
+Then give the other three lines:
+
+```bash
 gex sync run my-workspace --plan-only   # the plan, for a person to read
 gex sync run my-workspace               # the plan, carried out
 unset NZGD_API_KEY
 ```
 
-The last line removes the key from the terminal. An exported key goes to
+The last line of the second block removes the key from the terminal. An exported key goes to
 every program that you start from that terminal, until you unset it or
 close the terminal. A build needs no key. Run a build in a terminal that
 does not hold the key.
 
-The first line asks for the key and does not show it. Never write the key
+The line that asks for the key does not show it. Never write the key
 itself on a command line, as in `export NZGD_API_KEY=...`: a line that you
-type stays in the history of your shell. In zsh, the first line is
+type stays in the history of your shell. In zsh, that line is
 different: step 4 of [Run a sync and a
 build](docs/tasks/run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date)
 gives it.
