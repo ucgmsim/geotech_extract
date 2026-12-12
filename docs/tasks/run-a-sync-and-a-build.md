@@ -932,8 +932,10 @@ Never delete or move these:
 
 ## If it refuses
 
-A refused step ends with one line that begins `Error:`, and its status
-is 1. It changes nothing, but for `gex index`: a refused `gex index`
+A refused step ends with a line that begins `Error:`, and its status
+is 1. A build refused for several causes prints a line for each (see
+the three messages that begin `there is no statement of what the results`,
+below). It changes nothing, but for `gex index`: a refused `gex index`
 removes the statement of the record index that was there, and its line
 says what it left and what to run next. Read the message before you add
 an option. A
@@ -1335,25 +1337,29 @@ Usual cause: `gex index` did not end, or the record index was copied in.
 
 What to do: run `gex index "$NEW"`, then `gex extract "$NEW"`.
 
+A build refused for several causes of the next three kinds names each on
+a line of its own. The last line is one command that cures them all.
+
 #### `there is no statement of what the results of <stages> were made from`
 
 Usual cause: a stage of `gex extract` stopped before it ended.
 
-What to do: run the command that the message names, such as
+What to do: run the command on the last line of the message, such as
 `gex extract "$NEW" --only cpt`.
 
 #### `the results of <stages> were extracted from another record index`
 
 Usual cause: `gex index` was run again after `gex extract`.
 
-What to do: run the command that the message names.
+What to do: run the command on the last line of the message.
 
-#### `<stages> was run with other settings than those of the configuration now`
+#### `the stage <stage> was run with other settings than those of the configuration now`
 
-Usual cause: `config.toml` changed after `gex extract`.
+Usual cause: `config.toml` changed after `gex extract`. Each stage that
+was run with other settings has a line, which names the settings.
 
-What to do: run the command that the message names, or set the settings
-back.
+What to do: run the command on the last line of the message, or set the
+settings back.
 
 #### `the raster of context.models.<model> is not the file that gex index sampled`
 

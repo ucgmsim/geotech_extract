@@ -8,13 +8,13 @@ the code that does the work: a step of a build in
 :mod:`geotech_extract.compare_outputs` (``gex compare``). ``gex init``
 makes the workspace itself, with
 :meth:`~geotech_extract.workspace.Workspace.create`. A command that is
-refused ends with one line that begins ``Error:``, and the exit status 1
+refused ends with a line that begins ``Error:``, and the exit status 1
 (2 for ``gex compare``).
 
 Where it sits in a run: :func:`run` is where every command starts: the
 command ``gex`` and ``python -m geotech_extract`` call it. A command of a
 build goes through :func:`_run_step`, which reads the configuration, holds
-the locks, and turns a refusal into one line. A command of the sync goes
+the locks, and turns a refusal into its words after ``Error:``. A command of the sync goes
 through :func:`_sync_command` or :func:`_sync_errors`.
 
 When you would change it: to add a command or an option. A new option also
@@ -375,7 +375,8 @@ def _run_step(
 
     Every command of a build runs its step here: this function reads the
     configuration, holds the locks, calls the step, and turns a refusal into
-    one line ``Error: ...``. A command whose step takes options of its own
+    ``Error: ...`` with its words as they are given (the refusal of a build
+    may have several lines). A command whose step takes options of its own
     binds them with ``functools.partial``, so that every step is called the
     same way.
 

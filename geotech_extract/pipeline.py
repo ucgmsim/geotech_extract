@@ -1669,21 +1669,21 @@ def _extract_command(kinds: Collection[str]) -> str:
     Parameters
     ----------
     kinds : Collection[str]
-        The kinds owed.
+        The stages to extract again.
 
     Returns
     -------
     str
-        ``gex extract <workspace>`` where every kind is owed, else the same
+        ``gex extract <workspace>`` where every stage is to be extracted, else the same
         with an ``--only`` for each, in the order the kinds run.
     """
-    owed = set(kinds)
-    if owed >= set(EXTRACT_KINDS):
+    again = set(kinds)
+    if again >= set(EXTRACT_KINDS):
         return "gex extract <workspace>"
     return " ".join(
         [
             "gex extract <workspace>",
-            *(f"--only {kind}" for kind in EXTRACT_KINDS if kind in owed),
+            *(f"--only {kind}" for kind in EXTRACT_KINDS if kind in again),
         ]
     )
 
@@ -1888,179 +1888,74 @@ def _refuse_stages_of_other_sources(
         )
 
 
-@dataclass(frozen=True)
-class _Owed:
-    """A cause for which a build is refused, which extracting some stages again cures.
+def _refuse_what_extracting_again_cures(
+    layout: Layout,
+    config: RunConfig,
+    stated: Mapping[str, Mapping[str, Any] | None],
+    of_the_index: Mapping[str, Any],
+) -> None:
+    """Refuse a build for each cause that extracting some stages again cures.
 
-    Parameters
-    ----------
-    kinds : list[str]
-        The kinds of extraction it owes.
-    before : str
-        The words before the command that cures it, where it is named first.
-    after : str
-        The words after that command, where it is named first.
-    clause : str
-        The words that name it after the first.
-    """
-
-    kinds: list[str]
-    before: str
-    after: str
-    clause: str
-
-
-def _owed_without_a_statement(
-    layout: Layout, stated: Mapping[str, Mapping[str, Any] | None]
-) -> _Owed | None:
-    """Give what is owed for the stages that have no statement, if any.
+    The refusal has a line for each cause, in this order: stages without a
+    statement (one line for all of them), stages that read another record
+    index (one line for all of them), and stages run with other settings
+    than now (a line for each stage, with its settings named by their keys,
+    never their values). The last line is the one command that extracts
+    again every stage named above.
 
     Parameters
     ----------
     layout : Layout
         Where the workspace's results are.
+    config : RunConfig
+        The configuration now.
     stated : Mapping[str, Mapping[str, Any] | None]
         The statement of each stage, by its kind; None where it has none.
-
-    Returns
-    -------
-    _Owed | None
-        What extracting the stages without a statement again cures; None if
-        every stage has its statement.
-    """
-    missing = [kind for kind, each in stated.items() if each is None]
-    if not missing:
-        return None
-    named = _stages_named(missing)
-    folder = layout.statement(missing[0]).parent
-    return _Owed(
-        kinds=missing,
-        before=(
-            f"there is no statement of what the results of {named} were"
-            f" made from, in {folder}: the stage stopped before it ended, or"
-            " was run by an earlier version of gex; run `"
-        ),
-        after="`",
-        clause=f"{named}, which have no statement",
-    )
-
-
-def _owed_of_another_index(
-    layout: Layout,
-    of_the_index: Mapping[str, Any],
-    of_the_stages: Mapping[str, Mapping[str, Any]],
-) -> _Owed | None:
-    """Give what is owed for the stages that read another record index, if any.
-
-    Parameters
-    ----------
-    layout : Layout
-        Where the workspace's results are.
     of_the_index : Mapping[str, Any]
         The statement of the index.
-    of_the_stages : Mapping[str, Mapping[str, Any]]
-        The statement of each stage that has one, by its kind.
 
-    Returns
-    -------
-    _Owed | None
-        What extracting those stages again cures; None if every stage read
-        the record index that is there, by its SHA-256.
+    Raises
+    ------
+    PipelineError
+        If a stage has no statement, or read another record index, or was run
+        with other settings than the configuration now.
     """
+    of_the_stages = {kind: each for kind, each in stated.items() if each is not None}
+    causes: list[str] = []
+    again: list[str] = []
+    missing = [kind for kind, each in stated.items() if each is None]
+    if missing:
+        causes.append(
+            f"there is no statement of what the results of {_stages_named(missing)}"
+            f" were made from, in {layout.statement(missing[0]).parent}: the stage"
+            " stopped before it ended, or was run by an earlier version of gex"
+        )
+        again += missing
     of_another_index = [
         kind
         for kind, each in of_the_stages.items()
         if each["record_index_sha256"] != of_the_index["record_index_sha256"]
     ]
-    if not of_another_index:
-        return None
-    named = _stages_named(of_another_index)
-    index = layout.record_index
-    return _Owed(
-        kinds=of_another_index,
-        before=(
-            f"the results of {named} were extracted from another record"
-            f" index than the one at {index} (it was made again since): run `"
-        ),
-        after="`",
-        clause=(
-            f"{named}, extracted from another record index than the one at {index}"
-        ),
-    )
-
-
-def _owed_of_other_settings(
-    config: RunConfig, of_the_stages: Mapping[str, Mapping[str, Any]]
-) -> _Owed | None:
-    """Give what is owed for the stages run with other settings than now, if any.
-
-    The settings are named by their keys, never their values.
-
-    Parameters
-    ----------
-    config : RunConfig
-        The configuration now.
-    of_the_stages : Mapping[str, Mapping[str, Any]]
-        The statement of each stage that has one, by its kind.
-
-    Returns
-    -------
-    _Owed | None
-        What extracting those stages again cures; None if every stage was run
-        with the settings of the configuration now.
-    """
-    changed = {
-        kind: statements.changed_settings(
+    if of_another_index:
+        causes.append(
+            f"the results of {_stages_named(of_another_index)} were extracted from"
+            f" another record index than the one at {layout.record_index} (it was"
+            " made again since)"
+        )
+        again += of_another_index
+    for kind, each in of_the_stages.items():
+        changed = statements.changed_settings(
             each["parameters"], _settings_of(config, kind), "parameters"
         )
-        for kind, each in of_the_stages.items()
-    }
-    run_with_others = [kind for kind, names in changed.items() if names]
-    if not run_with_others:
-        return None
-    named = _stages_named(run_with_others)
-    were = "were" if len(run_with_others) > 1 else "was"
-    settings = ", ".join(sorted({name for each in changed.values() for name in each}))
-    return _Owed(
-        kinds=run_with_others,
-        before=(
-            f"{named} {were} run with other settings than those of the"
-            f" configuration now ({settings}): run `"
-        ),
-        after="` to extract with these, or set them back",
-        clause=(
-            f"{named}, run with other settings than those of the"
-            f" configuration now ({settings})"
-        ),
-    )
-
-
-def _refuse_owed(owed: Sequence[_Owed]) -> None:
-    """Refuse a build for what is owed, with one command that cures it all.
-
-    The first cause is named in words around the command; the others follow
-    it, joined by "; and ".
-
-    Parameters
-    ----------
-    owed : Sequence[_Owed]
-        Each cause, in the order it is to be named.
-
-    Raises
-    ------
-    PipelineError
-        If anything is owed.
-    """
-    if not owed:
-        return
-    command = _extract_command([kind for each in owed for kind in each.kinds])
-    first, *others = owed
-    words = f"{first.before}{command}{first.after}"
-    if others:
-        words += ". The same command extracts again " + "; and ".join(
-            each.clause for each in others
-        )
-    raise PipelineError(words)
+        if changed:
+            causes.append(
+                f"the stage {kind} was run with other settings than those of the"
+                f" configuration now ({', '.join(changed)}): extract it again with"
+                " these, or set them back"
+            )
+            again.append(kind)
+    if causes:
+        raise PipelineError("\n".join([*causes, f"run `{_extract_command(again)}`"]))
 
 
 def _made_together(
@@ -2082,16 +1977,15 @@ def _made_together(
        (:func:`_refuse_stages_of_other_sources`). These owe ``gex index``
        or ``gex extract``.
     4. Then every cause that extracting some stages again cures is named
-       in one refusal, the first in words and the others after it, with
-       one command that cures them all (:func:`_refuse_owed`):
+       in one refusal, a line for each cause and one last line with the one
+       command that cures them all
+       (:func:`_refuse_what_extracting_again_cures`):
 
        - a stage has no statement: it did not end, or an earlier version
-         ran it (:func:`_owed_without_a_statement`);
-       - a stage read another record index than the one there
-         (:func:`_owed_of_another_index`);
+         ran it;
+       - a stage read another record index than the one there;
        - a stage was run with other settings than the configuration's now,
-         named by their keys, never their values
-         (:func:`_owed_of_other_settings`).
+         named by their keys, never their values.
 
     Parameters
     ----------
@@ -2126,17 +2020,7 @@ def _made_together(
     _refuse_stages_of_other_sources(of_the_index, of_the_stages)
     # Then what extracting some stages again cures: every cause is named, and
     # one command that cures them all, so that it leads to a build.
-    owed: list[_Owed] = []
-    without_a_statement = _owed_without_a_statement(layout, stated)
-    if without_a_statement is not None:
-        owed.append(without_a_statement)
-    of_another_index = _owed_of_another_index(layout, of_the_index, of_the_stages)
-    if of_another_index is not None:
-        owed.append(of_another_index)
-    of_other_settings = _owed_of_other_settings(config, of_the_stages)
-    if of_other_settings is not None:
-        owed.append(of_other_settings)
-    _refuse_owed(owed)
+    _refuse_what_extracting_again_cures(layout, config, stated, of_the_index)
     return [
         of_the_index["git_commit"],
         *(each["git_commit"] for each in of_the_stages.values()),

@@ -1874,8 +1874,8 @@ def test_a_build_of_results_without_statements_is_told_what_to_run(
     assert _refused(workspace) == (
         "there is no statement of what the results of the stages cpt, spt, "
         f"velocity, dilatometer were made from, in {folder}: the stage stopped "
-        "before it ended, or was run by an earlier version of gex; run "
-        "`gex extract <workspace>`"
+        "before it ended, or was run by an earlier version of gex\n"
+        "run `gex extract <workspace>`"
     )
 
     for name in ("velocity.json", "dilatometer.json"):
@@ -1883,7 +1883,8 @@ def test_a_build_of_results_without_statements_is_told_what_to_run(
     assert _refused(workspace) == (
         "there is no statement of what the results of the stages cpt, spt "
         f"were made from, in {folder}: the stage stopped before it ended, or was "
-        "run by an earlier version of gex; run `gex extract <workspace> --only cpt --only spt`"
+        "run by an earlier version of gex\n"
+        "run `gex extract <workspace> --only cpt --only spt`"
     )
 
     for name in ("cpt.json", "spt.json"):
@@ -1926,7 +1927,8 @@ def test_a_workspace_extracted_with_the_two_cpt_kinds_is_told_to_extract_the_cpt
     assert _refused(workspace) == (
         "there is no statement of what the results of the stage cpt were made "
         f"from, in {folder}: the stage stopped before it ended, or was run by an "
-        "earlier version of gex; run `gex extract <workspace> --only cpt`"
+        "earlier version of gex\n"
+        "run `gex extract <workspace> --only cpt`"
     )
 
     _gex("extract", workspace.root, "--only", "cpt", "--workers", "1")
@@ -1948,7 +1950,8 @@ def test_a_build_of_results_of_another_record_index_is_refused(
     assert _refused(workspace) == (
         "the results of the stages cpt, spt, velocity, dilatometer were extracted "
         "from another record index than the one at "
-        f"{layout.record_index} (it was made again since): run `gex extract <workspace>`"
+        f"{layout.record_index} (it was made again since)\n"
+        "run `gex extract <workspace>`"
     )
 
     _gex("extract", workspace.root, "--only", "velocity", "--workers", "1")
@@ -1973,10 +1976,13 @@ def test_a_build_with_settings_changed_since_the_extraction_names_them_not_their
     words = _refused(workspace)
 
     assert words == (
-        "the stages cpt, velocity were run with other settings than those of "
-        "the configuration now (parameters.cpt.take_unlisted_column_name_combinations"
-        ", parameters.velocity.min_reading_spacing_m): run `gex extract <workspace> --only "
-        "cpt --only velocity` to extract with these, or set them back"
+        "the stage cpt was run with other settings than those of the "
+        "configuration now (parameters.cpt.take_unlisted_column_name_combinations)"
+        ": extract it again with these, or set them back\n"
+        "the stage velocity was run with other settings than those of the "
+        "configuration now (parameters.velocity.min_reading_spacing_m)"
+        ": extract it again with these, or set them back\n"
+        "run `gex extract <workspace> --only cpt --only velocity`"
     )
     assert "0.5" not in words
     assert "true" not in words.lower()
@@ -2192,10 +2198,11 @@ def test_a_build_owed_for_two_reasons_names_the_one_command_that_cures_both(
     assert str(raised.value) == (
         "there is no statement of what the results of the stage cpt "
         f"were made from, in {layout.statement('index').parent}: the stage stopped "
-        "before it ended, or was run by an earlier version of gex; run "
-        "`gex extract <workspace>`. The same command extracts again the stages "
-        "spt, velocity, dilatometer, extracted from another record index than the "
-        f"one at {layout.record_index}"
+        "before it ended, or was run by an earlier version of gex\n"
+        "the results of the stages spt, velocity, dilatometer were extracted from "
+        f"another record index than the one at {layout.record_index} "
+        "(it was made again since)\n"
+        "run `gex extract <workspace>`"
     )
 
     # The CPT stage's statement gone, and a setting of the velocity changed.
@@ -2211,18 +2218,19 @@ def test_a_build_owed_for_two_reasons_names_the_one_command_that_cures_both(
     assert str(raised.value) == (
         "there is no statement of what the results of the stage cpt were "
         f"made from, in {layout.statement('index').parent}: the stage stopped before "
-        "it ended, or was run by an earlier version of gex; run `gex extract <workspace> --only "
-        "cpt --only velocity`. The same command "
-        "extracts again the stage velocity, run with other settings than those of "
-        "the configuration now (parameters.velocity.min_reading_spacing_m)"
+        "it ended, or was run by an earlier version of gex\n"
+        "the stage velocity was run with other settings than those of the "
+        "configuration now (parameters.velocity.min_reading_spacing_m)"
+        ": extract it again with these, or set them back\n"
+        "run `gex extract <workspace> --only cpt --only velocity`"
     )
     assert "0.5" not in str(raised.value)
 
 
-def test_a_build_owed_for_three_reasons_names_the_two_after_the_first_with_and(
+def test_a_build_owed_for_three_reasons_names_each_on_a_line_and_the_command_last(
     workspace: Workspace,
 ) -> None:
-    """The causes after the first are joined by "; and ", in their order."""
+    """Each cause has a line, in their order; the one command is the last line."""
     import copy
 
     layout = _with_the_results_in_place(workspace)
@@ -2242,12 +2250,42 @@ def test_a_build_owed_for_three_reasons_names_the_two_after_the_first_with_and(
     assert str(raised.value) == (
         "there is no statement of what the results of the stage cpt "
         f"were made from, in {layout.statement('index').parent}: the stage stopped "
-        "before it ended, or was run by an earlier version of gex; run "
-        "`gex extract <workspace>`. The same command extracts again the stages "
-        "spt, velocity, dilatometer, extracted from another record index than the "
-        f"one at {layout.record_index}; and the stage velocity, run with other "
-        "settings than those of the configuration now "
-        "(parameters.velocity.min_reading_spacing_m)"
+        "before it ended, or was run by an earlier version of gex\n"
+        "the results of the stages spt, velocity, dilatometer were extracted from "
+        f"another record index than the one at {layout.record_index} "
+        "(it was made again since)\n"
+        "the stage velocity was run with other settings than those of the "
+        "configuration now (parameters.velocity.min_reading_spacing_m)"
+        ": extract it again with these, or set them back\n"
+        "run `gex extract <workspace>`"
+    )
+    assert not layout.as_extracted_db.exists()
+
+
+def test_a_build_of_two_stages_with_other_settings_gives_a_line_for_each(
+    workspace: Workspace,
+) -> None:
+    """Each stage has its own settings on its line; the one command names both."""
+    import copy
+
+    layout = _with_the_results_in_place(workspace)
+    changed = copy.deepcopy(load_defaults()["parameters"])
+    changed["velocity"]["min_reading_spacing_m"] = 0.5
+    changed["cpt"]["take_unlisted_column_name_combinations"] = True
+
+    with pytest.raises(PipelineError) as raised:
+        pipeline.build_databases(
+            workspace, RunConfig("local", {}, changed, {}), first_build=True
+        )
+
+    assert str(raised.value) == (
+        "the stage cpt was run with other settings than those of the "
+        "configuration now (parameters.cpt.take_unlisted_column_name_combinations)"
+        ": extract it again with these, or set them back\n"
+        "the stage velocity was run with other settings than those of the "
+        "configuration now (parameters.velocity.min_reading_spacing_m)"
+        ": extract it again with these, or set them back\n"
+        "run `gex extract <workspace> --only cpt --only velocity`"
     )
     assert not layout.as_extracted_db.exists()
 

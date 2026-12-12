@@ -64,6 +64,10 @@ under Added.
 
 ### Changed
 
+- `gex build-db` now names each cause of the refusal for results that extracting some stages again
+  cures on a line of its own, with the command that cures them all on the last line. Before, it
+  gave one long sentence. The words of each cause are as before, but a stage run with other
+  settings has its own line, with its own settings. Nothing stored changes.
 - The data dictionary of each database names two commits of the package
   by their times alone, where it named them by their ids too: in what it
   says of `git_commit` in `build_info`, `curation_run` and `vs30_run`, the

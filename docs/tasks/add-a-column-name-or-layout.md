@@ -800,7 +800,8 @@ before anything else.
 You see:
 
 ```text
-Error: the stage cpt was run with other settings than those of the configuration now (parameters.cpt.column_name_combinations): run `gex extract <workspace> --only cpt` to extract with these, or set them back
+Error: the stage cpt was run with other settings than those of the configuration now (parameters.cpt.column_name_combinations): extract it again with these, or set them back
+run `gex extract <workspace> --only cpt`
 ```
 
 The cause: you changed the list and did not extract again.
