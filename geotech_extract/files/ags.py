@@ -45,6 +45,7 @@ def rows_and_units(
     frame : pd.DataFrame
         The group as the reader of the package gives it: a column
         ``HEADING`` that says what each row is, and one column a heading.
+        A group without a row of headings comes without any column.
     group : str
         The name of the group.
 
@@ -59,17 +60,22 @@ def rows_and_units(
     AgsError
         If the reader could not read the group (its reason, ``NOT_READ``:
         a heading written twice, a row with a value beyond its headings, two
-        copies of the group that differ), if the group has a row that is
-        neither of
-        units, of types nor of
-        data (a continuation line of version 3 that continues no row of
-        data, which the reader keeps as it is), or a row of units of version
-        3 that the file writes with more or fewer cells than the group has
+        copies of the group that differ), if the file names the group but
+        gives it no row of headings (a file cut just after that line), if
+        the group has a row that is neither of units, of types nor of data
+        (a continuation line of version 3 that continues no row of data,
+        which the reader keeps as it is), or a row of units of version 3
+        that the file writes with more or fewer cells than the group has
         headings: the cells of such a group cannot be told to their
         headings.
     """
     if NOT_READ in frame.attrs:
         raise AgsError(frame.attrs[NOT_READ])
+    if "HEADING" not in frame.columns:
+        # A group that the file names but gives no row of headings, such as
+        # a file cut just after that line: the reader gives a frame without
+        # any column.
+        raise AgsError(f"the group {group} has no row of headings")
     headings = [str(name) for name in frame.columns[1:]]
     kinds = {str(kind) for kind in frame["HEADING"]}
     if kinds - _KINDS_OF_ROW:

@@ -644,6 +644,26 @@ def test_a_test_with_one_velocity_is_no_profile(tmp_path: Path) -> None:
     assert measurements == []
 
 
+def test_an_ags_file_cut_after_the_name_of_its_group_of_readings_is_reported(
+    tmp_path: Path,
+) -> None:
+    record_dir = tmp_path / str(RECORD)
+    path = ags_file(record_dir, dilatometer.ags_groups("SDMT-01"))
+    # The file ends just after the line that names the group of readings.
+    before, _after = path.read_text().split('"GROUP","DMTT"')
+    path.write_text(before + '"GROUP","DMTT"\n')
+
+    report, measurements = run.record_profiles(record_dir, "SDMT-01", PARAMETERS, "DMT")
+
+    (row,) = report
+    assert (row["file_name"], row["decision"]) == (
+        "SDMT_5_AGS01.ags",
+        "unreadable file",
+    )
+    assert row["reason"] == "the group DMTT has no row of headings"
+    assert measurements == []
+
+
 def test_a_test_without_a_velocity_has_no_row(tmp_path: Path) -> None:
     record_dir = tmp_path / str(RECORD)
     ags_file(

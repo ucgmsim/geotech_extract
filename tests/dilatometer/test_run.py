@@ -1162,6 +1162,23 @@ def test_calibrations_of_an_ags_file_headed_with_two_units_are_not_stored(
     assert test["notes"] == "the calibrations are headed bar and kPa: not stored"
 
 
+def test_an_ags_file_cut_after_the_name_of_its_group_of_readings_is_reported(
+    tmp_path: Path,
+) -> None:
+    folder = ags_record(tmp_path, synthetic.ags_groups("SDMT9001"))
+    path = folder / "SDMT_5_AGS01.ags"
+    # The file ends just after the line that names the group of readings.
+    before, _after = path.read_text().split('"GROUP","DMTT"')
+    path.write_text(before + '"GROUP","DMTT"\n')
+
+    result = run.record_tests(folder, "SDMT9001")
+
+    assert result.tests == []
+    (row,) = result.sheets
+    assert (row["file_name"], row["decision"]) == ("SDMT_5_AGS01.ags", run.UNREADABLE)
+    assert row["reason"] == "the group DMTT has no row of headings"
+
+
 def test_an_ags_file_that_cannot_be_told_to_its_headings_is_reported(
     tmp_path: Path,
 ) -> None:

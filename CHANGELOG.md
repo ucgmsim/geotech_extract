@@ -1000,6 +1000,15 @@ under Added.
   (the lock file of the environment has 4.2.12; it had 4.2.10). Before
   4.2.12, on Unix, two processes could hold one lock once another account
   had removed the lock file (CVE-2026-144405). Nothing stored changes.
+- `gex extract` no longer ends with a traceback at an AGS file that names
+  a group of a dilatometer test (`DMTT`, `DMTG` or `DMTP`) and gives it no
+  row of headings, such as a file cut just after that line. The dilatometer
+  stage and the velocity stage now report such a file as they report every
+  AGS file that they cannot read (`unreadable file`), with the reason `the
+  group DMTT has no row of headings`, and go on. Before, the file ended the
+  whole extraction with `KeyError: 'HEADING'`, which named no record. No
+  file of the mirror of December 2026 is of this kind: every extraction of
+  it ended. So nothing stored changes for the data of today.
 - `gex sync run` keeps a listed text that holds a NUL character (U+0000)
   with U+FFFD in its place, with a warning in the run's log that names the
   record and the field, as it does for a lone surrogate. The reader of the

@@ -195,6 +195,20 @@ def test_a_group_of_version_3_without_a_row_of_types_is_given_an_empty_one(
     ]
 
 
+def test_a_group_without_a_row_of_headings_is_an_error(tmp_path: Path) -> None:
+    # A file cut just after the line that names a group: the reader gives
+    # the group as a frame without any column. It is an error of the file,
+    # not of the code, and the other groups of the file are read.
+    path = tmp_path / "file.ags"
+    path.write_text(AGS_4 + '\r\n"GROUP","DMTT"\r\n')
+    tables = load_ags_tables(path)
+    assert list(tables["DMTT"].columns) == []
+
+    with pytest.raises(ags.AgsError, match="^the group DMTT has no row of headings$"):
+        ags.rows_and_units(tables["DMTT"], "DMTT")
+    assert len(ags.rows_and_units(tables["LOCA"], "LOCA")[0]) == 2
+
+
 def test_a_group_with_a_heading_written_twice_is_not_read(tmp_path: Path) -> None:
     # The cells of such a group cannot be told to their headings: reading it
     # is an error of its own, and the other groups of the file are read.
