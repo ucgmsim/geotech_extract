@@ -1244,6 +1244,28 @@ def test_a_429_honours_a_future_http_date(store: Store) -> None:
     assert clock.sleeps == [900.0]
 
 
+def test_a_429_reads_a_date_without_a_zone_as_utc(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The older form of an HTTP date (asctime) has no zone: it is in UTC.
+    # The computer's own time zone must not shift the wait.
+    import time
+
+    monkeypatch.setenv("TZ", "Pacific/Auckland")
+    time.tzset()
+    try:
+        clock = FakeTime()
+        fake = FakeNzgd([record(1)])
+        date = time.asctime(time.gmtime(clock.now + 900))
+        assert "GMT" not in date
+        fake.answer(1, 429, {"Retry-After": date})
+        assert make_api(fake, store, clock).count() == 1
+        assert clock.sleeps == [900.0]
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
 def test_a_long_wait_by_date_survives_a_restart(store: Store) -> None:
     from email.utils import formatdate
 

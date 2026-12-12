@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import time
@@ -84,6 +85,12 @@ def test_lock_is_exclusive_across_processes(tmp_path: Path) -> None:
 
 
 def test_new_workspace_is_closed_to_other_accounts(tmp_path: Path) -> None:
-    workspace = Workspace(tmp_path / "new")
-    workspace.create()
-    assert workspace.root.stat().st_mode & 0o007 == 0
+    # Under the usual umask 022 only the mode given to mkdir closes "others",
+    # whatever the umask of the person who runs the test.
+    before = os.umask(0o022)
+    try:
+        workspace = Workspace(tmp_path / "new")
+        workspace.create()
+    finally:
+        os.umask(before)
+    assert workspace.root.stat().st_mode & 0o777 == 0o750

@@ -5,8 +5,10 @@ import logging
 import os
 import shutil
 from collections.abc import Callable, Generator, Iterator, Mapping
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -1745,3 +1747,33 @@ def test_only_the_file_store_is_contacted(
     assert SIGNATURE not in str(refusal.value)
     assert "/document" not in str(refusal.value)
     assert not part.exists()
+
+
+class _Spelled:
+    """Pass each request to the made-up file store, with its host as it is there."""
+
+    def __init__(self, files: FakeBlobs) -> None:
+        self.files = files
+        self.urls: list[str] = []
+
+    def open(
+        self, method: str, url: str, headers: Mapping[str, str], timeout: float
+    ) -> AbstractContextManager[Response]:
+        self.urls.append(url)
+        parts = urlsplit(url)
+        same = parts._replace(netloc=HOST).geturl()
+        return self.files.open(method, same, headers, timeout)
+
+
+@pytest.mark.parametrize("method", METHODS)
+@pytest.mark.parametrize("host", [f"{HOST}:443", HOST.upper()])
+def test_the_file_store_with_port_443_or_in_upper_case_is_asked(
+    method: str, host: str, part: Path
+) -> None:
+    time, files = _made()
+    link = SignedLink(_link(files).reveal().replace(HOST, host, 1))
+    assert urlsplit(link.reveal()).netloc == host
+    spelled = _Spelled(files)
+    _ask(method, Blobs(spelled, sleep=time.sleep), link, part)
+    assert [urlsplit(url).netloc for url in spelled.urls] == [host]
+    assert [request.method for request in files.requests] == [method]
