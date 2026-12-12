@@ -46,8 +46,11 @@ Repository = "https://github.com/ucgmsim/geotech_extract"
 dev = ["deptry", "npdlint", "ruff", "ty"]
 
 [tool.uv]
-# The library versions that built the v0.8.2 dataset. Loosened deliberately,
-# one at a time, with a build of the whole mirror compared against the last.
+# The library versions that build the dataset: those that built v0.8.2, but
+# for pdfminer.six, which is 20260107 since December 2026 (the versions before
+# 20251230 read their character maps with pickle: CVE-2025-64512). A version
+# is changed deliberately, one at a time, with a build of the whole mirror
+# compared against the last, and an entry in CHANGELOG.md.
 constraint-dependencies = [
   "chardet==5.2.0", "geopandas==1.1.1", "natsort==8.4.0", "numpy==2.3.3",
   "openpyxl==3.1.5", "pandas==2.3.2", "pdfminer.six==20260107",

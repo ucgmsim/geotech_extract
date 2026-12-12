@@ -259,6 +259,9 @@ Before you run it:
 - Put the key in `NZGD_API_KEY` as step 4 of [Run a sync and a
   build](run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date)
   says. Never type the key on a command line.
+- When the script has ended, run `unset NZGD_API_KEY`. An exported key
+  goes to every program that you start from that terminal, until you
+  unset it or close the terminal.
 - Never run it while a sync runs. The sync does not count these
   requests, so wait five minutes after the script before you start a
   sync.

@@ -34,6 +34,9 @@ list; the second list, after it, is for the person who maintains the package.
   (`cpt.trace_origin`). A placeholder for no measurement, such as -9999, is stored empty.
 - PDF borehole logs: a row's depth is where it stands on its page, more tests are found, and each
   test and soil layer is stored once, not twice.
+- Three more borehole records (NZGD's ids 177651, 177652 and 177653) have SPT tests, 89 in all,
+  and soil layers: a newer version of the PDF library reads their logs, which the earlier one
+  could not read.
 - A borehole's groundwater depth is read from more water readings of its AGS file; the earliest
   dated one is adopted. A borehole's layers (`soil_layer`, `density_layer`) are numbered by depth
   from 1.
@@ -978,6 +981,25 @@ under Added.
 
 ### Fixed
 
+- The PDF library, pdfminer.six, is now 20260107 (it was 20250506), and the
+  package needs 20251230 or later. Why: the versions before 20251230 read
+  their character maps with pickle (CVE-2025-64512, CVE-2025-70559), so a PDF
+  made for the purpose could have the library run code from a file on the
+  computer. What it changes in the results: three borehole records (NZGD's
+  ids 177651, 177652 and 177653) are now read from their PDF logs, with 89
+  SPT tests and 99 soil layers on 17 pages. The earlier version could not
+  read their files: `results/spt/pdf_pages.csv` said `the file could not be
+  read: unsupported format string passed to list.__format__`. The proof: the
+  SPT stage was run on the mirror of December 2026 with the same code and
+  the new library. Of its 25,114 result files, 25,110 are byte for byte
+  those of the build of 10 December 2026; the three records' files are new;
+  and `pdf_pages.csv` differs in the rows of these three records only (3
+  rows gone, 17 new). No other record changes. The next build gives the
+  three records and their tests their ids.
+- The library of the workspace's lock, filelock, must now be 4.2.12 or later
+  (the lock file of the environment has 4.2.12; it had 4.2.10). Before
+  4.2.12, on Unix, two processes could hold one lock once another account
+  had removed the lock file (CVE-2026-144405). Nothing stored changes.
 - `gex sync run` keeps a listed text that holds a NUL character (U+0000)
   with U+FFFD in its place, with a warning in the run's log that names the
   record and the field, as it does for a lone surrogate. The reader of the
