@@ -935,9 +935,9 @@ Never delete or move these:
 ## If it refuses
 
 A refused step ends with a line that begins `Error:`, and its status
-is 1. A build refused for several causes prints a line for each (see
-the three messages that begin `there is no statement of what the results`,
-below). It changes nothing, but for `gex index`: a refused `gex index`
+is 1. A build refused for several causes prints a line for each, and
+the command that cures them on the last line (see the three messages from
+`there is no statement of what the results` on, below). It changes nothing, but for `gex index`: a refused `gex index`
 removes the statement of the record index that was there, and its line
 says what it left and what to run next. Read the message before you add
 an option. A
