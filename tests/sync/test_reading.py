@@ -144,7 +144,7 @@ def test_the_syncs_a_statement_names_are_those_whose_locks_are_held(
 
     ``statements.syncs_of_the_files`` names the syncs that a statement says
     the step read; ``holding_the_mirrors_read`` holds their locks while the
-    step reads. Each works the syncs out by its own lines, so they must agree.
+    step reads. Check the locks themselves against the list.
     """
     by_root = _a_sync(tmp_path / "data" / "nzgd", locked=root == "set")
     other = _a_sync(tmp_path / "elsewhere" / "nzgd")
@@ -361,3 +361,21 @@ def test_a_journal_left_by_a_command_cut_off_is_refused_in_words_true_here(
         " this command again"
     )
     assert str(not_stated.value) == words
+
+
+def test_all_shared_locks_are_released_when_the_second_source_is_refused(
+    tmp_path: Path,
+) -> None:
+    from geotech_extract.sync import reading
+
+    first = _a_sync(tmp_path / "one" / "nzgd")
+    second = _a_sync(tmp_path / "two" / "nzgd")
+    with (
+        locks.hold(second.lock, shared=False, holder="writer"),
+        pytest.raises(locks.LockHeldError),
+        reading.hold_for_reading(
+            [first, second], holder="reader", cannot_hold=_cannot_hold
+        ),
+    ):
+        pytest.fail("A writer holds the second source")
+    assert not _held(first)

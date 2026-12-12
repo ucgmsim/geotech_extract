@@ -12,7 +12,8 @@ Where it sits in a run: ``gex sync run`` and ``gex sync verify``, with
 (``sync/run.py::run``, ``sync/verify.py::verify``). ``gex extract`` and
 ``gex index`` hold it shared while they read the mirror or the catalog
 (``sync/reading.py::holding_the_mirrors_read``,
-``cli.py::_holding_the_catalogs_read``). ``gex build-db`` and
+``cli.py::_holding_the_catalogs_read``; both use
+``sync/reading.py::hold_for_reading``). ``gex build-db`` and
 ``gex restore-registry`` hold the lock of the registry of ids alone
 (``registry_place.holding_the_registry``). ``gex sync status`` only looks,
 with :func:`held_alone` and :func:`noted_holders`. This file calls the

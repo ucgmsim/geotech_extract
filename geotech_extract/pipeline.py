@@ -977,36 +977,72 @@ def extract(
         changed while a kind ran (it then states nothing), or the store of
         the sync whose mirror the files are cannot be read.
     """
-    wanted = set(_kinds_asked(only))
+    wanted = _kinds_asked(only)
     layout = Layout(workspace)
     source_dir = source_files_dir(workspace, config)
     parameters_of = _stage_parameters(config)
     _require(layout.record_index, "the record index", "gex index")
     _require_source_files(layout.record_index, source_dir)
-    syncs = statements.syncs_of_the_files(workspace, config)
-    # What the build would refuse of the index, hours later, before any kind
-    # clears anything: no run of a sync read can end while the extraction
-    # holds its lock, so the state read now is the one each kind states. The
-    # statements of the other kinds are not looked at: they may come next.
-    of_the_index = _the_index_stated(layout)
-    _refuse_a_raster_the_index_did_not_sample(
-        of_the_index, _the_rasters_named(workspace, config)
-    )
-    _refuse_a_source_the_index_is_not_of(
-        of_the_index,
-        dict.fromkeys(
-            (kind for kind in EXTRACT_KINDS if kind in wanted),
-            statements.source_state(syncs),
-        ),
-    )
+    syncs = _check_extraction_source(layout, config, wanted)
 
     # Each kind runs inside _stating, which first removes the kind's earlier
     # results and what a killed run of it left (_clear), and states what the
     # new results were made from when the kind ends.
-    for kind in EXTRACT_KINDS:
-        if kind in wanted:
-            with _stating(layout, config, syncs, kind):
-                _extract_kind(layout, source_dir, kind, parameters_of, workers)
+    for kind in wanted:
+        with _stating(layout, config, syncs, kind):
+            _extract_kind(layout, source_dir, kind, parameters_of, workers)
+
+
+def _check_extraction_source(
+    layout: Layout, config: RunConfig, kinds: Collection[str]
+) -> list[SourceLayout]:
+    """Check the index before clearing any results, even for chosen records.
+
+    These checks run before any stage clears its results. The build would
+    refuse the same things hours later. No run of a sync that is read can
+    end while the extraction holds its lock, so the state read now is the
+    one that each stage states. The statements of the other stages are not
+    looked at, because they may be extracted next.
+
+    Parameters
+    ----------
+    layout : Layout
+        The workspace that holds the index.
+    config : RunConfig
+        Its configuration.
+    kinds : Collection of str
+        The stages about to run.
+
+    Returns
+    -------
+    list of SourceLayout
+        The sources to name in the statements of a full extraction.
+
+    Raises
+    ------
+    ConfigError
+        If the folder of the source's files cannot be found, or
+        ``source.root`` names no folder.
+    PipelineError
+        If the index has no statement, or its statement is of another index
+        (:func:`_the_index_stated`); if a raster is not the one the index
+        sampled (:func:`_refuse_a_raster_the_index_did_not_sample`); or if
+        a stage read another sync than the index names, or the same sync at
+        another run (:func:`_refuse_a_source_the_index_is_not_of`). The
+        words say to index and extract again.
+    SyncStop
+        If the store of a sync whose mirror the files are cannot be read.
+    """
+    workspace = layout.workspace
+    syncs = statements.syncs_of_the_files(workspace, config)
+    index = _the_index_stated(layout)
+    _refuse_a_raster_the_index_did_not_sample(
+        index, _the_rasters_named(workspace, config)
+    )
+    _refuse_a_source_the_index_is_not_of(
+        index, dict.fromkeys(kinds, statements.source_state(syncs))
+    )
+    return syncs
 
 
 def _kinds_asked(only: Collection[str] | None) -> list[str]:
@@ -1255,14 +1291,7 @@ def extract_chosen_records(
                 " there is nothing of it to extract"
             )
     # What extract refuses of the index, in the same words.
-    syncs = statements.syncs_of_the_files(workspace, config)
-    of_the_index = _the_index_stated(layout)
-    _refuse_a_raster_the_index_did_not_sample(
-        of_the_index, _the_rasters_named(workspace, config)
-    )
-    _refuse_a_source_the_index_is_not_of(
-        of_the_index, dict.fromkeys(kinds, statements.source_state(syncs))
-    )
+    _check_extraction_source(layout, config, kinds)
 
     made = provenance.stamp()
     about: dict[str, Any] = {

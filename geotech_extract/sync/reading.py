@@ -8,7 +8,7 @@ while a run of the sync is half applied. Start at
 
 Where it sits in a run: ``cli.py::_run_step`` holds
 :func:`holding_the_mirrors_read` around ``gex extract``;
-``cli.py::_holding_the_catalogs_read`` calls :func:`refuse_half_applied`
+``cli.py::_holding_the_catalogs_read`` calls :func:`hold_for_reading`
 for ``gex index``; the statements of a build (``statements.py``) use
 :func:`syncs_read` and :func:`cut_off_words`. This file calls
 ``locks.hold``, ``source_places`` and ``sql.connect_writing_nothing``.
@@ -17,12 +17,8 @@ When you would change it: when how a step holds a sync must change. A new
 step that reads the mirror needs no change here: ``cli.py::_run_step``
 holds the locks for a step given ``reads_source``.
 
-Be careful: ``cli.py::_holding_the_catalogs_read`` copies the loop of
-:func:`holding_the_mirrors_read` for the catalog: a change to how a step
-holds a sync goes into both (a comment in ``cli.py`` says so). The tests
-are in ``tests/sync/test_reading.py``, and
-``test_extract_is_refused_while_a_run_of_the_source_is_half_applied`` in
-``tests/test_cli.py``.
+Both commands use :func:`hold_for_reading` for the locks and the check
+of unfinished runs. See ``tests/sync/test_reading.py``.
 
 The details follow. A step of a build that reads the source's files
 (``gex extract``) must not read a mirror a sync is changing. Whose mirror a
@@ -53,7 +49,7 @@ reads the store without writing beside it (``sql.connect_writing_nothing``).
 import contextlib
 import os
 import sqlite3
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from pathlib import Path
 from typing import NoReturn
 
@@ -113,6 +109,40 @@ def syncs_read(files: Path, by_root: SourceLayout | None) -> list[SourceLayout]:
     ):
         found.append(by_folder)
     return found
+
+
+def syncs_of_the_files(workspace: Workspace, config: RunConfig) -> list[SourceLayout]:
+    """Give the folders of each sync whose mirror holds the source files of a workspace.
+
+    They are those whose lock ``gex extract`` holds
+    (``sync.reading.holding_the_mirrors_read``): the mirror under
+    ``source.root``, and the folder of the files itself where it is a
+    sync's mirror.
+
+    Parameters
+    ----------
+    workspace : Workspace
+        The workspace.
+    config : RunConfig
+        Its configuration.
+
+    Returns
+    -------
+    list[SourceLayout]
+        Each sync once; none for a plain folder.
+
+    Raises
+    ------
+    ConfigError
+        If the folder of the files cannot be found, or ``source.root``
+        names no folder.
+    """
+    by_root = (
+        source_layout(workspace, config)
+        if reads_the_mirror(workspace, config)
+        else None
+    )
+    return syncs_read(source_files_dir(workspace, config), by_root)
 
 
 def cut_off_words(store: Path, error: sqlite3.Error) -> str:
@@ -260,18 +290,50 @@ def holding_the_mirrors_read(
     SyncStop
         If a run of a sync read is half applied, or its store cannot be read.
     """
-    # The same lines are statements.syncs_of_the_files, which names these
-    # syncs in a step's statement: a change here goes there too, or a
-    # statement names other syncs than those locked (tests/sync/test_reading.py
-    # checks that the two agree).
-    by_root = (
-        source_layout(workspace, config)
-        if reads_the_mirror(workspace, config)
-        else None
-    )
-    files = source_files_dir(workspace, config)
+    with hold_for_reading(
+        syncs_of_the_files(workspace, config), holder=holder, cannot_hold=cannot_hold
+    ):
+        yield
+
+
+@contextlib.contextmanager
+def hold_for_reading(
+    layouts: Sequence[SourceLayout],
+    *,
+    holder: str,
+    cannot_hold: Callable[[OSError], NoReturn],
+) -> Generator[None]:
+    """Lock each source and check for a half-applied run before reading.
+
+    Each sync's lock is held shared, so that no ``gex sync`` command moves
+    files meanwhile. The ``state`` folder of a sync is made if it is absent.
+    For a catalog's sync this changes nothing, since
+    ``statements.syncs_of_the_catalog`` names a sync only if its ``state``
+    is a folder.
+
+    Parameters
+    ----------
+    layouts : Sequence of SourceLayout
+        The sources of the catalog or the mirror.
+    holder : str
+        The command shown to a waiting writer.
+    cannot_hold : Callable
+        Raise the error of a lock or a state folder in the caller's words.
+
+    Yields
+    ------
+    None
+        Control while all the locks are held.
+
+    Raises
+    ------
+    LockHeldError
+        If a ``gex sync`` command holds a lock alone.
+    SyncStop
+        If a run of a sync read is half applied, or its store cannot be read.
+    """
     with contextlib.ExitStack() as stack:
-        for layout in syncs_read(files, by_root):
+        for layout in layouts:
             try:
                 layout.state.mkdir(parents=True, exist_ok=True)
                 stack.enter_context(hold(layout.lock, shared=True, holder=holder))

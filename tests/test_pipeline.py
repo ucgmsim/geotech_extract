@@ -4173,3 +4173,12 @@ def test_restore_registry_names_the_registry_by_its_full_path(
         f"{registry}: made again from {layout.as_extracted_db.name}, the database "
         "of build "
     )
+
+
+def test_source_check_fails_before_extraction_if_the_index_is_unstated(
+    workspace: Workspace,
+) -> None:
+    layout = Layout(workspace)
+    layout.record_index.write_bytes(b"synthetic")
+    with pytest.raises(PipelineError, match="no statement"):
+        pipeline._check_extraction_source(layout, config(), ["spt"])

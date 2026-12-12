@@ -57,7 +57,7 @@ from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import atomic_path
 from geotech_extract.inputs import InputError
-from geotech_extract.locks import LockHeldError, hold
+from geotech_extract.locks import LockHeldError
 from geotech_extract.logs import configure_logging, say
 from geotech_extract.parameters import vs30_parameters
 from geotech_extract.sync import reading
@@ -355,15 +355,11 @@ def _holding_the_catalogs_read(
     SyncStop
         If a run of a sync read is half applied, or its store cannot be read.
     """
-    # The loop is a copy of the one in sync.reading.holding_the_mirrors_read,
-    # over other syncs: a change to how a step holds a sync goes into both.
-    with contextlib.ExitStack() as stack:
-        for sync in statements.syncs_of_the_catalog(workspace, config):
-            try:
-                stack.enter_context(hold(sync.lock, shared=True, holder=holder))
-            except OSError as error:
-                _fail(error)
-            reading.refuse_half_applied(sync)
+    with reading.hold_for_reading(
+        statements.syncs_of_the_catalog(workspace, config),
+        holder=holder,
+        cannot_hold=_fail,
+    ):
         yield
 
 

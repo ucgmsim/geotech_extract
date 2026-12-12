@@ -41,50 +41,13 @@ from geotech_extract import provenance
 from geotech_extract.config import RunConfig, canonical_json
 from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import sha256_file, writing_text
-from geotech_extract.source_places import reads_the_mirror, source_files_dir
 from geotech_extract.sql import cannot_be_read_without_writing, connect_writing_nothing
-from geotech_extract.sync import model
+from geotech_extract.sync import model, reading
 from geotech_extract.sync.layout import SourceLayout, has_root, source_layout
-from geotech_extract.sync.reading import cut_off_words, syncs_read
+from geotech_extract.sync.reading import cut_off_words
 from geotech_extract.workspace import Workspace
 
-
-def syncs_of_the_files(workspace: Workspace, config: RunConfig) -> list[SourceLayout]:
-    """Give the folders of each sync whose mirror holds the source files of a workspace.
-
-    They are those whose lock ``gex extract`` holds
-    (``sync.reading.holding_the_mirrors_read``): the mirror under
-    ``source.root``, and the folder of the files itself where it is a
-    sync's mirror.
-
-    Parameters
-    ----------
-    workspace : Workspace
-        The workspace.
-    config : RunConfig
-        Its configuration.
-
-    Returns
-    -------
-    list[SourceLayout]
-        Each sync once; none for a plain folder.
-
-    Raises
-    ------
-    ConfigError
-        If the folder of the files cannot be found, or ``source.root``
-        names no folder.
-    """
-    # The same lines open sync.reading.holding_the_mirrors_read, which holds
-    # the locks of these syncs: a change here goes there too, or a statement
-    # names other syncs than those locked (tests/sync/test_reading.py checks
-    # that the two agree).
-    by_root = (
-        source_layout(workspace, config)
-        if reads_the_mirror(workspace, config)
-        else None
-    )
-    return syncs_read(source_files_dir(workspace, config), by_root)
+syncs_of_the_files = reading.syncs_of_the_files
 
 
 def syncs_of_the_catalog(workspace: Workspace, config: RunConfig) -> list[SourceLayout]:
