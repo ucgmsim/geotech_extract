@@ -1158,19 +1158,26 @@ def _damage(path: Path, how: str) -> None:
         path.write_bytes(data + b'1,"a cell that does not end')
 
 
-def _refusal(result: Result) -> str:
-    """Give the one line of a refusal, after checking how the command ended.
+def _refusal(result: Result, *, one_line: bool = True) -> str:
+    """Give the words of a refusal, after checking how the command ended.
 
     It ended with the status 1 and no error of the code; not with Click's
-    "Aborted.", which names no cause; and the line is the last it printed.
+    "Aborted.", which names no cause; and the refusal is the last it printed.
+    A refusal is one line that begins ``Error:``. Only a build refused for
+    causes that extracting again cures has more: a line for each cause, and
+    the command on the last (``one_line`` False; the lines are given joined
+    by a newline).
     """
     assert result.exit_code == 1, result.output
     assert isinstance(result.exception, SystemExit), result.exception
     assert "Aborted" not in result.output
-    refused = [line for line in result.output.splitlines() if line.startswith("Error:")]
-    assert len(refused) == 1, result.output
-    assert result.output.endswith(f"{refused[0]}\n")
-    return refused[0]
+    lines = result.output.splitlines()
+    starts = [place for place, line in enumerate(lines) if line.startswith("Error:")]
+    assert len(starts) == 1, result.output
+    refused = lines[starts[0] :]
+    if one_line:
+        assert len(refused) == 1, result.output
+    return "\n".join(refused)
 
 
 @pytest.mark.parametrize("how", ["empty", "not parquet", "cut short"])
@@ -1336,8 +1343,14 @@ def test_a_record_index_written_again_asks_for_gex_extract_only_if_it_changed(
         _gex("summary", workspace.root)
     else:
         for step in ("build-db", "summary"):
-            refused = _refusal(runner.invoke(app, [step, str(workspace.root)]))
+            # The build names the cause on one line and the command on the next.
+            refused = _refusal(
+                runner.invoke(app, [step, str(workspace.root)]),
+                one_line=step != "build-db",
+            )
             assert "gex extract" in refused, refused
+            if step == "build-db":
+                assert refused.splitlines()[1:] == ["run `gex extract <workspace>`"]
 
 
 @pytest.mark.parametrize("how", ["empty", "not gzip", "cut short", "garbled"])
