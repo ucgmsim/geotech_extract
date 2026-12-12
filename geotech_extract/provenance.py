@@ -271,18 +271,20 @@ def stamp(at: datetime | None = None) -> Stamp:
 
 
 def build_id(at: datetime, commit: str) -> str:
-    """Make the id of a build from the time it begins and the commit of its code.
+    """Make the id of a build from the time it is stamped at and the commit of its code.
 
-    No two builds may share an id: the reader and ``gex combine`` take two
+    Two builds must not share an id: the reader and ``gex combine`` take two
     databases with one build id for the databases of one build. The time to
     the second and the commit do not keep two builds apart: builds in two
-    workspaces can begin in the same second with the same code. So the id
-    also holds the microseconds of the time and a random number.
+    workspaces can be stamped in the same second with the same code. So the
+    id also holds the microseconds of the time and a random number.
 
     Parameters
     ----------
     at : datetime
-        The reading of the clock at which the build begins (:func:`now`).
+        The reading of the clock that the build is stamped with
+        (:func:`now`). A build takes it once its results and its registry
+        have passed their checks, before it writes a database.
     commit : str
         The commit of the code (:func:`code_commit`).
 
@@ -297,7 +299,8 @@ def build_id(at: datetime, commit: str) -> str:
         in the order of their times, by the second and then by the
         microseconds, which the registry of ids relies on. An id of the
         older form, ``<time>-<commit>``, sorts among them by its second.
-        The random digits keep apart two builds that begin in the same
-        microsecond; they say nothing of which came first.
+        The random digits tell apart two builds stamped in the same
+        microsecond with the same commit, but for one chance in
+        4,294,967,296; they say nothing of which came first.
     """
     return f"{utc_of(at)}-{at.microsecond:06d}{secrets.token_hex(4)}-{commit[:7]}"

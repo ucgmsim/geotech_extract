@@ -831,9 +831,12 @@ Also written as: `build_info.build_id`. It is made of three parts: the
 time of the build, to the second; the six digits of that time's
 microseconds, then eight random hexadecimal digits; and the first seven
 characters of the commit (for example
-`2026-12-13T01:02:03Z-123456a1b2c3d4-2864cb9`). No two builds share a
-build id: compare the whole of it. An id made before 13 December 2026 has
-no middle part (for example `2026-12-10T01:38:36Z-2864cb9`).
+`2026-12-13T01:02:03Z-123456a1b2c3d4-2864cb9`). Take a build id as the
+name of one build, and compare the whole of it: two builds have the same
+id only if they are stamped in the same microsecond, with the same
+commit, and draw the same random number of 4,294,967,296. An id made
+before 13 December 2026 has no middle part (for example
+`2026-12-10T01:38:36Z-2864cb9`).
 
 ### trial build
 

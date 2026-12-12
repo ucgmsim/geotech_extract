@@ -130,7 +130,7 @@ that a build no longer finds is retired. What to do when a build refuses is in
   ids, the next was refused for retiring every id of the build before: ended with commit
   2d3d967.
 - **A build id of the time to the second and the commit alone:** two builds in two workspaces
-  that began in the same second with the same code had one build id, and the reader and
+  that were stamped in the same second with the same code had one build id, and the reader and
   `gex combine` take two databases with one build id for the databases of one build. Ended on
   13 December 2026: the id now also holds the microseconds and a random number.
 - **A way out offered for more registries that disagree with a database:** three reviews each
@@ -151,7 +151,8 @@ that a build no longer finds is retired. What to do when a build refuses is in
 - A build id made before 13 December 2026 is the time to the second and the commit alone, so two
   builds made in the same second at the same commit had one build id. No such pair is known. An
   id made since also holds the microseconds of the time and a random number
-  ([build](../glossary.md#build)).
+  ([build](../glossary.md#build)). Two builds stamped in the same microsecond with the same
+  commit still get one id once in 4,294,967,296 times.
 - The microseconds in a build id put the builds of one computer in order. Between two computers
   the order of two ids is the order of their clocks, which can disagree.
 - A hyphen in a sheet name is an underscore in a trace's key, as the extraction writes it.

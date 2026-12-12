@@ -267,6 +267,11 @@ def refuse_others(layout: SourceLayout) -> None:
     caller (the effective user) and writable neither by its group nor by
     others. Nothing is read or written but their state.
 
+    The folder above the source's folder (the ``root`` of the configuration)
+    and the path to it are not looked at: an account that can write there
+    can put another folder in the place of the source's. Who can is for the
+    person who sets the sync up to check (the README says how).
+
     Parameters
     ----------
     layout : SourceLayout
