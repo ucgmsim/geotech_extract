@@ -1338,8 +1338,8 @@ are made by the first run:
     state/runs/<run>/            each run's plan.tsv, report.txt and run.log
 ```
 
-The source's folder must be the own of the account that runs the sync, and
-writable by it alone. Every `gex sync` command but `gex sync status` (which
+The source's folder must belong to the account that runs the sync, and
+be writable by it alone. Every `gex sync` command but `gex sync status` (which
 only reads) first refuses, in one line
 and before it takes the lock, a `<root>/nzgd/` (or its `state/`,
 `state/runs/`, `mirror/`, `archive/` or `staging/`) that another account

@@ -140,7 +140,7 @@ profiles. The README tells how the stage works; this page tells why.
   for an estimate. **The AGS fallback is for the whole record:** 13 velocities of record 67016's
   AGS file, below its workbook's profile (to 23.0 m), are not taken.
 - **Known faults, not reached or small:** a sheet whose rows name their tests gives every record
-  that holds it the first test's velocities (a fix by test name would refuse the own profiles of
+  that holds it the first test's velocities (a fix by test name would refuse the profiles that belong to
   records 195931 to 195938); a profile takes its file's first comment (242 come from another
   sheet, on purpose); the cone trace rule counts rows to the sheet's end; a cell with a mark
   (`>450`) is dropped, counted nowhere; two readings at each depth are taken for an estimate; a

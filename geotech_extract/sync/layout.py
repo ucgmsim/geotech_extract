@@ -295,8 +295,8 @@ def refuse_others(layout: SourceLayout) -> None:
             mend = ""
         raise SyncStop(
             f"the sync's folder {folder} {wrong} (owner {owner}, mode"
-            f" {stat.filemode(state.st_mode)}): the source's folders must be"
-            " the own of the account that runs the sync, and writable by it"
+            f" {stat.filemode(state.st_mode)}): the source's folders must"
+            " belong to the account that runs the sync, and be writable by it"
             " alone, since an account that can write in them could have the"
             " sync write or delete files elsewhere. Nothing was done. Its owner"
             f" fixes it: chmod -R g-w,o-w {folder}{mend}"
