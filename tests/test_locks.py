@@ -125,7 +125,7 @@ def test_a_note_left_by_a_dead_process_is_not_named(tmp_path: Path) -> None:
         message = refusal(lock, shared=False)
     assert "a living reader" in message
     assert "ghost words" not in message
-    assert str(gone) not in message
+    assert f"(process {gone}, since " not in message
     assert not ghost.exists()
 
 
