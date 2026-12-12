@@ -81,7 +81,8 @@ by id:
    its fetch.
 
 What stops the phase is the client's alone: the key refused, the rate limit,
-ten failures in a row (``SyncStop``); the run stays at ``FETCH`` to be taken
+ten failures in a row, a link to a host that is not of the file store's
+form (``SyncStop``); the run stays at ``FETCH`` to be taken
 up. A record stops the run once (:func:`~geotech_extract.sync.stops.once`)
 for the tenth failure in a row alone (``errors.FailuresInARow``): met at a
 record that stopped an earlier call of the run, it passes the record by

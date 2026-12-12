@@ -8,8 +8,10 @@ the code that does the work: a step of a build in
 :mod:`geotech_extract.compare_outputs` (``gex compare``). ``gex init``
 makes the workspace itself, with
 :meth:`~geotech_extract.workspace.Workspace.create`. A command that is
-refused ends with a line that begins ``Error:``, and the exit status 1
-(2 for ``gex compare``).
+refused prints one line that begins ``Error:``, and ends with the exit
+status 1 (2 for ``gex compare``). Only the refusal of ``gex build-db`` for
+stages to extract again has more lines: each further cause has a line, and
+the command is on the last line.
 
 Where it sits in a run: :func:`run` is where every command starts: the
 command ``gex`` and ``python -m geotech_extract`` call it. A command of a
@@ -26,7 +28,7 @@ Be careful: the words of a refusal are printed through
 ``credentials.redact``, and :func:`run` installs a hook that redacts a
 traceback; Typer's own way of showing an error is switched off, as it can
 print values that hold a secret. A step of a build, or a command of the
-sync, ends with one line only for the errors of :data:`_STEP_FAILURES` or
+sync, prints a refusal for the errors of :data:`_STEP_FAILURES` or
 of :data:`_SYNC_FAILURES`. An error of the disk or of SQLite in a step of a
 build is left out on purpose and keeps its traceback: the section on a
 ``Traceback`` of ``docs/tasks/run-a-sync-and-a-build.md`` depends on it.
@@ -408,7 +410,8 @@ def _run_step(
     Raises
     ------
     typer.Exit
-        With status 1, after printing a one-line message, if the
+        With status 1, after printing its refusal (one line, but for the
+        build's refusal of stages to extract again, see the module), if the
         configuration is missing or invalid, the folder of the source's
         files cannot be found, another run holds the workspace, the source
         or its registry of ids, the source's state folder or lock cannot be

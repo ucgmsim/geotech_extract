@@ -24,11 +24,13 @@ what was expected and where (the record, the entry, the field), and hold
 nothing else of the answer. Six fields of a file entry may be missing
 without a stop: :func:`_parse_file` says what each does then.
 
-Last, lone surrogates. JSON may carry half of a character, a lone surrogate
+Last, lone surrogates and the NUL. JSON may carry half of a character, a lone surrogate
 (an escape such as ``\\ud83d``: for example, a text cut in the middle of an
 emoji), which ``json.loads`` keeps and the store cannot hold. Every text
 :func:`parse_record` keeps but a file's id has each lone surrogate replaced
-by U+FFFD, the character that stands for one that cannot be read, with a
+by U+FFFD, the character that stands for one that cannot be read, and each
+NUL replaced in the same way, since the reader of the record index cuts a
+cell at one, with a
 warning in the log that names the record, the entry and the field (and
 nothing of the text); a file id that holds one is refused, as an id the
 store cannot hold.
@@ -145,8 +147,8 @@ def parse_record(row: Mapping[str, Any], types: Collection[str]) -> ListedRecord
         the order of :data:`CATALOG_FIELDS`), and, for a record of one of
         ``types``, its files in the order listed. The files of a record of
         another type are neither kept nor checked, but they must be a list.
-        A text with a lone surrogate is kept with U+FFFD in its place (see
-        the module).
+        A text with a lone surrogate or a NUL is kept with U+FFFD in its
+        place (see the module).
 
     Raises
     ------
@@ -221,7 +223,7 @@ def _parse_file(place: str, entry: object) -> ListedFile:
         gives no entry id; another is kept as text. ``IsDeleted`` missing or
         null is false; ``OriginalFileName``, ``FileSize``, ``CreatedOn`` and
         ``LastModifiedOn`` missing are null. A text with a lone surrogate
-        is kept with U+FFFD in its place (see the module).
+        or a NUL is kept with U+FFFD in its place (see the module).
 
     Raises
     ------
@@ -309,7 +311,7 @@ def _text_or_null(place: str, entry: Mapping[str, Any], name: str) -> str | None
     Returns
     -------
     str or None
-        The text, a lone surrogate replaced (see the module); None if the
+        The text, a lone surrogate or a NUL replaced (see the module); None if the
         field is missing or null.
 
     Raises

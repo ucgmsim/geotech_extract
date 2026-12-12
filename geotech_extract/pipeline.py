@@ -1022,7 +1022,8 @@ def _check_extraction_source(
     ------
     ConfigError
         If the folder of the source's files cannot be found, or
-        ``source.root`` names no folder.
+        ``source.root`` names no folder; or if ``context.models`` is not a
+        table, or names a raster that is not there (:func:`_the_rasters_named`).
     PipelineError
         If the index has no statement, or its statement is of another index
         (:func:`_the_index_stated`); if a raster is not the one the index

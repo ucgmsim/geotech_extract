@@ -10,14 +10,14 @@ Where it sits in a run: ``cli.py::_run_step`` holds
 :func:`holding_the_mirrors_read` around ``gex extract``;
 ``cli.py::_holding_the_catalogs_read`` calls :func:`hold_for_reading`
 for ``gex index``; the statements of a build (``statements.py``) use
-:func:`syncs_read` and :func:`cut_off_words`. This file calls
+:func:`syncs_of_the_files` and :func:`cut_off_words`. This file calls
 ``locks.hold``, ``source_places`` and ``sql.connect_writing_nothing``.
 
 When you would change it: when how a step holds a sync must change. A new
 step that reads the mirror needs no change here: ``cli.py::_run_step``
 holds the locks for a step given ``reads_source``.
 
-Both commands use :func:`hold_for_reading` for the locks and the check
+``gex extract`` and ``gex index`` both use :func:`hold_for_reading` for the locks and the check
 of unfinished runs. See ``tests/sync/test_reading.py``.
 
 The details follow. A step of a build that reads the source's files

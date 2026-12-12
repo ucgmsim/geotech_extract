@@ -47,6 +47,9 @@ from geotech_extract.sync.layout import SourceLayout, has_root, source_layout
 from geotech_extract.sync.reading import cut_off_words
 from geotech_extract.workspace import Workspace
 
+# The function is in sync/reading.py, so that the syncs a statement names are the
+# syncs whose locks are held. The old name is kept here because other modules and
+# tests call ``statements.syncs_of_the_files``.
 syncs_of_the_files = reading.syncs_of_the_files
 
 

@@ -84,7 +84,8 @@ record checked. When no record is left, the report of a verify done is
 written, then the verify is ended as ``DONE``.
 
 **A stop** (the client's: the key refused, the rate limit, ten failures in a
-row, of the API or of the file store; a signal; the store) leaves the verify
+row, of the API or of the file store; a link to a host that is not of the
+file store's form; a signal; the store) leaves the verify
 unfinished: an event ``stopped`` says why, where the store can still be
 written (``common.note_stop``), its report says so, and the exception goes
 on to the caller. A stop in the middle of a record has that record asked for

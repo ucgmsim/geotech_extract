@@ -431,6 +431,9 @@ class _Call:
         FailuresInARow
             At the tenth failure in a row (a 5xx, a 429) of the
             :class:`Blobs`.
+        SyncStop
+            If the link's host is not of the form of ``_FILE_STORE``: a plain
+            stop, before any request (see :meth:`_Call._check`).
         """
         if status == 403:
             self._refused()
@@ -450,6 +453,9 @@ class _Call:
         BlobError
             At the third 403 of the call, if no new link is had, or if the
             new link cannot be asked for.
+        SyncStop
+            If the link's host is not of the form of ``_FILE_STORE``: a plain
+            stop, before any request (see :meth:`_Call._check`).
         """
         self._refusals += 1
         if self._refusals >= _MOST_REFUSALS:
@@ -523,6 +529,9 @@ class Blobs:
             If the blob cannot be had now (see the module).
         FailuresInARow
             At the tenth failure in a row of this :class:`Blobs`.
+        SyncStop
+            If the link's host is not of the form of ``_FILE_STORE``: a plain
+            stop, before any request (see :meth:`_Call._check`).
         """
         call = _Call(self._failures, "HEAD", link, about, renew)
         while True:
@@ -587,6 +596,9 @@ class Blobs:
             If the blob cannot be had now (see the module).
         FailuresInARow
             At the tenth failure in a row of this :class:`Blobs`.
+        SyncStop
+            If the link's host is not of the form of ``_FILE_STORE``: a plain
+            stop, before any request (see :meth:`_Call._check`).
         OSError
             If ``part`` cannot be written.
         """
