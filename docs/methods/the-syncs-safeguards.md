@@ -120,21 +120,21 @@ it was first brought into line with the listing (2 December), and of the first r
    - **Where:** `geotech_extract/sync/layout.py::refuse_others`,
      `geotech_extract/sync/layout.py::UMASK`.
 10. **The sync asks a file only of a host of the form of Azure Blob Storage's standard address,
-   `<account>.blob.core.windows.net`, with port 443 or none. A link to any other host stops the
-   run before any request to it.**
-   - **Why:** the API gives each link, and the link names the host this computer then asks. A wrong
-     or hostile answer of the API could send this computer to any host, also one inside the
-     group's network. The stop is a plain stop for a person, not a file given up: if NZGD moved
-     its file store, every link would fail, and giving up thousands of files one by one would hide
-     it. The run is left unfinished, and every next call stops at the same link until the cause
-     is mended.
-   - **Evidence:** on 12 December 2026 the files of 109 records were asked of NZGD, of all 35
-     record types, from the oldest to the newest of each. Their 159 links named one host, of this
-     form, with no port.
-   - **What it does not do:** any storage account of Azure fits the form, so the check does not
-     prove that a file is NZGD's. It limits where this computer sends a request.
-   - **Where:** `geotech_extract/sync/blobs.py::_FILE_STORE`;
-     [Adapt to an API change](../tasks/adapt-to-an-api-change.md).
+    `<account>.blob.core.windows.net`, with port 443 or none. A link to any other host stops the
+    run before any request to it.**
+    - **Why:** the API gives each link, and the link names the host this computer then asks. A wrong
+      or hostile answer of the API could send this computer to any host, also one inside the
+      group's network. The stop is a plain stop for a person, not a file given up: if NZGD moved
+      its file store, every link would fail, and giving up thousands of files one by one would hide
+      it. The run is left unfinished, and every next call stops at the same link until the cause
+      is mended.
+    - **Evidence:** on 12 December 2026 the files of 109 records were asked of NZGD, of all 35
+      record types, from the oldest to the newest of each. Their 159 links named one host, of this
+      form, with no port.
+    - **What it does not do:** any storage account of Azure fits the form, so the check does not
+      prove that a file is NZGD's. It limits where this computer sends a request.
+    - **Where:** `geotech_extract/sync/blobs.py::_FILE_STORE`;
+      [Adapt to an API change](../tasks/adapt-to-an-api-change.md).
 
 ## Tried and not kept
 

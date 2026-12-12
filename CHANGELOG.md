@@ -74,10 +74,11 @@ under Added.
   records, of all 35 record types, named one host, of this form. Any storage account of Azure
   fits the form, so it limits where a request goes; it does not prove that a file is NZGD's.
   Nothing stored changes.
-- `gex build-db` now names each cause of the refusal for results that extracting some stages again
-  cures on a line of its own, with the command that cures them all on the last line. Before, it
-  gave one long sentence. The words of each cause are as before, but a stage run with other
-  settings has its own line, with its own settings. Nothing stored changes.
+- When `gex build-db` refuses results because some stages must be extracted again, it now names
+  each cause on a line of its own. The command that cures them all stands on the last line. Before,
+  it gave one long sentence. The words of each cause are as before. But the cause "other settings"
+  now has a line for each stage, with its own settings, and the command is no longer in that
+  line. Nothing stored changes.
 - The data dictionary of each database names two commits of the package
   by their times alone, where it named them by their ids too: in what it
   says of `git_commit` in `build_info`, `curation_run` and `vs30_run`, the

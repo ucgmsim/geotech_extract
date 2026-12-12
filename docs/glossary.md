@@ -1031,8 +1031,10 @@ the commit of the package that made it, and the settings.
 This word has three uses.
 
 1. A command is refused when it cannot do what it was asked safely, or
-   would give a wrong result. It ends with one line that begins `Error:`
-   and says why. Read that line before you add an option.
+   would give a wrong result. It prints one line that begins `Error:`
+   and says why (only the build, when some stages must be extracted
+   again, adds a line for each further cause and a last line with the
+   command). Read that line before you add an option.
 2. A value is refused when the package read it and did not accept it,
    such as a groundwater level deeper than 100 m. It is a finding of kind
    `refused`, and its note says why.

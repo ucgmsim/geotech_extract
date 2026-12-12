@@ -1272,23 +1272,35 @@ it fetches each file to fetch from NZGD's file store into `staging/`,
 moves it into the mirror, takes what left NZGD or changed there to the
 archive, renames what NZGD renamed, records every move in its store, and
 writes the catalog and a report. With `--plan-only` it stops at the plan
-and changes nothing in the mirror, the archive or `staging/`. Give the
-line that asks for the key alone: type or paste the key at its question,
+and changes nothing in the mirror, the archive or `staging/`. The sync
+needs the API key. Give the line that asks for the key alone: type or paste the key at its question,
 and press Enter. A line pasted together with it is taken as the key.
 
 ```bash
 read -rsp "NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo
 ```
 
-Then give the other three lines:
+Then give the next line alone. It makes the plan and stops:
 
 ```bash
 gex sync run my-workspace --plan-only   # the plan, for a person to read
+```
+
+Read the plan before you go on: its `plan.tsv` is in the run's folder (see
+[Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date),
+which says how to read it). Then give the line that carries the plan out:
+
+```bash
 gex sync run my-workspace               # the plan, carried out
+```
+
+Last, give the line that removes the key:
+
+```bash
 unset NZGD_API_KEY
 ```
 
-The last line of the second block removes the key from the terminal. An exported key goes to
+The last line removes the key from the terminal. An exported key goes to
 every program that you start from that terminal, until you unset it or
 close the terminal. A build needs no key. Run a build in a terminal that
 does not hold the key.
@@ -1397,8 +1409,9 @@ A run carries its plan out in three phases after the plan:
    once: the stop is noted at the record, and the next call passes the
    record by, its files left to fetch (the next run plans them again), and
    goes on. Nothing else is passed by so: a key refused for everything (the
-   count too), a request to slow down that stops the client (below), or a
-   request that cannot be sent stops every call, at the same record, until
+   count too), a request to slow down that stops the client (below), a
+   link to a host that is not of the file store's form (no request is
+   sent to it), or a request that cannot be sent stops every call, at the same record, until
    it is fixed or NZGD answers again.
 2. **Apply.** Every move of the apply is a link and an unlink within one
    filesystem: in its fetch, before the first file of each call is

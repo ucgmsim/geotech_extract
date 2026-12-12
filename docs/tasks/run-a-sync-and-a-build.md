@@ -754,7 +754,7 @@ chmod a-w "$COPIES/id_registry_$(date +%Y-%m-%d).db"
 
 ## How to check the result
 
-1. No step ended with a line that begins `Error:`, or with a
+1. No step printed a line that begins `Error:`, or ended with a
    `Traceback`. Right after a step, `echo $?` prints `0` if it went well.
    For a step run with nohup, the last line of its log says the status.
 2. The folder of the databases holds the three files of the build:
@@ -934,10 +934,13 @@ Never delete or move these:
 
 ## If it refuses
 
-A refused step ends with a line that begins `Error:`, and its status
-is 1. A build refused for several causes prints a line for each, and
-the command that cures them on the last line (see the three messages from
-`there is no statement of what the results` on, below). It changes nothing, but for `gex index`: a refused `gex index`
+A refused step prints one line that begins `Error:`, and its status
+is 1. Only the build has a refusal of more lines: when some stages must
+be extracted again, the first cause is on the line that begins `Error:`,
+each further cause has a line, and the command that cures them is on the
+last line. So even one cause gives two lines (see the three messages from
+`there is no statement of what the results` on, below). A refused step
+changes nothing, but for `gex index`: a refused `gex index`
 removes the statement of the record index that was there, and its line
 says what it left and what to run next. Read the message before you add
 an option. A

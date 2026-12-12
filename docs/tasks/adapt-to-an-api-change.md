@@ -131,19 +131,22 @@ start of your words in this list:
   A `GET` is a download: its words are under `Not fetched`, and the next
   run fetches the file again. A `HEAD` checks a held file, in a run or in
   `gex sync verify`: its words are in the event `blob not had`, and the
-  file stays as it is, unchecked. The run goes on. The same words for
-  many files are a change of the file store. Read by
+  file stays as it is, unchecked. The run goes on, except in the one case
+  of the next entry, where the host is not of the file store's form: that
+  is a stop. The same words for many files are a change of the file store. Read by
   `geotech_extract/sync/blobs.py::_Call.length_and_etag` (the length and
   the ETag of an answer), `geotech_extract/sync/blobs.py::_Call.take_another_status`
   (a status that is not the blob) and
   `geotech_extract/sync/blobs.py::Blobs._begin` (the start of a download).
 - `GET <host>: the link's host is not a standard address of Azure Blob
-  Storage on port 443`, with the host only: the run stopped, because the
-  API gave a link to a host that is not of the form
+  Storage on port 443`, or the same words after `HEAD <host>:` (a verify
+  gives `HEAD`), with the host only. This is a stop, not a file given up.
+  Read by `geotech_extract/sync/blobs.py::_Call._check`. The run stopped,
+  because the API gave a link to a host that is not of the form
   `<account>.blob.core.windows.net`. No request was sent to that host.
   Either NZGD moved its file store, or an answer of the API is wrong.
-  Every next `gex sync run` stops at the same link until it is mended. Do
-  this:
+  Every next `gex sync run` or `gex sync verify` stops at the same link
+  until it is mended. Do this:
   1. Ask NZGD whether its file store has moved, and to which host. Keep
      the link private: it holds a signature. The host in the words is
      safe to quote.
@@ -153,7 +156,6 @@ start of your words in this list:
      `tests/sync/test_blobs.py`), and an entry in `CHANGELOG.md`.
   3. If NZGD says the host is wrong, tell NZGD, and do not change the
      pattern.
-  Read by `geotech_extract/sync/blobs.py::_Call._check`.
 
 A record of the listing must give the 26 fields of
 `geotech_extract/catalog_columns.py::CATALOG_FIELDS`, and `Files` as a
@@ -537,6 +539,13 @@ After step 7, this call begins a new run, which lists NZGD again (about
 90 minutes for all of NZGD). Its one line says how many files were
 fetched, archived and renamed. If it also says that files were not
 fetched, read `Not fetched` in its report, as in step 1.
+
+Then remove the key from this terminal. An exported key goes to every
+program that you start from it, until you unset it or close the terminal:
+
+```bash
+unset NZGD_API_KEY
+```
 
 Then commit the change and its test, with a message that says what NZGD
 changed and how the sync now reads it. Write it in `CHANGELOG.md` too.
