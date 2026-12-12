@@ -86,7 +86,10 @@ The databases are described under
 database will find what moved where in
 [docs/migrating-from-the-old-shape.md](docs/migrating-from-the-old-shape.md).
 
-`gex --version` prints the version of the package. `gex init` writes a
+`gex --version` prints the version of the package. `gex init` makes a new
+workspace that its owner and its group can read, and no other account
+(mode 750, or tighter under your umask), because its results hold personal
+data; a workspace that exists keeps its mode. It writes a
 starter `config.toml` only where the workspace has none; with
 `--source <name>` it names that source in it (`local` if not given; letters,
 digits, `_`, `.` and `-` only). `gex extract --workers <n>` sets how many

@@ -963,6 +963,10 @@ under Added.
 
 ### Fixed
 
+- A new workspace, made by `gex init`, can be read by its owner and its group
+  only (mode 750, or tighter under the umask of the account), because its
+  results hold personal data. Before, the usual umask left it readable by
+  all accounts. A workspace that exists keeps its mode.
 - The workers of a build no longer hold the API key in their environment:
   each drops `NZGD_API_KEY` when it starts. This does not hide the key from
   code that runs in a worker, so a build should start in a terminal that does

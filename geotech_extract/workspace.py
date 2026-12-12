@@ -142,8 +142,12 @@ class Workspace:
         """Create the workspace directory and its sub-directories.
 
         Directories that already exist, and everything in them, are left as
-        they are.
+        they are. A new workspace can be read by its owner and its group only
+        (mode 750, or tighter under the caller's umask), because its results
+        hold personal data. A workspace that exists keeps its mode.
         """
+        # The root is made first, so that it is closed to other accounts.
+        self.root.mkdir(mode=0o750, parents=True, exist_ok=True)
         for directory in (
             self.files_dir,
             self.results_dir,

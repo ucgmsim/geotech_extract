@@ -81,3 +81,9 @@ def test_lock_is_exclusive_across_processes(tmp_path: Path) -> None:
         holder.communicate(input="\n", timeout=10)
     with ws.lock():
         pass
+
+
+def test_new_workspace_is_closed_to_other_accounts(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path / "new")
+    workspace.create()
+    assert workspace.root.stat().st_mode & 0o007 == 0
