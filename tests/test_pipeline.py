@@ -4220,3 +4220,46 @@ def test_source_check_fails_before_extraction_if_the_index_is_unstated(
     layout.record_index.write_bytes(b"synthetic")
     with pytest.raises(PipelineError, match="no statement"):
         pipeline._check_extraction_source(layout, config(), ["spt"])
+
+
+def test_the_record_of_a_build_takes_its_time_and_its_id_from_one_reading_of_the_clock(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime
+
+    from geotech_extract import provenance
+
+    read: list[str] = []
+    at = datetime(2026, 12, 13, 1, 2, 3, 123456, tzinfo=UTC)
+    monkeypatch.setattr(provenance, "now", lambda: read.append("clock") or at)
+    monkeypatch.setattr(provenance, "code_commit", lambda: "c" * 40)
+    monkeypatch.setattr(provenance.secrets, "token_hex", lambda size: "a1b2c3d4")
+    layout = Layout(workspace)
+    layout.record_index.write_bytes(b"made up")
+
+    info = pipeline._build_info(layout, config(), [])
+
+    assert info.built_at == "2026-12-13T01:02:03Z"
+    assert info.build_id == "2026-12-13T01:02:03Z-123456a1b2c3d4-ccccccc"
+    assert read == ["clock"]
+
+
+def test_two_builds_begun_at_one_instant_with_one_commit_have_two_build_ids(
+    workspace: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Builds in two workspaces can begin in the same second: their databases must not pair."""
+    from datetime import UTC, datetime
+
+    from geotech_extract import provenance
+
+    at = datetime(2026, 12, 13, 1, 2, 3, 123456, tzinfo=UTC)
+    monkeypatch.setattr(provenance, "now", lambda: at)
+    monkeypatch.setattr(provenance, "code_commit", lambda: "c" * 40)
+    layout = Layout(workspace)
+    layout.record_index.write_bytes(b"made up")
+
+    first = pipeline._build_info(layout, config(), [])
+    second = pipeline._build_info(layout, config(), [])
+
+    assert first.built_at == second.built_at
+    assert first.build_id != second.build_id

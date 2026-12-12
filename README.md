@@ -2013,7 +2013,10 @@ Step by step: which files to hand over, and which never leave the group, in
 [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md#what-to-hand-over-and-what-never-leaves-the-group).
 
 `gex build-db` and `gex curate` write three SQLite files into `databases/`.
-They are of one build: `build_info.build_id` is the same in each. Each is
+They are of one build: `build_info.build_id` is the same in each. No two
+builds share a build id (it holds the time of the build to the
+microsecond, a random number and the commit: see
+[build](docs/glossary.md#build)), so compare the whole id. Each is
 written under a temporary name (`<name>.<16 hex>.part`) and takes its own
 name only when it is whole. A command killed outright cleans nothing up,
 and leaves that file and its journal: `gex build-db` removes what is left

@@ -2058,7 +2058,8 @@ def _build_info(
 
     The time and the commit are stamped now, so a build calls this only
     once its results and its registry have passed their checks: a refused
-    build makes nothing.
+    build makes nothing. The id is made from the same reading of the clock
+    (:func:`geotech_extract.provenance.build_id`).
 
     Parameters
     ----------
@@ -2079,7 +2080,9 @@ def _build_info(
     """
     from geotech_extract.db import schema
 
-    made = provenance.stamp()
+    # One reading of the clock gives the build's time and the time in its id.
+    at = provenance.now()
+    made = provenance.stamp(at)
     # Results made by other code are built, as a rebuild after a fix to one
     # stage is; but the build must not then claim to be the commit's alone.
     git_commit = (
@@ -2095,7 +2098,7 @@ def _build_info(
             if section in config.parameters:
                 run_with[section] = config.parameters[section]
     return schema.BuildInfo(
-        build_id=f"{made.made_at}-{made.git_commit[:7]}",
+        build_id=provenance.build_id(at, made.git_commit),
         package_version=made.package_version,
         git_commit=git_commit,
         built_at=made.made_at,

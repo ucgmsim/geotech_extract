@@ -827,9 +827,13 @@ The steps from `gex index` to `gex curate`, in one workspace: `gex index`,
 `gex extract`, `gex build-db` and `gex curate`. The databases of one build
 share one build id.
 
-Also written as: `build_info.build_id`, made of the time of the build and
-the first seven characters of the commit (for example
-`2026-12-10T01:38:36Z-2864cb9`).
+Also written as: `build_info.build_id`. It is made of three parts: the
+time of the build, to the second; the six digits of that time's
+microseconds, then eight random hexadecimal digits; and the first seven
+characters of the commit (for example
+`2026-12-13T01:02:03Z-123456a1b2c3d4-2864cb9`). No two builds share a
+build id: compare the whole of it. An id made before 13 December 2026 has
+no middle part (for example `2026-12-10T01:38:36Z-2864cb9`).
 
 ### trial build
 

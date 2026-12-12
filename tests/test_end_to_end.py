@@ -6,6 +6,7 @@ import itertools
 import json
 import sqlite3
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -747,10 +748,13 @@ def test_the_whole_chain_from_source_files_to_the_summary(
     workspace: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The commands of a build, in their order, and the result read back."""
-    # A build is known by the second it was made in: each is stamped a
-    # second after the one before, however fast the builds of the test are.
+    # Each reading of the clock is a second after the one before, however
+    # fast the builds of the test are: the times of its builds are in the
+    # order of the builds.
     seconds = itertools.count(times.utc_seconds("2026-01-01T00:00:00Z"))
-    monkeypatch.setattr(provenance, "utc_now", lambda: times.utc_text(next(seconds)))
+    monkeypatch.setattr(
+        provenance, "now", lambda: datetime.fromtimestamp(next(seconds), UTC)
+    )
     layout = Layout(workspace)
     _gex("index", workspace.root, "--new-location-assignments")
     _gex("extract", workspace.root)

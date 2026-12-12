@@ -241,3 +241,93 @@ def test_the_time_now_is_written_in_utc_to_the_second() -> None:
     after = datetime.now(UTC)
     assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", now)
     assert before.timestamp() <= utc_seconds(now) <= after.timestamp()
+
+
+def test_the_clock_is_read_in_utc_with_its_fraction_of_a_second() -> None:
+    before = datetime.now(UTC)
+    now = provenance.now()
+    after = datetime.now(UTC)
+    assert now.utcoffset() == UTC.utcoffset(None)
+    assert before <= now <= after
+
+
+def test_the_time_now_to_the_second_is_one_reading_of_the_clock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    at = datetime(2026, 12, 13, 1, 2, 3, 999999, tzinfo=UTC)
+    monkeypatch.setattr(provenance, "now", lambda: at)
+    assert provenance.utc_now() == "2026-12-13T01:02:03Z"
+
+
+def test_a_step_stamped_with_a_reading_of_the_clock_reads_no_clock_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_clock() -> str:
+        raise AssertionError("the clock was read again")
+
+    monkeypatch.setattr(provenance, "utc_now", no_clock)
+    monkeypatch.setattr(provenance, "now", no_clock)
+    monkeypatch.setattr(provenance, "code_commit", lambda: COMMIT)
+
+    made = provenance.stamp(datetime(2026, 12, 13, 1, 2, 3, 999999, tzinfo=UTC))
+
+    assert made == provenance.Stamp(
+        "2026-12-13T01:02:03Z", geotech_extract.__version__, COMMIT
+    )
+
+
+def test_a_build_id_is_the_time_its_microseconds_a_random_part_and_the_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[int] = []
+    monkeypatch.setattr(
+        provenance.secrets, "token_hex", lambda size: asked.append(size) or "a1b2c3d4"
+    )
+
+    made = provenance.build_id(datetime(2026, 12, 13, 1, 2, 3, 45, tzinfo=UTC), COMMIT)
+
+    assert made == "2026-12-13T01:02:03Z-000045a1b2c3d4-0123456"
+    assert asked == [4]  # four random bytes: eight hexadecimal digits
+
+
+def test_a_build_id_made_by_the_package_has_the_form_the_guides_give() -> None:
+    made = provenance.build_id(provenance.now(), COMMIT)
+    assert re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z-\d{6}[0-9a-f]{8}-0123456", made
+    )
+    assert len(made) == 43
+
+
+def test_two_builds_at_one_instant_and_one_commit_have_two_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two workspaces can begin a build in the same microsecond with the same code."""
+    random = iter(["00000001", "00000002"])
+    monkeypatch.setattr(provenance.secrets, "token_hex", lambda size: next(random))
+    at = datetime(2026, 12, 13, 1, 2, 3, 45, tzinfo=UTC)
+
+    assert provenance.build_id(at, COMMIT) != provenance.build_id(at, COMMIT)
+
+
+def test_build_ids_sort_as_text_in_the_order_of_their_times(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The registry of ids reads the later of two builds from their ids as text."""
+    # The random part of an earlier build is the greater each time: it must
+    # not decide.
+    random = iter(["ffffffff", "eeeeeeee", "dddddddd", "cccccccc"])
+    monkeypatch.setattr(provenance.secrets, "token_hex", lambda size: next(random))
+    times = [
+        datetime(2026, 12, 13, 1, 2, 3, 5, tzinfo=UTC),
+        datetime(2026, 12, 13, 1, 2, 3, 40, tzinfo=UTC),
+        datetime(2026, 12, 13, 1, 2, 3, 999999, tzinfo=UTC),
+        datetime(2026, 12, 13, 1, 2, 4, 0, tzinfo=UTC),
+    ]
+
+    made = [provenance.build_id(at, "f" * 40) for at in times]
+
+    assert made == sorted(made)
+    assert len(set(made)) == 4
+    # An id of the older form, the time and the commit alone, sorts by its second.
+    assert "2026-12-13T01:02:02Z-fffffff" < made[0]
+    assert made[-1] < "2026-12-13T01:02:05Z-0000000"

@@ -18,6 +18,9 @@ list; the second list, after it, is for the person who maintains the package.
   `reports/curation/not_merged.csv` lists each.
 - Each record and test keeps its id from one build to the next; a dilatometer test has an id from
   50,000,001.
+- A build id is longer: it now also holds the microseconds of the build's time and a random
+  number, so that no two builds share one. Compare the whole id. The ids of earlier builds, and
+  every id of a record or a test, stay as they are.
 - A value read beside a test is linked to the cell it came from (`finding`, `value_source`), and
   each decision of curation is a row of a table, such as `merged_test` and `rejected_test`.
 - The shape is version 3 (`build_info.schema_version`): `gex curate`, `gex combine` and
@@ -68,6 +71,22 @@ under Added.
 
 ### Changed
 
+- A build id is longer, and no two builds share one. It was the time of the build to the second
+  and the first seven characters of the commit (`2026-12-10T01:38:36Z-2864cb9`, 28 characters).
+  It now holds, between the two, the six digits of that time's microseconds and eight random
+  hexadecimal digits (`2026-12-13T01:02:03Z-123456a1b2c3d4-2864cb9`, 43 characters). Why:
+  `geotech_extract.read` and `gex combine` take two databases with one build id for the databases
+  of one build. Two builds in two workspaces that began their `gex build-db` in the same second
+  with the same code had one id. Where the package is installed without git the commit is
+  `unknown`, so there the same second alone was enough. The curated database of one such build
+  could then be opened, or combined, with the site context of the other, without a word. No such
+  pair of builds is known. What changes in what is stored: `build_info.build_id` in every database
+  of a new build, and the columns that name a build (`first_build_id` and `last_build_id` of
+  `id_registry`, `curated_build_id` and `site_context_build_id` of `vs30_run`, and
+  `build_info.catalog` of the file of Vs30 estimates). Nothing else changes: `built_at` stays to
+  the second, the ids of earlier builds stay as they are, in the registry of ids too, and no id
+  of a record or a test changes. The registry of ids still reads the later of two builds from
+  their ids as text: the time comes first in both forms. Found by an outside review.
 - `gex sync run` and `gex sync verify` now ask a file only of a host of the form of Azure Blob
   Storage's standard address, `<account>.blob.core.windows.net`, with port 443 or none, and stop
   at a link to another host, or to another port of such a host, before any request to it. A link

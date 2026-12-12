@@ -129,6 +129,10 @@ that a build no longer finds is retired. What to do when a build refuses is in
   retire nearly all its ids. Ended with commit 7cf8134. After a build allowed to retire many
   ids, the next was refused for retiring every id of the build before: ended with commit
   2d3d967.
+- **A build id of the time to the second and the commit alone:** two builds in two workspaces
+  that began in the same second with the same code had one build id, and the reader and
+  `gex combine` take two databases with one build id for the databases of one build. Ended on
+  13 December 2026: the id now also holds the microseconds and a random number.
 - **A way out offered for more registries that disagree with a database:** three reviews each
   found one more state in which it would give an id twice. The refusal now gives a way out only
   in the one case whose mark the code can see, and says the condition that a person must check.
@@ -144,7 +148,12 @@ that a build no longer finds is retired. What to do when a build refuses is in
   build; never let it through.
 - The code cannot tell whether a registry was lost, put back, copied or made again: it compares
   the registry with the database beside it, and refuses what it cannot square.
-- Two builds made in the same second at the same commit have one build id.
+- A build id made before 13 December 2026 is the time to the second and the commit alone, so two
+  builds made in the same second at the same commit had one build id. No such pair is known. An
+  id made since also holds the microseconds of the time and a random number
+  ([build](../glossary.md#build)).
+- The microseconds in a build id put the builds of one computer in order. Between two computers
+  the order of two ids is the order of their clocks, which can disagree.
 - A hyphen in a sheet name is an underscore in a trace's key, as the extraction writes it.
 - A workspace of your own numbers with a copy of the registry: the ids it gives are
   [provisional](../glossary.md#provisional-id).

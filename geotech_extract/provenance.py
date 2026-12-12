@@ -21,11 +21,15 @@ Be careful: what it gives is stored. The commit, with the mark
 ``build_info.git_commit``, ``curation_run.git_commit``,
 ``vs30_run.git_commit`` and the ``git_commit`` of each statement. The build
 adds ``OTHER_RESULTS`` to its own where its results were made by other
-code. So do not change the words of the marks.
+code. So do not change the words of the marks. The id of a build
+(:func:`build_id`) is stored too, in ``build_info.build_id`` and in the
+registry of ids, which reads the later of two builds from their ids as
+text: keep the time first in it.
 ``tests/test_provenance.py`` pins each case, and that the data dictionary
 says what the mark of a checkout with changes means.
 """
 
+import secrets
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -206,15 +210,26 @@ def _git(root: Path, *arguments: str) -> str | None:
     return asked.stdout if asked.returncode == 0 else None
 
 
+def now() -> datetime:
+    """Read the clock: the time now, in UTC, with its fraction of a second.
+
+    Returns
+    -------
+    datetime
+        The time now, in UTC.
+    """
+    return datetime.now(UTC)
+
+
 def utc_now() -> str:
-    """Read the clock: the time now, in UTC.
+    """Read the clock: the time now, in UTC, to the second.
 
     Returns
     -------
     str
         ``YYYY-MM-DDTHH:MM:SSZ``, the seconds' fraction dropped.
     """
-    return utc_of(datetime.now(UTC))
+    return utc_of(now())
 
 
 class Stamp(NamedTuple):
@@ -235,13 +250,54 @@ class Stamp(NamedTuple):
     git_commit: str
 
 
-def stamp() -> Stamp:
-    """Stamp what a step makes now: the time, and the version and commit of the code.
+def stamp(at: datetime | None = None) -> Stamp:
+    """Stamp what a step makes: the time, and the version and commit of the code.
+
+    Parameters
+    ----------
+    at : datetime, optional
+        A reading of the clock (:func:`now`), where the caller needs the
+        same reading for something else, as a build does for its id. The
+        clock is read now if it is not given.
 
     Returns
     -------
     Stamp
-        The time now, then the version of the package, then the commit of
-        the code that is running.
+        The time, then the version of the package, then the commit of the
+        code that is running.
     """
-    return Stamp(utc_now(), geotech_extract.__version__, code_commit())
+    made_at = utc_now() if at is None else utc_of(at)
+    return Stamp(made_at, geotech_extract.__version__, code_commit())
+
+
+def build_id(at: datetime, commit: str) -> str:
+    """Make the id of a build from the time it begins and the commit of its code.
+
+    No two builds may share an id: the reader and ``gex combine`` take two
+    databases with one build id for the databases of one build. The time to
+    the second and the commit do not keep two builds apart: builds in two
+    workspaces can begin in the same second with the same code. So the id
+    also holds the microseconds of the time and a random number.
+
+    Parameters
+    ----------
+    at : datetime
+        The reading of the clock at which the build begins (:func:`now`).
+    commit : str
+        The commit of the code (:func:`code_commit`).
+
+    Returns
+    -------
+    str
+        ``<time>-<microseconds><random>-<commit>``: the time in UTC to the
+        second (``YYYY-MM-DDTHH:MM:SSZ``), the six digits of its
+        microseconds, eight random hexadecimal digits, and the first seven
+        characters of the commit, such as
+        ``2026-12-13T01:02:03Z-123456a1b2c3d4-2864cb9``. Ids sort as text
+        in the order of their times, by the second and then by the
+        microseconds, which the registry of ids relies on. An id of the
+        older form, ``<time>-<commit>``, sorts among them by its second.
+        The random digits keep apart two builds that begin in the same
+        microsecond; they say nothing of which came first.
+    """
+    return f"{utc_of(at)}-{at.microsecond:06d}{secrets.token_hex(4)}-{commit[:7]}"
