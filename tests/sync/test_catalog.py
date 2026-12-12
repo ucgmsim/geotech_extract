@@ -162,6 +162,20 @@ def test_gex_index_reads_the_catalog_as_it_was_listed(
     assert frame.set_index("nzgd_id").loc[6, "State"] == "no_longer_in_nzgd"
 
 
+def test_a_nul_in_a_listed_text_comes_back_whole_from_the_record_index_reader(
+    store: Store, tmp_path: Path
+) -> None:
+    pytest.importorskip("pandas")
+    load_catalog = pytest.importorskip("geotech_extract.context.build").load_catalog
+    # The text as the listing stores it: parse_record has replaced the NUL.
+    stored = listed_record(5, Remarks="one\x00two").fields
+    add_known_record(store, 5, fields=stored)
+    path = tmp_path / "catalog.csv.gz"
+    write_catalog(store, path)
+    frame = load_catalog(path)
+    assert frame.set_index("nzgd_id").loc[5, "Remarks"] == "one\ufffdtwo"
+
+
 def test_a_record_without_one_of_the_26_fields_names_the_record_and_field(
     store: Store, tmp_path: Path
 ) -> None:

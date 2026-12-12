@@ -967,6 +967,12 @@ under Added.
 
 ### Fixed
 
+- `gex sync run` keeps a listed text that holds a NUL character (U+0000)
+  with U+FFFD in its place, with a warning in the run's log that names the
+  record and the field, as it does for a lone surrogate. The reader of the
+  record index (pandas) cuts a cell at a NUL without a word, so the text
+  came back cut. The catalog of December 2026 holds no NUL, so no stored
+  value changes.
 - A new workspace, made by `gex init`, can be read by its owner and its group
   only (mode 750, or tighter under the umask of the account), because its
   results hold personal data. Before, the usual umask left it readable by

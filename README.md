@@ -1522,7 +1522,8 @@ that holds half of a character (a lone surrogate, which the store cannot
 hold: a text cut in the middle of an emoji, say) is kept with U+FFFD, the
 character that stands for one that cannot be read, in its place, and the
 run's log names the record and the field; a file id that holds one stops
-the run.
+the run. A NUL character (U+0000) in a listed text is kept as U+FFFD too, and
+logged so, because the reader of the record index cuts a cell at a NUL.
 
 A run that stops (a signal, a closed terminal, a full disk, a refusal) is
 left unfinished, its report saying where and why; one cut off without a

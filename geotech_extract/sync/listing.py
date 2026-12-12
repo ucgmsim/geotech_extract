@@ -58,12 +58,19 @@ EVENT_LISTED = "listed"
 """The kind of the event of a listing that reached its end."""
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 """Half of a character: a str holds a surrogate only alone."""
+_NUL = "\x00"
+"""The character U+0000, at which the reader of the record index cuts a cell."""
 _REPLACEMENT = "\ufffd"
 """The character that stands for one that cannot be read: U+FFFD."""
 
 
 def _storable(place: str, name: str, value: str) -> str:
-    """Give a listed text the store can hold: its lone surrogates replaced.
+    """Give a listed text the store and the record index can hold.
+
+    Two kinds of character are replaced by U+FFFD: a lone surrogate, which
+    the store cannot hold, and a NUL (U+0000), at which the reader of the
+    record index cuts a cell without a word. Each kind that the text holds
+    has its own warning.
 
     Parameters
     ----------
@@ -77,19 +84,29 @@ def _storable(place: str, name: str, value: str) -> str:
     Returns
     -------
     str
-        The text; if it holds a lone surrogate, with each replaced by
-        U+FFFD, and a warning logged that names the place and the field.
+        The text; if it holds a lone surrogate or a NUL, with each replaced
+        by U+FFFD, and a warning logged for each kind that names the place
+        and the field.
     """
-    if _LONE_SURROGATE.search(value) is None:
-        return value
-    _log.warning(
-        "%s: its %s holds a lone surrogate, half of a character, which cannot be"
-        " stored: it is kept as U+FFFD, the character that stands for one that"
-        " cannot be read",
-        place,
-        name,
-    )
-    return _LONE_SURROGATE.sub(_REPLACEMENT, value)
+    if _LONE_SURROGATE.search(value) is not None:
+        _log.warning(
+            "%s: its %s holds a lone surrogate, half of a character, which cannot"
+            " be stored: it is kept as U+FFFD, the character that stands for one"
+            " that cannot be read",
+            place,
+            name,
+        )
+        value = _LONE_SURROGATE.sub(_REPLACEMENT, value)
+    if _NUL in value:
+        _log.warning(
+            "%s: its %s holds a NUL character, which the reader of the record"
+            " index cannot read past: it is kept as U+FFFD, the character that"
+            " stands for one that cannot be read",
+            place,
+            name,
+        )
+        value = value.replace(_NUL, _REPLACEMENT)
+    return value
 
 
 def _is_scalar(value: object) -> bool:

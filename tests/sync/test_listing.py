@@ -549,6 +549,24 @@ def test_a_lone_surrogate_in_a_listed_text_is_kept_as_the_replacement_character(
     ]
 
 
+def test_a_nul_in_a_listed_text_is_kept_as_the_replacement_character(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    row = record(1, Remarks="one\x00two", files=[file_entry(file_id(1), "a.pdf")])
+
+    with caplog.at_level(logging.WARNING, logger="geotech_extract.sync.listing"):
+        listed = parse_record(json.loads(json.dumps(row)), TYPES)
+
+    assert listed.fields["Remarks"] == "one\ufffdtwo"
+    assert [entry.getMessage() for entry in caplog.records] == [
+        (
+            "record 1 of the listing: its Remarks holds a NUL character, which the"
+            " reader of the record index cannot read past: it is kept as U+FFFD, the"
+            " character that stands for one that cannot be read"
+        )
+    ]
+
+
 def test_a_type_with_a_lone_surrogate_is_kept_so_and_is_no_configured_type() -> None:
     row = record(1, f"CPT{LONE}", files=[file_entry(file_id(1), "a.pdf")])
 
