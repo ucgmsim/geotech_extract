@@ -450,7 +450,15 @@ gex sync run "$SYNC" --plan-only
 ```bash
 mkdir -p "$SYNC/logs"
 nohup bash -c 'gex sync run "$1"; echo "ended with status $?"' _ "$SYNC" > "$SYNC/logs/sync.log" 2>&1 &
+unset NZGD_API_KEY
 ```
+
+   The last line removes the key from this terminal. The sync that runs
+   in the background keeps its own copy of the key, so that last line does
+   not stop it. An exported key goes to every program that you start
+   from this terminal, until you unset it or close the terminal, and a
+   build needs no key. If you stop after the plan, run
+   `unset NZGD_API_KEY` then, or close the terminal.
 
    The log gets lines that begin with a time and `INFO`, and sometimes
    `WARNING` (for example `429; asking again in <n> s`, or

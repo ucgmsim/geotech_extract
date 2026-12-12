@@ -23,6 +23,7 @@ another way.
 import contextlib
 import multiprocessing
 import multiprocessing.pool
+import os
 import signal
 from collections.abc import Callable, Generator, Iterator, Sequence
 
@@ -35,8 +36,15 @@ def _end_at_once_when_terminated() -> None:
     ``gex`` answers a hangup (a terminal closed) as it answers the
     termination signal, and a worker would inherit that handler too. A
     hangup ignored when the worker was made (``nohup``) stays ignored, as
-    ``gex`` leaves it ignored itself.
+    ``gex`` leaves it ignored itself. The worker also drops the API key
+    from its environment: it does not hide the key from code that runs in
+    the worker, so start a build in a terminal that does not hold the key.
     """
+    # A worker reads source files, and only the sync needs the API key.
+    # This keeps the key out of what a library may print or log. It does
+    # not hide the key from code that runs in the worker: start a build
+    # in a terminal that does not hold the key.
+    os.environ.pop("NZGD_API_KEY", None)
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     if signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN:
         signal.signal(signal.SIGHUP, signal.SIG_DFL)

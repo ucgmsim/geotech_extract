@@ -963,6 +963,10 @@ under Added.
 
 ### Fixed
 
+- The workers of a build no longer hold the API key in their environment:
+  each drops `NZGD_API_KEY` when it starts. This does not hide the key from
+  code that runs in a worker, so a build should start in a terminal that does
+  not hold the key. The guides now unset the key after the sync commands.
 - A 429 of NZGD that says by a date when to ask again (a `Retry-After` that
   is an HTTP date) is now waited out, as one that says it in seconds. Before,
   the client read only seconds, and waited 300 seconds for a date. The limits

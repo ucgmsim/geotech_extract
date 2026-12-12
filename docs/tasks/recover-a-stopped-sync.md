@@ -575,6 +575,10 @@ give this line:
 read -rs "?NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo
 ```
 
+When the sync command has ended, run `unset NZGD_API_KEY`. An exported
+key goes to every program that you start from this terminal, until you
+unset it or close the terminal. A build needs no key.
+
 #### `the environment variable NZGD_API_KEY holds a character that cannot be sent`
 
 Usual cause: the key was pasted with a space or a line break.

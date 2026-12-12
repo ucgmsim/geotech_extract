@@ -336,3 +336,16 @@ def test_the_bar_of_each_stage_is_named_for_its_stage(
         run(tmp_path)
 
     assert opened.value.args == (name,)
+
+
+def _has_api_key() -> bool:
+    import os
+
+    return "NZGD_API_KEY" in os.environ
+
+
+def test_workers_do_not_need_the_sync_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NZGD_API_KEY", "synthetic")
+    with worker_pool(1) as pool:
+        assert not pool.apply(_has_api_key)
+    assert _has_api_key()
