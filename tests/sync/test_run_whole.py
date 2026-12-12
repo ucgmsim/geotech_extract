@@ -2714,3 +2714,22 @@ def test_a_run_taken_up_writes_its_report_under_way_at_the_start_of_the_call(
     (report,) = seen
     assert report is not None
     assert "is under way at phase compare" in _flat(report)
+
+
+def test_a_run_after_a_plan_only_run_lists_again_and_makes_its_own_plan(
+    tmp_path: Path,
+) -> None:
+    """The plan that a person read is not the plan that the next run carries out."""
+    site = _site(tmp_path)
+    _first_listing(site)
+    site.run(plan_only=True)
+    read = site.plan()
+    # NZGD lists one more record between the two runs.
+    site.lists(7, (71, "i.pdf"))
+
+    site.run()
+
+    assert site.runs() == [(1, model.PLANNED, ""), (2, model.DONE, "")]
+    assert 7 not in {action.record_id for action in read}
+    assert 7 in {action.record_id for action in site.plan()}
+    assert (7, file_id(71)) in site.gets()

@@ -117,11 +117,18 @@ it was first brought into line with the listing (2 December), and of the first r
      about to write or delete, and have it write or delete files elsewhere.
    - **Evidence:** on 3 December 2026, before the first real run, 490,276 entries under the real
      `root` could be written by their group; none could after. No harm is recorded.
+   - **What it does not do:** it does not check `root` itself or the folders above it. An account
+     that can write there can put another folder in the place of `<root>/nzgd/`. Whoever sets the
+     sync up checks that only the account that runs the sync, and the administrators of the
+     computer, can. The sync sets its umask of 027 whatever the umask of the shell, so the group of
+     the source's folder can read what it makes.
    - **Where:** `geotech_extract/sync/layout.py::refuse_others`,
      `geotech_extract/sync/layout.py::UMASK`.
 10. **The sync asks a file only of a host of the form of Azure Blob Storage's standard address,
-    `<account>.blob.core.windows.net`, with port 443 or none. A link to any other host stops the
-    run before any request to it.**
+    `<account>.blob.core.windows.net`, with port 443 or none. A link to another host, or to another
+    port of such a host, stops the run before any request to it. A link that cannot be asked for
+    at all, or that names the API's own host, is the failure of that file alone: it is passed by,
+    no request is sent for it, and the run goes on.**
     - **Why:** the API gives each link, and the link names the host this computer then asks. A wrong
       or hostile answer of the API could send this computer to any host, also one inside the
       group's network. The stop is a plain stop for a person, not a file given up: if NZGD moved

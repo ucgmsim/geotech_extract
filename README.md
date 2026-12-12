@@ -1280,18 +1280,23 @@ and press Enter. A line pasted together with it is taken as the key.
 read -rsp "NZGD API key: " NZGD_API_KEY && export NZGD_API_KEY && echo
 ```
 
-Then give the next line alone. It makes the plan and stops:
+Then give the next line alone. It makes a plan and ends there:
 
 ```bash
-gex sync run my-workspace --plan-only   # the plan, for a person to read
+gex sync run my-workspace --plan-only   # a plan, for a person to read
 ```
 
-Read the plan before you go on: its `plan.tsv` is in the run's folder (see
+Read the plan: its `plan.tsv` is in the run's folder (see
 [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date),
-which says how to read it). Then give the line that carries the plan out:
+which says how to read it). The plan you read is not the plan that is
+carried out: the run that made it has ended. The next line lists NZGD
+again, makes a new plan and carries that one out, unless it trips a
+safeguard. What NZGD changed between the two runs is in the new plan
+only. If a safeguard stops the run, read the plan of that run before you
+decide what to do.
 
 ```bash
-gex sync run my-workspace               # the plan, carried out
+gex sync run my-workspace               # a new plan, carried out
 ```
 
 Last, give the line that removes the key:
@@ -1371,12 +1376,21 @@ owns or that its group or others can write; the line names the folder, its
 owner and its mode, and the fix, `chmod -R g-w,o-w <folder>` by its owner.
 An account that could write there could put a symbolic link where the sync
 is about to write or delete, and have it write or delete files elsewhere:
-the check keeps any such account out, so the sync does not also walk its
-folders by directory descriptors. A run's log, the source's lock and a
-run's folder are never opened through a symbolic link. What a `gex sync`
-command makes is writable by the caller alone and readable by its group
-only (a umask of 027: folders 750, files 640), since the mirrored reports
-hold personal data.
+the check keeps any such account out of these six folders, so the sync
+does not also walk its folders by directory descriptors. The check does
+not look above them. An account that can write `root` (the folder that
+`<root>/nzgd/` is in), or a folder on the path to it, can rename the
+source's folder and put another in its place. Whoever sets the sync up checks this
+once: only the account that runs the sync, and the administrators of the
+computer, may write `root` and the folders above it. A run's log, the
+source's lock and a run's folder are never opened through a symbolic
+link. What a `gex sync` command makes is writable by the caller alone and
+readable by its group only (a umask of 027: folders 750, files 640),
+since the mirrored reports hold personal data. The sync sets this umask
+itself, whatever the umask of your shell: under a shell's 077 its files
+can still be read by the group. So check who is in the group of the
+source's folder, and any access control list on it: they can read the
+mirrored files.
 
 Any `gex sync` command of this version but `gex sync status`, a refused one
 and `--abandon` among them, first brings a store an earlier version wrote
@@ -1524,10 +1538,15 @@ those its plan trips.
 The sync asks a file only of a host of the form of Azure Blob Storage's
 standard address, `<account>.blob.core.windows.net`, with port 443 or none.
 It checks the host of each link, a new link given after a 403 too, before
-it sends a request. A link to any other host stops the run (a plain stop,
-as a refusal of the key does): the run is left unfinished, no request
-goes to that host, the words name the host only, and every next call
-stops at the same link until the cause is mended. This is so because the
+it sends a request. A link to another host, or to another port of such a
+host, stops the run (a plain stop, as a refusal of the key does): the run
+is left unfinished, no request goes to that host, the words name the host
+only, and every next call stops at the same link until the cause is
+mended. Two kinds of link do not stop the run: a link that cannot be asked
+for at all (it is not `https`, or it names no plain host), and a link
+that names the API's own host. Each is the failure of that file alone: it
+is noted and passed by, no request is sent for it, and the run goes on
+(see **Fetch** above). This is so because the
 API gives the link, and a wrong or hostile answer could otherwise send
 this computer to any host, also one inside the group's network. On 12
 December 2026 the 159 links of the files of 109 records, of all 35 record
@@ -1546,7 +1565,9 @@ run; a request to slow down (429) waits 300 seconds, or longer if NZGD
 asks in seconds or by an HTTP date. The third stops the run, as does
 one that asks for more than
 an hour. That wait is kept in the store too, so a run begun right after
-a stop waits it out (an hour at most) before it asks. A server error or
+a stop waits it out (an hour at most) before it asks. Where NZGD asked
+for more than an hour, the stop's line gives the seconds: wait that long
+before the next run, since the store holds back for an hour only. A server error or
 no answer is asked again after 2, 4, 8, ... seconds, up to 300, and the
 tenth in a row stops the run (a 429 between them neither counts in the row
 nor ends it). An answer the

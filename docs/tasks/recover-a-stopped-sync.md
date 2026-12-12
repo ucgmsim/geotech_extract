@@ -763,7 +763,8 @@ most) before it asks again. `gex sync status` shows the run as
 
 Usual cause: NZGD asked for a long wait.
 
-What to do: wait that long, then run `gex sync run "$SYNC"`.
+What to do: wait that long, then run `gex sync run "$SYNC"`. Do not run
+it earlier: by itself the next run holds back for an hour at most.
 
 #### `10 failures in a row`
 

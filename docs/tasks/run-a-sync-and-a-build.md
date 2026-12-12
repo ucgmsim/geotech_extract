@@ -329,6 +329,19 @@ ROOT=/path/to/the/root
    leaves `types`, the plan sends every file of its records to the
    archive, and the run stops at its plan.
 
+   Before the first run, and after `$ROOT` is moved, check who can write
+   `$ROOT` and the folders above it: only the account that runs the
+   sync, and the administrators of the computer. The sync checks
+   `$ROOT/nzgd` and the folders in it. It does not check `$ROOT` or the
+   path to it, and an account that can write there can put another
+   folder in the place of `$ROOT/nzgd`. Check also who is in the group
+   of `$ROOT/nzgd`: the sync lets the group read what it makes (a umask
+   of 027), whatever the umask of your shell.
+
+```bash
+ls -ld "$ROOT" "$ROOT/nzgd"
+```
+
 2. Ask how the sync stands. This asks NZGD nothing, needs no key, and
    changes nothing:
 

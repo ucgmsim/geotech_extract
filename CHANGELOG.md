@@ -70,7 +70,10 @@ under Added.
 
 - `gex sync run` and `gex sync verify` now ask a file only of a host of the form of Azure Blob
   Storage's standard address, `<account>.blob.core.windows.net`, with port 443 or none, and stop
-  at a link to any other host, before any request to it. The stop is a plain `SyncStop`: the run
+  at a link to another host, or to another port of such a host, before any request to it. A link
+  that cannot be asked for at all (not `https`, no plain host), or that names the API's own host,
+  is as before the failure of that file alone: it is passed by, and the run goes on. The stop is
+  a plain `SyncStop`: the run
   is left unfinished, its words name the host only, and every next call stops at the same link
   until a person mends the cause (`docs/tasks/adapt-to-an-api-change.md` says how). Before, the
   sync asked any plain host that was not the API's own, so a wrong or hostile answer of the API
@@ -1023,6 +1026,16 @@ under Added.
   mirror with the change. Their 7 result files are those of the build of
   10 December 2026, byte for byte, and their two statements say the same
   but for the time, the commit and the version.
+- The guides of the sync say four things rightly that they said wrongly or not at all. Nothing
+  in the code changes. (1) The README said that the `gex sync run` given after
+  `gex sync run --plan-only` carries out the plan that was read. It does not: the plan-only run
+  has ended, and the next run lists NZGD again and makes its own plan, as [Run a sync and a
+  build](docs/tasks/run-a-sync-and-a-build.md) said already. (2) The check of the sync's folders
+  does not look at `root` or the folders above it: who can write there is for the person who sets
+  the sync up to check. The README, the recipe and the page of the safeguards now say so. (3) The
+  sync sets its umask of 027 whatever the umask of the shell, so the group of the source's folder
+  can read what it makes. (4) After a stop where NZGD asked for a wait of more than an hour, wait
+  that long: the next run by itself holds back for an hour at most.
 - `gex sync run` keeps a listed text that holds a NUL character (U+0000)
   with U+FFFD in its place, with a warning in the run's log that names the
   record and the field, as it does for a lone surrogate. The reader of the
