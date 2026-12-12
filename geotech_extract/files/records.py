@@ -29,7 +29,10 @@ type of each record and the name of its investigation, which the stages use
 as names. pandas, left to guess, reads a column as numbers when each of its
 cells looks like one. So a name such as ``01`` or ``1.50`` would be read as
 the number 1 or 1.5 from an index of a few records, and as the text ``01``
-from the whole index, where other names are words."""
+from the whole index, where other names are words. A cell that holds a word
+for a missing value, such as ``N/A``, is still read as missing: in the catalog
+of December 2026, 8 of 220,899 records have an investigation name that is
+``N/A`` or ``NA``, each a placeholder for "no name"."""
 
 MADE_AGAIN = (
     "Move it out of the folder results, then run `gex index` again, which "

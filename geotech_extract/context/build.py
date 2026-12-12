@@ -87,6 +87,11 @@ def load_catalog(path: Path) -> pd.DataFrame:
 
     The columns of names (``NAMES_AS_TEXT``) are read as text, as the stages
     read them from the record index: a name such as ``01`` stays ``01``.
+    A cell that holds one of pandas' words for a missing value (``N/A``,
+    ``NA``, ``None``, ``NULL``, ``null``, ``nan`` and others) is read as
+    missing, also in these columns. This is kept: in the catalog of December
+    2026, 8 of 220,899 records have such an investigation name (``N/A`` or
+    ``NA``), and each is a placeholder for "no name".
     pandas guesses the type of each other column from its cells. A catalog
     that is empty or damaged is refused with ``InputError``
     (:func:`~geotech_extract.inputs.refusing_a_damaged_file`), and one that

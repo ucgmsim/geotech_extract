@@ -164,6 +164,11 @@ in a boundary or a raster is sampled at it (not where the two systems are
 one); a file that states no system (a shapefile without its `.prj`) is
 refused.
 
+The index reads an investigation name that is one of pandas' words for a
+missing value (`N/A`, `NA`, `None`, `NULL`, `null`, `nan` and others) as no
+name. This is kept: in the catalog of December 2026, 8 of 220,899 records
+have such a name (`N/A` or `NA`), and each is a placeholder for "no name".
+
 The index build gives each record its region, district, city and suburb,
 each name as the boundary file writes it, and
 keeps them in `location_assignments.csv.gz` in the workspace root. A record

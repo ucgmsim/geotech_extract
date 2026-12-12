@@ -62,6 +62,23 @@ def test_load_catalog_rejects_duplicate_ids(tmp_path):
     )
 
 
+@pytest.mark.parametrize("word", ["N/A", "NA", "None", "NULL", "n/a", ""])
+def test_load_catalog_reads_a_word_for_missing_as_no_investigation_name(tmp_path, word):
+    """pandas' words for "missing" are no name, also in a column read as text."""
+    path = tmp_path / "cat.csv.gz"
+    pd.DataFrame(
+        {
+            "Id": [1, 2, 3],
+            "Type": ["SCP", "SCP", "SCP"],
+            "InvestigationId": [word, "01", "Site A"],
+        }
+    ).to_csv(path, index=False)
+    names = build.load_catalog(path).set_index("nzgd_id")["InvestigationId"]
+    assert pd.isna(names[1])
+    assert names[2] == "01"
+    assert names[3] == "Site A"
+
+
 def _places(rows: list[tuple]) -> pd.DataFrame:
     """A catalog of ``(Latitude, Longitude, Northings, Eastings)`` rows, ids from 1."""
     catalog = _catalog(list(range(1, len(rows) + 1)))
