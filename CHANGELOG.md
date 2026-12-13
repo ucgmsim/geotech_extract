@@ -1016,6 +1016,20 @@ under Added.
 
 ### Fixed
 
+- After NZGD asks a `gex sync verify` to wait more than an hour, `gex sync status` says so and
+  names the time the wait ends. It read the last stop of a run only. So after such a stop of a
+  verify it said `nothing is needed; give gex sync run when you want the next sync`, and a run
+  given once the store held back no longer (an hour) asked NZGD before the wait had passed: no
+  run waits for a verify. Now, while the verify has not ended and no run has begun since its stop,
+  `State:` says so, `Do:` names the time before which neither `gex sync run` nor
+  `gex sync verify` should be given, and `Read:` names the recipe. The JSON has three keys more,
+  `unfinished_verify.stopped_by`, `unfinished_verify.stop_words` and
+  `unfinished_verify.stopped_at`, which give the stop that ended the verify's last call as the
+  keys of `run` give a run's. `format` stays 1, since a key added does not change it, and the
+  rule for a program that runs the sync now reads both stops. What stays: every other key and its
+  value, the hold of an hour at most in the store, and what a run and a verify do. Nothing that is
+  stored changes. The proof is by the tests on the made-up NZGD (`tests/sync/test_status.py`,
+  `tests/sync/test_verify.py`): no verify has run on the real data. Found by an outside review.
 - After NZGD asks for a wait of more than an hour that ends when the stopped run can no longer be
   taken up, `gex sync status` says what the run given after the wait does. A run stopped before
   its fetch is taken up only by a run given less than 24 hours after it began
@@ -1026,10 +1040,11 @@ under Added.
   line `Next:`, and the keys of the JSON with their values (`state` says what a run given now
   would do). Nothing that is stored changes. The proof is by the tests on the made-up NZGD
   (`tests/sync/test_status.py`). Found by an outside review.
-- After NZGD asks the sync to wait more than an hour, the stop and `gex sync status` say so in
-  every case. Two things were wrong. (1) Where the third request to slow down (429) of a client
-  also asked for more than an hour, the stop said only `the API has asked this client to slow down
-  3 times`, without the seconds, though the guides tell the person to read them there. The stop now
+- After NZGD asks a `gex sync run` to wait more than an hour, the stop and `gex sync status` say
+  so in every case (for a verify, see the first entry of this list). Two things were wrong. (1)
+  Where the third request to slow down (429) of a client also asked for more than an hour, the
+  stop said only `the API has asked this client to slow down 3 times`, without the seconds,
+  though the guides tell the person to read them there. The stop now
   says `the API asks this client to wait <n> s, more than the 3600 s it waits`, as for a first such
   request; a third request that asks for an hour or less keeps its words. (2) After such a stop,
   `gex sync status` said `no person is needed` and `give gex sync run when you choose`. But the

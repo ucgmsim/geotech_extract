@@ -174,7 +174,8 @@ it was first brought into line with the listing (2 December), and of the first r
 - **A wait of more than an hour is kept for an hour only.** Where NZGD asks for more, the run
   stops, the store holds back for an hour, and `needs_a_person` stays false, since the next run
   can go on with no person. The stop's words give the seconds, and `gex sync status` names the
-  time the wait ends. A person, or the program that runs the sync, must let that time pass.
+  time the wait ends. A person, or the program that runs the sync, must let that time pass. The
+  same holds for a verify, and its wait counts for the next run too: no run waits for a verify.
 - **The archive only grows.** What it keeps, and for how long, is the work of people.
 
 ## Decisions

@@ -103,6 +103,9 @@ KEYS = (
     "unfinished_verify.name",
     "unfinished_verify.started_at",
     "unfinished_verify.types",
+    "unfinished_verify.stopped_by",
+    "unfinished_verify.stop_words",
+    "unfinished_verify.stopped_at",
     "mirror",
     "mirror.last_run_that_moved",
     "mirror.catalog_sha256",
@@ -1095,7 +1098,17 @@ def test_an_unfinished_verify_is_named_and_changes_no_state(
         "name": verify.name,
         "started_at": utc_text(NOW + HOUR),
         "types": ["DMT", "RC", "SCP"],
+        "stopped_by": None,
+        "stop_words": None,
+        "stopped_at": None,
     }
+    # A verify that waits between two calls changes no line for a person.
+    lines = status.status_lines(found)
+    assert lines[1] == "State: the last run ended as done."
+    assert _do(found) == (
+        "Do: nothing is needed; give gex sync run when you want the next sync."
+    )
+    assert not any(line.startswith("Read:") for line in lines)
 
 
 def test_a_run_ended_as_planned_is_planned(
@@ -1395,6 +1408,174 @@ def test_a_wait_in_a_listing_says_whether_the_run_can_still_be_taken_up_after_it
     after = _read(workspace, config, now=NOW + HOUR + seconds)
     assert after["next_action"] == (
         "take_it_up" if taken_up else "end_it_and_begin_a_new_run"
+    )
+
+
+# NZGD asked a verify for a wait of more than an hour. No run waits for a
+# verify, so a run could be given once the store holds back no longer. The
+# lines for a person say when the next run or verify may be given, and the
+# keys give the verify's last stop as they give a run's.
+
+VERIFY_WAIT = (
+    " At the last stop of verify {} NZGD asked for a wait of more than an hour:"
+    " the line Do: says when the next run or verify may be given."
+)
+"""The end of ``State:`` after such a stop of a verify, without its name."""
+
+
+def _verify_stopped(
+    layout: SourceLayout, folder: Path, *, at: float, seconds: str = "7200"
+) -> str:
+    """Begin a verify at a time, and note that NZGD's request to wait
+    ``seconds`` stopped it then, as ``gex sync verify`` notes a stop; give
+    its name.
+
+    The stop is made by the client itself, so that its words are the client's.
+    """
+    fake = FakeNzgd([])
+    fake.answer(1, 429, {"Retry-After": seconds})
+    with (
+        Store(folder / "the-store-of-the-stop.sqlite") as another,
+        pytest.raises(SyncStop, match=f"to wait {seconds} s") as stopped,
+    ):
+        make_api(fake, another, FakeTime(at)).count()
+    with Store(layout.store) as store:
+        verify = store.begin_run(
+            model.KIND_VERIFY, "1.2.3", utc_text(at), types=states.TYPES
+        )
+        common.note_stop(
+            store,
+            verify,
+            model.FETCH,
+            stopped.value,
+            lambda: utc_text(at),
+            command=model.VERIFY_COMMAND,
+        )
+    return verify.name
+
+
+def _after_the_verify(name: str, *, stopped: float, seconds: int = 7200) -> str:
+    """The sentence of ``Do:`` that names the end of a verify's long wait."""
+    return (
+        f"ive gex sync run or gex sync verify only after"
+        f" {utc_text(stopped + seconds)}: NZGD asked for a wait of {seconds} s"
+        f" when verify {name} stopped ({utc_text(stopped)}), and by itself the"
+        " next command holds back for an hour at most."
+    )
+
+
+def test_a_wait_asked_of_a_verify_is_shown_with_the_time_it_ends(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    workspace, config = copy("done")
+    name = _verify_stopped(_layout(workspace, config), tmp_path, at=NOW + HOUR)
+
+    # An hour after the stop the store holds back no longer, but NZGD asked
+    # for two hours.
+    found = _read(workspace, config, now=NOW + 2 * HOUR + 1)
+
+    # The keys of the run stay: the last run ended as done.
+    assert (found["state"], found["next_action"], found["needs_a_person"]) == (
+        "done",
+        "begin_a_new_run",
+        False,
+    )
+    assert found["run"]["stop_words"] is None
+    assert _keys(found) == list(KEYS)
+    assert found["unfinished_verify"] == {
+        "name": name,
+        "started_at": utc_text(NOW + HOUR),
+        "types": ["DMT", "RC", "SCP"],
+        "stopped_by": "SyncStop",
+        "stop_words": (
+            "GET api.nzgd.org.nz/v1/Investigation/$count: 429; the API asks this"
+            " client to wait 7200 s, more than the 3600 s it waits"
+        ),
+        "stopped_at": utc_text(NOW + HOUR),
+    }
+    lines = status.status_lines(found)
+    assert lines[1] == "State: the last run ended as done." + VERIFY_WAIT.format(name)
+    assert _do(found) == "Do: g" + _after_the_verify(name, stopped=NOW + HOUR)
+    assert lines[-1] == "Read: docs/tasks/recover-a-stopped-sync.md"
+    assert "nothing is needed" not in "\n".join(lines)
+
+
+def test_a_wait_asked_of_a_verify_is_not_shown_once_a_run_has_begun_since(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    workspace, config = copy("done")
+    name = _verify_stopped(_layout(workspace, config), tmp_path, at=NOW + HOUR)
+    # A run given after the stop asks NZGD, which answers: it ends as done.
+    # How that run went says more than the older stop of the verify.
+    states.go_on(workspace, config, now=NOW + 4 * HOUR)
+
+    found = _read(workspace, config, now=NOW + 5 * HOUR)
+
+    assert found["state"] == "done"
+    assert found["run"]["started_at"] == utc_text(NOW + 4 * HOUR)
+    # The keys still give the verify's last stop: no call has taken it up.
+    verify = found["unfinished_verify"]
+    assert (verify["name"], verify["stopped_at"]) == (name, utc_text(NOW + HOUR))
+    assert "wait 7200 s" in verify["stop_words"]
+    lines = status.status_lines(found)
+    assert lines[1] == "State: the last run ended as done."
+    assert _do(found) == (
+        "Do: nothing is needed; give gex sync run when you want the next sync."
+    )
+    assert not any(line.startswith("Read:") for line in lines)
+
+
+def test_a_wait_asked_of_a_verify_is_shown_where_the_last_run_needs_a_person(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    # A run ended since its listing was in doubt: a person must look. A
+    # verify given after it was then asked to wait.
+    workspace, config = copy("done")
+    strict = RunConfig(
+        config.source,
+        {**config.source_options, "sync": {"max_records_gone": 0}},
+        config.parameters,
+        config.context,
+    )
+    clock = FakeTime(NOW + HOUR)
+    site = states.now_site(clock)
+    site.nzgd.records = [row for row in site.nzgd.records if row["Id"] != 6]
+    with pytest.raises(errors.ListingInDoubt):
+        states.run_once(workspace, strict, site, clock)
+    name = _verify_stopped(_layout(workspace, config), tmp_path, at=NOW + 2 * HOUR)
+
+    found = _read(workspace, config, now=NOW + 3 * HOUR + 1)
+
+    assert (found["state"], found["needs_a_person"]) == ("ended_stopped", True)
+    lines = status.status_lines(found)
+    assert lines[1].endswith(
+        "A person should look before the next run." + VERIFY_WAIT.format(name)
+    )
+    assert _do(found) == (
+        "Do: read the report, fix what its stop names, then give gex sync run;"
+        " the page under Read: says how, stop by stop. G"
+        + _after_the_verify(name, stopped=NOW + 2 * HOUR)
+    )
+
+
+def test_a_wait_asked_of_a_verify_too_long_for_a_clock_is_shown_without_a_time(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    seconds = "9" * 20
+    workspace, config = copy("done")
+    name = _verify_stopped(
+        _layout(workspace, config), tmp_path, at=NOW + HOUR, seconds=seconds
+    )
+
+    found = _read(workspace, config, now=NOW + 3 * HOUR)
+
+    lines = status.status_lines(found)
+    assert lines[1].endswith(VERIFY_WAIT.format(name))
+    assert _do(found) == (
+        "Do: give gex sync run or gex sync verify only after the wait of"
+        f" {seconds} s that NZGD asked for has passed, counted from the time"
+        f" verify {name} stopped ({utc_text(NOW + HOUR)}): by itself the next"
+        " command holds back for an hour at most."
     )
 
 

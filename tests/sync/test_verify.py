@@ -37,6 +37,7 @@ from geotech_extract.sync import (
     fetch,
     model,
     reading,
+    status,
     stops,
     verify_report,
 )
@@ -1890,3 +1891,66 @@ def test_the_report_of_50000_events_is_read_in_little_memory(tmp_path: Path) -> 
     # Read whole, the 50,000 events held some 36 MB (measured in a review).
     assert counted_peak < 100_000, counted_peak
     assert report_peak < 500_000, report_peak
+
+
+# NZGD asks a verify for a wait of more than an hour: the store holds back
+# for an hour only, and no run waits for a verify, so status says when.
+
+
+def test_status_names_the_end_of_a_long_wait_that_nzgd_asked_of_a_verify(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking = _eight(site)
+    breaking.down = "429 7200"
+    with pytest.raises(SyncStop, match="to wait 7200 s"):
+        site.verify()
+    stopped = site.time.now
+    assert "to wait 7200 s" in _flat(site.report(1))
+    with Store(site.layout.store) as store:
+        assert store.not_before() == stopped + 3600
+
+    # The store holds back no longer, but half of NZGD's wait is still to come.
+    found = status.read_status(site.workspace, site.config, now=stopped + 3601)
+
+    verify = found["unfinished_verify"]
+    assert (verify["stopped_by"], verify["stopped_at"]) == (
+        "SyncStop",
+        utc_text(stopped),
+    )
+    assert verify["stop_words"] == (
+        "GET api.nzgd.org.nz/v1/Investigation/1/Files: 429; the API asks this"
+        " client to wait 7200 s, more than the 3600 s it waits"
+    )
+    assert (found["state"], found["needs_a_person"]) == ("no_run_yet", False)
+    assert found["run"]["stop_words"] is None
+    lines = status.status_lines(found)
+    (do,) = [line for line in lines if line.startswith("Do: ")]
+    assert do == (
+        "Do: give gex sync run or gex sync verify only after"
+        f" {utc_text(stopped + 7200)}: NZGD asked for a wait of 7200 s when"
+        f" verify {verify['name']} stopped ({utc_text(stopped)}), and by itself"
+        " the next command holds back for an hour at most."
+    )
+    assert lines[-1] == "Read: docs/tasks/recover-a-stopped-sync.md"
+
+    # NZGD answers again, and the verify is taken up after the wait, for two
+    # records. It is unfinished still, but its last call did not stop: the
+    # old stop is shown no longer.
+    breaking.down = ""
+    site.time.now = stopped + 7201
+    site.verify(records=2)
+
+    found = status.read_status(site.workspace, site.config, now=site.time.now)
+
+    after = found["unfinished_verify"]
+    assert after["name"] == verify["name"]
+    assert (after["stopped_by"], after["stop_words"], after["stopped_at"]) == (
+        None,
+        None,
+        None,
+    )
+    lines = status.status_lines(found)
+    (do,) = [line for line in lines if line.startswith("Do: ")]
+    assert do == "Do: nothing is needed; give gex sync run when you want the next sync."
+    assert not any(line.startswith("Read:") for line in lines)

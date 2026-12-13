@@ -37,6 +37,7 @@ import os
 import re
 import sqlite3
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -135,6 +136,9 @@ KEYS = (
     "unfinished_verify.name",
     "unfinished_verify.started_at",
     "unfinished_verify.types",
+    "unfinished_verify.stopped_by",
+    "unfinished_verify.stop_words",
+    "unfinished_verify.stopped_at",
     "mirror",
     "mirror.last_run_that_moved",
     "mirror.catalog_sha256",
@@ -239,7 +243,14 @@ _LONG_WAIT_STATE = (
     " At the run's last stop NZGD asked for a wait of more than an hour: the"
     " line Do: says when the next run may be given."
 )
-"""The end of the line ``State:`` after such a stop (:func:`_long_wait`)."""
+"""The end of the line ``State:`` after such a stop of a run (:func:`_long_wait`)."""
+
+_VERIFY_WAIT_STATE = (
+    " At the last stop of verify {name} NZGD asked for a wait of more than an"
+    " hour: the line Do: says when the next run or verify may be given."
+)
+"""The end of the line ``State:`` after such a stop of a verify that has not
+ended (:func:`_long_wait`); ``{name}`` is the verify's name."""
 
 _RECOVER = "docs/tasks/recover-a-stopped-sync.md"
 """The recipe a person reads when a run stopped."""
@@ -552,7 +563,14 @@ def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
         },
         "configured_not_in_last_done": None,
         "in_last_done_not_configured": None,
-        "unfinished_verify": {"name": None, "started_at": None, "types": None},
+        "unfinished_verify": {
+            "name": None,
+            "started_at": None,
+            "types": None,
+            "stopped_by": None,
+            "stop_words": None,
+            "stopped_at": None,
+        },
         "mirror": {"last_run_that_moved": None, "catalog_sha256": None},
     }
 
@@ -742,10 +760,16 @@ def _read_store(
     status["runs_since_last_done"] = count
     verify = _run_row(store, "kind = ? AND ended_at IS NULL", model.KIND_VERIFY)
     if verify is not None:
+        # The stop that ended its last call, as for a run: none if a call
+        # took the verify up after it (a verify waits between two calls).
+        stopped_by, words, stopped_at = _last_stop(store, verify["run_id"])
         status["unfinished_verify"] = {
             "name": verify["name"],
             "started_at": verify["started_at"],
             "types": list(verify["types"]),
+            "stopped_by": stopped_by,
+            "stop_words": _first_sentence(words) or None,
+            "stopped_at": stopped_at,
         }
     baseline = _run_row(store, "kind = ? AND ended_at IS NULL", model.KIND_BASELINE)
     if baseline is None:
@@ -1242,7 +1266,9 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     through:`` names that one, and ``Do:`` names ``--abandon`` while the run
     can still be ended. ``Read:`` is there where a person must look, where a
     plan was let through, and where NZGD asked for a wait of more than an
-    hour (:func:`_long_wait`).
+    hour (:func:`_long_wait`): at the run's last stop or, where no run has
+    begun since, at the last stop of a verify that has not ended. ``State:``
+    and ``Do:`` then say so, and ``Do:`` names the time the wait ends.
 
     Parameters
     ----------
@@ -1261,7 +1287,7 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
             "This is a practice data folder: the steps that ask NZGD run with"
             " python -m tests.sync.practice run."
         )
-    lines.append(f"State: {_state_words(status)}")
+    lines.append(f"State: {_state_words(status)}{_verify_wait_state(status)}")
     if status["readers"]:
         lines.append(
             f"Readers: {_holders_words(status['readers'])}. They read the mirror"
@@ -1298,17 +1324,56 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def _long_wait(status: Mapping[str, Any]) -> tuple[int, str | None] | None:
-    """Give the wait of more than an hour that NZGD asked for at the run's last stop.
+@dataclass(frozen=True)
+class _Wait:
+    """A wait of more than an hour that NZGD asked for at a stop.
+
+    Attributes
+    ----------
+    seconds : int
+        The seconds NZGD asked for.
+    until : str or None
+        The time they end, in UTC, counted from the stop; None where no
+        clock can show it (the client reads up to 20 digits of seconds).
+    stopped_at : str
+        When the run or the verify stopped, in UTC.
+    verify : str or None
+        The name of the verify that stopped; None where a run stopped.
+    """
+
+    seconds: int
+    until: str | None
+    stopped_at: str
+    verify: str | None
+
+
+def _long_wait(status: Mapping[str, Any]) -> _Wait | None:
+    """Give the wait of more than an hour that NZGD asked for and that still counts.
 
     The client stops at a 429 that asks for more than an hour, and the store
     holds back for an hour only (``NzgdApi._rate_limited``). The next run
     gets past that stop with no person, so ``needs_a_person`` is false; but
-    a run given after one hour would ask NZGD before the wait has passed. So
-    the lines for a person say when the next run may be given
-    (:func:`_state_words`, :func:`_do`). The keys stay as they are: a
-    program reads the seconds in ``run.stop_words`` and counts them from
-    ``run.stopped_at``, as this function does.
+    a command given after one hour would ask NZGD before the wait has
+    passed. So the lines for a person say when the next command may be
+    given (:func:`_state_words`, :func:`_verify_wait_state`, :func:`_do`).
+
+    Two stops can hold such a wait:
+
+    - The last stop of a run that has not ended and waits for the next run
+      (``next_run_takes_it_up``, ``next_run_ends_it``).
+    - The last stop of a verify that has not ended, in the states where
+      every run has ended or none has begun (``no_run_yet``, ``done``,
+      ``planned``, ``ended_stopped``). No run waits for a verify, so a
+      ``gex sync run`` could be given before the wait has passed. A run
+      begun after the verify stopped has asked NZGD since: then how that
+      run went tells more than the older stop, and the verify's wait is not
+      given. (A run that has not ended began after the verify's last call:
+      a verify is refused while a run has not ended.)
+
+    The keys give both stops, and a program reads them as this function
+    does: the seconds in ``run.stop_words`` or
+    ``unfinished_verify.stop_words``, counted from the ``stopped_at`` beside
+    them.
 
     Parameters
     ----------
@@ -1317,26 +1382,74 @@ def _long_wait(status: Mapping[str, Any]) -> tuple[int, str | None] | None:
 
     Returns
     -------
-    tuple[int, str or None] or None
-        The seconds NZGD asked for, and the time they end, counted from the
-        stop (None where no clock can show it: the client reads up to 20
-        digits of seconds). None if the run does not wait for the next run
-        to take it up or to end it, or its last stop is not such a stop.
+    _Wait or None
+        The wait; None if neither stop is such a stop, or the state is
+        another (a command works now, a run is half applied or waits for a
+        person, an adoption has not ended).
     """
-    run = status["run"]
-    if status["state"] not in ("next_run_takes_it_up", "next_run_ends_it"):
+    run, state = status["run"], status["state"]
+    if state in ("next_run_takes_it_up", "next_run_ends_it"):
+        return _asked_at(run, verify=None)
+    if state not in ("no_run_yet", "done", "planned", "ended_stopped"):
         return None
-    if run["stopped_by"] != "SyncStop":
+    verify = status["unfinished_verify"]
+    wait = _asked_at(verify, verify=verify["name"])
+    if wait is None or run["started_at"] is None:
+        return wait
+    if utc_seconds(run["started_at"]) > utc_seconds(wait.stopped_at):
         return None
-    found = _LONG_WAIT.search(run["stop_words"] or "")
+    return wait
+
+
+def _asked_at(stopped: Mapping[str, Any], *, verify: str | None) -> _Wait | None:
+    """Read a wait of more than an hour from the last stop of a run or a verify.
+
+    Parameters
+    ----------
+    stopped : Mapping[str, Any]
+        The status's ``run`` or ``unfinished_verify``: its keys
+        ``stopped_by``, ``stop_words`` and ``stopped_at``.
+    verify : str or None
+        The verify's name, or None for a run.
+
+    Returns
+    -------
+    _Wait or None
+        The wait, if the stop's words are those of a 429 that asked for
+        more than an hour (:data:`_LONG_WAIT`); else None.
+    """
+    if stopped["stopped_by"] != "SyncStop":
+        return None
+    found = _LONG_WAIT.search(stopped["stop_words"] or "")
     if found is None:
         return None
     seconds = int(found.group(1))
     try:
-        until = utc_text(utc_seconds(run["stopped_at"]) + seconds)
+        until = utc_text(utc_seconds(stopped["stopped_at"]) + seconds)
     except (ValueError, OverflowError, OSError):
         until = None
-    return seconds, until
+    return _Wait(seconds, until, stopped["stopped_at"], verify)
+
+
+def _verify_wait_state(status: Mapping[str, Any]) -> str:
+    """Say, at the end of ``State:``, that a verify was asked for a long wait.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+
+    Returns
+    -------
+    str
+        A sentence, with a space before it, where the wait that still
+        counts is one asked at the last stop of a verify
+        (:func:`_long_wait`); else nothing.
+    """
+    wait = _long_wait(status)
+    if wait is None or wait.verify is None:
+        return ""
+    return _VERIFY_WAIT_STATE.format(name=wait.verify)
 
 
 def _do(status: Mapping[str, Any]) -> str:
@@ -1364,6 +1477,7 @@ def _do(status: Mapping[str, Any]) -> str:
             " under Read: says how."
         )
     let_through = _let_through_do(status)
+    wait = _long_wait(status)
     if status["needs_a_person"] and state == "half_applied":
         return (
             f"read the report, fix what its stop names, then give {command}, which"
@@ -1371,21 +1485,27 @@ def _do(status: Mapping[str, Any]) -> str:
             " The page under Read: says how, stop by stop."
         ) + let_through
     if status["needs_a_person"]:
-        return (
+        words = (
             f"read the report, fix what its stop names, then give {command};"
             " the page under Read: says how, stop by stop."
         ) + let_through
+        if wait is not None:
+            # A verify's: a run that waits for a person has no such wait.
+            after = _after_the_wait(wait)
+            words += f" {after[0].upper()}{after[1:]}"
+        return words
     if state == "half_applied":
         return (
             f"give {command} soon: it finishes the run, with no key, and gex index"
             " and gex extract are refused until it has."
         ) + let_through
-    wait = _long_wait(status)
     if wait is not None:
-        first = _after_the_wait(status, wait)
+        first = _after_the_wait(wait)
         if let_through:
             first += " Read the plan (the file under Plan:) before you give it."
             return first + let_through
+        if wait.verify is not None:
+            return first
         return first + _then(status, wait)
     if state == "next_run_takes_it_up" and let_through:
         first = f"read the plan (the file under Plan:) before you give {command}."
@@ -1397,49 +1517,59 @@ def _do(status: Mapping[str, Any]) -> str:
     return f"nothing is needed; give {command} when you want the next sync."
 
 
-def _after_the_wait(status: Mapping[str, Any], wait: tuple[int, str | None]) -> str:
-    """Say, in ``Do:``, that the next run is given only after NZGD's long wait.
+def _after_the_wait(wait: _Wait) -> str:
+    """Say, in ``Do:``, that the next command is given only after NZGD's long wait.
 
     Parameters
     ----------
-    status : Mapping[str, Any]
-        The status.
-    wait : tuple[int, str or None]
-        The seconds NZGD asked for and the time they end, as
-        :func:`_long_wait` gives them.
+    wait : _Wait
+        The wait, as :func:`_long_wait` gives it.
 
     Returns
     -------
     str
         A sentence, with its full stop: it names the time the wait ends, or,
-        where no clock can show that time, the stop the wait is counted from.
+        where no clock can show that time, the stop the wait is counted
+        from. After a stop of a verify it names both commands, since the
+        wait holds for each.
     """
-    seconds, until = wait
-    command = model.RUN_COMMAND
-    stopped_at = status["run"]["stopped_at"]
-    if until is None:
+    run, verify = model.RUN_COMMAND, model.VERIFY_COMMAND
+    if wait.verify is not None:
+        stopped = f"verify {wait.verify} stopped ({wait.stopped_at})"
+        if wait.until is None:
+            return (
+                f"give {run} or {verify} only after the wait of {wait.seconds} s"
+                " that NZGD asked for has passed, counted from the time"
+                f" {stopped}: by itself the next command holds back for an hour"
+                " at most."
+            )
         return (
-            f"give {command} only after the wait under Why: has passed, counted"
-            f" from the time the run stopped ({stopped_at}): by itself the next"
-            " run holds back for an hour at most."
+            f"give {run} or {verify} only after {wait.until}: NZGD asked for a"
+            f" wait of {wait.seconds} s when {stopped}, and by itself the next"
+            " command holds back for an hour at most."
+        )
+    if wait.until is None:
+        return (
+            f"give {run} only after the wait under Why: has passed, counted"
+            f" from the time the run stopped ({wait.stopped_at}): by itself the"
+            " next run holds back for an hour at most."
         )
     return (
-        f"give {command} only after {until}: NZGD asked for a wait of {seconds} s"
-        f" when the run stopped ({stopped_at}), and by itself the next run holds"
-        " back for an hour at most."
+        f"give {run} only after {wait.until}: NZGD asked for a wait of"
+        f" {wait.seconds} s when the run stopped ({wait.stopped_at}), and by"
+        " itself the next run holds back for an hour at most."
     )
 
 
-def _then(status: Mapping[str, Any], wait: tuple[int, str | None]) -> str:
+def _then(status: Mapping[str, Any], wait: _Wait) -> str:
     """Say, at the end of ``Do:``, what a run given after NZGD's long wait does.
 
     Parameters
     ----------
     status : Mapping[str, Any]
         The status, its state ``next_run_takes_it_up`` or ``next_run_ends_it``.
-    wait : tuple[int, str or None]
-        The seconds NZGD asked for and the time they end, as
-        :func:`_long_wait` gives them.
+    wait : _Wait
+        The wait, asked at the run's last stop, as :func:`_long_wait` gives it.
 
     Returns
     -------
@@ -1461,9 +1591,7 @@ def _then(status: Mapping[str, Any], wait: tuple[int, str | None]) -> str:
     return f" It then goes on with the run by itself, if it is given before {deadline}."
 
 
-def _too_late_to_take_up(
-    status: Mapping[str, Any], wait: tuple[int, str | None]
-) -> bool:
+def _too_late_to_take_up(status: Mapping[str, Any], wait: _Wait) -> bool:
     """Tell whether NZGD's long wait ends when the run can no longer be taken up.
 
     A run stopped before its fetch is taken up only by a run given before
@@ -1477,9 +1605,8 @@ def _too_late_to_take_up(
     ----------
     status : Mapping[str, Any]
         The status.
-    wait : tuple[int, str or None]
-        The seconds NZGD asked for and the time they end, as
-        :func:`_long_wait` gives them.
+    wait : _Wait
+        The wait, as :func:`_long_wait` gives it.
 
     Returns
     -------
@@ -1491,7 +1618,7 @@ def _too_late_to_take_up(
     deadline = status["run"]["take_up_until"]
     if status["state"] != "next_run_takes_it_up" or deadline is None:
         return False
-    _, until = wait
+    until = wait.until
     return until is None or utc_seconds(until) >= utc_seconds(deadline)
 
 

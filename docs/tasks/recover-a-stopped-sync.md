@@ -774,6 +774,13 @@ run stopped before its fetch is taken up only within 24 hours of its
 start: if the wait ends later, the next run ends it and begins a new one,
 which lists NZGD from the start.
 
+The same words can stop a `gex sync verify`. Then wait as long before
+either command: no run waits for a verify, so `gex sync run` would ask
+NZGD too early as well. While the verify has not ended and no run has
+begun since it stopped, `gex sync status "$SYNC"` names the time in its
+line `Do:`. The verify's report, `report.txt` in its folder under
+`state/runs/`, gives the stop and its time too.
+
 #### `10 failures in a row`
 
 The message begins with the request, then the status or `no answer`.

@@ -1741,7 +1741,11 @@ no person, but the store holds back for an hour only
 the run given after the wait does. A run stopped before its fetch can be
 taken up only for 24 hours (`run.take_up_until`): where the wait ends
 later, the run given then ends that run and begins a new one, and `State:`
-and `Do:` say so. Where no person is needed but 3
+and `Do:` say so. NZGD may ask a `gex sync verify` for such a wait too. No
+run waits for a verify, so the wait holds for the next run as well: while
+that verify has not ended and no run has begun since its stop, `State:`
+says so, `Do:` names the time before which neither command should be
+given, and `Read:` is there. Where no person is needed but 3
 runs or more in a row have not ended as done (`runs_since_last_done`),
 `Do:` adds so: each stopped by itself, but if that goes on, a person
 should read their reports. The state is one of:
@@ -1850,6 +1854,9 @@ one is added.
 | `unfinished_verify.name` | Its name. |
 | `unfinished_verify.started_at` | When it began, in UTC. |
 | `unfinished_verify.types` | The types it checks. |
+| `unfinished_verify.stopped_by` | The class of the stop that ended its last call, as `run.stopped_by`; `null` if that call noted no stop (a verify given `--records` waits between two calls with none). |
+| `unfinished_verify.stop_words` | The first sentence of that stop's words, as `run.stop_words`; the verify's report gives them whole. |
+| `unfinished_verify.stopped_at` | When it stopped, in UTC. |
 | `mirror` | What a build would read now; its keys are `null` while the state is `working` or `no_run_yet` (the store is not read then). |
 | `mirror.last_run_that_moved` | The last run of the sync that archived, renamed or fetched a file of the mirror, as `gex index` would state it now: an object of its `run_id`, `kind`, `started_at` and `ended_at`; `null` if none. |
 | `mirror.catalog_sha256` | The SHA-256 of the catalog the sync keeps, `state/investigation_catalog.csv.gz`; `null` if there is none. |
@@ -1906,7 +1913,10 @@ Status reads what the runs noted in the store, and `config.toml`. So:
   only, so a run given after that hour asks NZGD too early. The seconds
   that NZGD asked for are in `run.stop_words`
   (`the API asks this client to wait <n> s`), and they count from
-  `run.stopped_at`. The lines for a person name the time the wait ends.
+  `run.stopped_at`. For a verify that has not ended they are in
+  `unfinished_verify.stop_words`, and count from
+  `unfinished_verify.stopped_at`: that wait holds for a run too, since no
+  run waits for a verify. The lines for a person name the time the wait ends.
   `state` and `next_action` say what a run given now would do, not one
   given after the wait: where the wait ends at `run.take_up_until` or
   later, the run given then ends the unfinished run and begins a new one.
@@ -1934,8 +1944,11 @@ in the same words:
 - It gives no `gex sync run` before a wait of more than an hour that NZGD
   asked for has passed. `run.stop_words` then holds
   `the API asks this client to wait <n> s`, and the `<n>` seconds count from
-  `run.stopped_at`. `needs_a_person` is false after such a stop. A program
-  that cannot work that time out wakes a person.
+  `run.stopped_at`. `needs_a_person` is false after such a stop. Where a
+  verify has not ended, it reads `unfinished_verify.stop_words` and
+  `unfinished_verify.stopped_at` the same way: a wait that NZGD asked of a
+  verify holds for a run too. A program that cannot work that time out
+  wakes a person.
 - It wakes a person when `runs_since_last_done` reaches 3, or when
   `last_done.ended_at` is older than the longest time that the mirror may
   be out of date: each of those runs may have stopped by itself, but a
@@ -1995,8 +2008,12 @@ refuses while it answers the count. A record whose requests fail for good
 passes it by, and its files stay unchecked, for the next pass. A key
 refused for everything, a request to slow down that stops the client, or a
 request that cannot be sent stops every call until it is fixed or NZGD
-answers again. A verify changes nothing in the mirror, the archive or
-`staging/`.
+answers again. Where NZGD asks a verify to wait more than an hour, the
+verify stops in words that give the seconds, as a run does, and the wait
+holds for both commands: give neither `gex sync verify` nor `gex sync run`
+before it has passed, since the store holds back for an hour only.
+`gex sync status` names the time the wait ends. A verify changes nothing in
+the mirror, the archive or `staging/`.
 
 All of NZGD is some 100,000 records: about 33 hours of requests at the
 API's limit (the file store's HEADs are not counted). A verify can be

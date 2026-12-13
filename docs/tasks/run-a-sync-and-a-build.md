@@ -416,8 +416,11 @@ Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
    - It gives no `gex sync run` before a wait of more than an hour that
      NZGD asked for has passed. `run.stop_words` then holds
      `the API asks this client to wait <n> s`, and the `<n>` seconds count
-     from `run.stopped_at`. `needs_a_person` is false after such a stop. A
-     program that cannot work that time out wakes a person.
+     from `run.stopped_at`. `needs_a_person` is false after such a stop.
+     Where a verify has not ended, it reads `unfinished_verify.stop_words`
+     and `unfinished_verify.stopped_at` the same way: a wait that NZGD asked
+     of a verify holds for a run too. A program that cannot work that time
+     out wakes a person.
    - It wakes a person when `runs_since_last_done` reaches 3, or when
      `last_done.ended_at` is older than the longest time that the mirror
      may be out of date: each of those runs may have stopped by itself, but
