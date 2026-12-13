@@ -781,6 +781,9 @@ begun since it stopped, `gex sync status "$SYNC"` names the time in its
 line `Do:`. The verify's report, `report.txt` in its folder under
 `state/runs/`, gives the stop and its time too.
 
+If you end the run or the verify with `--abandon`, the wait still holds,
+but status no longer names it: write the time down first.
+
 #### `10 failures in a row`
 
 The message begins with the request, then the status or `no answer`.

@@ -1029,7 +1029,9 @@ under Added.
   rule for a program that runs the sync now reads both stops. What stays: every other key and its
   value, the hold of an hour at most in the store, and what a run and a verify do. Nothing that is
   stored changes. The proof is by the tests on the made-up NZGD (`tests/sync/test_status.py`,
-  `tests/sync/test_verify.py`): no verify has run on the real data. Found by an outside review.
+  `tests/sync/test_verify.py`): no verify has run on the real data. The README's "What status
+  cannot see" says what status still does not show of such a wait: the lines keep the time after
+  it has passed, and a run or a verify ended by hand keeps no stop. Found by an outside review.
 - After NZGD asks for a wait of more than an hour that ends when the stopped run can no longer be
   taken up, `gex sync status` says what the run given after the wait does. A run stopped before
   its fetch is taken up only by a run given less than 24 hours after it began

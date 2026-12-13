@@ -49,7 +49,7 @@ from geotech_extract.sync import run as sync_run
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout, source_layout
 from geotech_extract.sync.store import Store
-from geotech_extract.times import utc_text
+from geotech_extract.times import utc_seconds, utc_text
 from geotech_extract.workspace import Workspace
 from tests.sync import states
 from tests.sync.breaking import Breaking
@@ -1576,6 +1576,123 @@ def test_a_wait_asked_of_a_verify_too_long_for_a_clock_is_shown_without_a_time(
         f" {seconds} s that NZGD asked for has passed, counted from the time"
         f" verify {name} stopped ({utc_text(NOW + HOUR)}): by itself the next"
         " command holds back for an hour at most."
+    )
+
+
+def test_a_wait_asked_of_a_verify_is_shown_where_a_run_began_the_second_it_stopped(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    # The times are kept to the second: where a run began the second the
+    # verify stopped, the store cannot say which came first. The wait is
+    # shown, since a wait shown too long does less harm than one hidden.
+    workspace, config = copy("done")
+    states.go_on(workspace, config, now=NOW + 4 * HOUR)
+    name = _verify_stopped(_layout(workspace, config), tmp_path, at=NOW + 4 * HOUR)
+
+    found = _read(workspace, config, now=NOW + 5 * HOUR + 1)
+
+    assert found["run"]["started_at"] == utc_text(NOW + 4 * HOUR)
+    assert found["unfinished_verify"]["stopped_at"] == utc_text(NOW + 4 * HOUR)
+    lines = status.status_lines(found)
+    assert lines[1] == "State: the last run ended as done." + VERIFY_WAIT.format(name)
+    assert _do(found) == "Do: g" + _after_the_verify(name, stopped=NOW + 4 * HOUR)
+
+
+def test_a_verify_stopped_by_a_slow_down_of_an_hour_or_less_keeps_the_lines(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    # The third 429 of a call, each asking for ten seconds: the store holds
+    # the whole wait back, so the lines need say nothing.
+    workspace, config = copy("done")
+    clock = FakeTime(NOW + HOUR)
+    fake = FakeNzgd([])
+    for request in (1, 2, 3):
+        fake.answer(request, 429, {"Retry-After": "10"})
+    with (
+        Store(tmp_path / "the-store-of-the-stop.sqlite") as another,
+        pytest.raises(SyncStop, match="slow down 3 times") as stopped,
+    ):
+        make_api(fake, another, clock).count()
+    with Store(_layout(workspace, config).store) as store:
+        verify = store.begin_run(
+            model.KIND_VERIFY, "1.2.3", utc_text(NOW + HOUR), types=states.TYPES
+        )
+        common.note_stop(
+            store,
+            verify,
+            model.FETCH,
+            stopped.value,
+            lambda: utc_text(clock.now),
+            command=model.VERIFY_COMMAND,
+        )
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    # The keys give the stop, as they give a run's.
+    assert found["unfinished_verify"]["stopped_by"] == "SyncStop"
+    assert found["unfinished_verify"]["stop_words"].endswith(
+        "429; the API has asked this client to slow down 3 times"
+    )
+    lines = status.status_lines(found)
+    assert lines[1] == "State: the last run ended as done."
+    assert _do(found) == (
+        "Do: nothing is needed; give gex sync run when you want the next sync."
+    )
+    assert not any(line.startswith("Read:") for line in lines)
+
+
+@pytest.mark.parametrize(
+    ("template", "state"),
+    [
+        ("stopped-at-plan", "waits_for_a_person"),
+        ("interrupted-in-apply", "half_applied"),
+    ],
+)
+def test_a_wait_asked_of_a_verify_is_not_shown_while_a_run_has_not_ended(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    tmp_path: Path,
+    template: str,
+    state: str,
+) -> None:
+    # A verify is refused while a run has not ended, so its last call came
+    # before that run began. Here the store says otherwise, as a clock set
+    # back could leave it: the lines of the run stay as they are, since the
+    # run began after the verify's last call whatever the times say.
+    workspace, config = copy(template)
+    before = status.status_lines(_read(workspace, config, now=NOW + 3 * HOUR))
+    _verify_stopped(_layout(workspace, config), tmp_path, at=NOW + 2 * HOUR)
+
+    found = _read(workspace, config, now=NOW + 3 * HOUR)
+
+    assert found["state"] == state
+    assert utc_seconds(found["run"]["started_at"]) < NOW + 2 * HOUR
+    assert "wait 7200 s" in found["unfinished_verify"]["stop_words"]
+    assert status.status_lines(found) == before
+
+
+def test_a_wait_too_long_for_a_clock_in_a_listing_says_that_a_new_run_begins(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    # No clock can show the end of this wait: it ends after the time until
+    # which the run stopped in its listing can be taken up.
+    seconds = "9" * 20
+    workspace, config = copy("done")
+    clock = FakeTime(NOW + HOUR)
+    site = states.now_site(clock)
+    site.nzgd.answer(1, 429, {"Retry-After": seconds})
+    with pytest.raises(SyncStop, match=f"to wait {seconds} s"):
+        states.run_once(workspace, config, site, clock)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert found["state"] == "next_run_takes_it_up"
+    assert "ends it and begins a new run" in status.status_lines(found)[1]
+    assert _do(found) == (
+        "Do: give gex sync run only after the wait under Why: has passed, counted"
+        f" from the time the run stopped ({utc_text(NOW + HOUR)}): by itself the"
+        " next run holds back for an hour at most. It then ends this run and"
+        " begins a new one, since the run can be taken up only before"
+        f" {utc_text(NOW + 25 * HOUR)}."
     )
 
 

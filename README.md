@@ -1744,8 +1744,8 @@ later, the run given then ends that run and begins a new one, and `State:`
 and `Do:` say so. NZGD may ask a `gex sync verify` for such a wait too. No
 run waits for a verify, so the wait holds for the next run as well: while
 that verify has not ended and no run has begun since its stop, `State:`
-says so, `Do:` names the time before which neither command should be
-given, and `Read:` is there. Where no person is needed but 3
+says so, `Do:` says to give either command only after a time that it
+names, and `Read:` is there. Where no person is needed but 3
 runs or more in a row have not ended as done (`runs_since_last_done`),
 `Do:` adds so: each stopped by itself, but if that goes on, a person
 should read their reports. The state is one of:
@@ -1920,6 +1920,17 @@ Status reads what the runs noted in the store, and `config.toml`. So:
   `state` and `next_action` say what a run given now would do, not one
   given after the wait: where the wait ends at `run.take_up_until` or
   later, the run given then ends the unfinished run and begins a new one.
+- Status tells such a wait from the stop alone. So:
+  - The lines for a person keep the time after it has passed, since they
+    read no clock: the command may then be given. They keep a verify's
+    until a run begins or a call takes the verify up.
+  - The lines leave a verify's wait out once a run has begun after the
+    verify stopped (`run.started_at` is later than
+    `unfinished_verify.stopped_at`): that run has asked NZGD since. The
+    keys still give the stop, so a program that keeps to the rule below
+    waits a little longer than it must.
+  - A run or a verify ended by hand (`--abandon`) keeps no stop. Status
+    then names no wait, but the wait that NZGD asked for still holds.
 - Status cannot tell a stop that passes from one that lasts. A listing that
   is short, NZGD's request to slow down and no answer from the network are
   stops that the next run gets past by itself, so `needs_a_person` is
