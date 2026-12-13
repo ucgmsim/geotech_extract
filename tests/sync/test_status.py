@@ -37,6 +37,7 @@ from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.sync import (
     apply,
     apply_run,
+    client,
     common,
     errors,
     fetch,
@@ -52,7 +53,7 @@ from geotech_extract.times import utc_text
 from geotech_extract.workspace import Workspace
 from tests.sync import states
 from tests.sync.breaking import Breaking
-from tests.sync.fake_api import KEY, START, FakeTime
+from tests.sync.fake_api import KEY, START, FakeNzgd, FakeTime, make_api
 
 NOW = START
 """When the last run of each state began."""
@@ -1204,6 +1205,178 @@ def test_a_stop_of_the_site_is_got_past_by_the_next_run_or_waits_for_a_person(
         # wait for the slow-down kept in the store and waited out by itself.
         states.go_on(workspace, config, now=NOW + 2 * HOUR)
         assert _runs(layout) == {1: ("done", ""), 2: ("done", "")}
+
+
+# NZGD asked for a wait of more than an hour. The store holds back for an hour
+# only, so the lines for a person say when the next run may be given. The keys
+# a program reads stay as they are.
+
+LONG_WAIT = (
+    " At the run's last stop NZGD asked for a wait of more than an hour: the"
+    " line Do: says when the next run may be given."
+)
+"""The end of ``State:`` after such a stop."""
+
+
+def _do(found: dict[str, Any]) -> str:
+    """The line ``Do:`` of a status."""
+    (do,) = [line for line in status.status_lines(found) if line.startswith("Do: ")]
+    return do
+
+
+def test_a_wait_of_more_than_an_hour_is_shown_with_the_time_it_ends(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = _stopped_by_a_site(copy, _slowed_down("429 7200"))
+
+    # An hour after the stop the store holds back no longer, but NZGD asked
+    # for two hours.
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    # The next run can go on with no person: the keys of a program stay.
+    assert (found["state"], found["next_action"], found["needs_a_person"]) == (
+        "next_run_takes_it_up",
+        "take_it_up",
+        False,
+    )
+    assert _keys(found) == list(KEYS)
+    run = found["run"]
+    assert run["stopped_at"] == utc_text(NOW + HOUR)
+    lines = status.status_lines(found)
+    assert lines[1] == (
+        f"State: run {run['name']} stopped, and the next gex sync run goes on"
+        " with it by itself." + LONG_WAIT
+    )
+    assert _do(found) == (
+        f"Do: give gex sync run only after {utc_text(NOW + 3 * HOUR)}: NZGD asked"
+        f" for a wait of 7200 s when the run stopped ({utc_text(NOW + HOUR)}),"
+        " and by itself the next run holds back for an hour at most. It then"
+        " goes on with the run by itself."
+    )
+    assert lines[-1] == "Read: docs/tasks/recover-a-stopped-sync.md"
+    text = "\n".join(lines)
+    assert "when you choose" not in text
+    assert "no person is needed" not in text
+    # "An hour" in these words is the longest wait the client keeps.
+    assert client._LONGEST_RETRY_AFTER == HOUR
+
+
+def test_a_slow_down_of_an_hour_or_less_keeps_its_lines(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = _stopped_by_a_site(copy, _slowed_down("429 10"))
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    lines = status.status_lines(found)
+    assert lines[1] == (
+        f"State: run {found['run']['name']} stopped, and the next gex sync run"
+        " goes on with it by itself: no person is needed."
+    )
+    assert _do(found) == (
+        "Do: give gex sync run when you choose: it goes on with the run by itself."
+    )
+    assert not any(line.startswith("Read:") for line in lines)
+
+
+def test_a_wait_of_more_than_an_hour_is_shown_where_the_next_run_begins_a_new_one(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    # NZGD asks for two days at the first request of a run, in its listing.
+    workspace, config = copy("done")
+    clock = FakeTime(NOW + HOUR)
+    site = states.now_site(clock)
+    site.nzgd.answer(1, 429, {"Retry-After": "172800"})
+    with pytest.raises(SyncStop, match="to wait 172800 s"):
+        states.run_once(workspace, config, site, clock)
+
+    # A run stopped before its fetch is ended by a run given 24 hours after
+    # it began, or later: a day on, a day of NZGD's wait is still to come.
+    found = _read(workspace, config, now=NOW + 26 * HOUR)
+
+    assert (found["state"], found["next_action"], found["needs_a_person"]) == (
+        "next_run_ends_it",
+        "end_it_and_begin_a_new_run",
+        False,
+    )
+    run = found["run"]
+    lines = status.status_lines(found)
+    assert lines[1] == (
+        f"State: run {run['name']} has not ended, and the next gex sync run ends"
+        " it and begins a new run, which meets every safeguard again." + LONG_WAIT
+    )
+    assert _do(found) == (
+        f"Do: give gex sync run only after {utc_text(NOW + 49 * HOUR)}: NZGD asked"
+        f" for a wait of 172800 s when the run stopped ({run['stopped_at']}),"
+        " and by itself the next run holds back for an hour at most. It then"
+        " ends this run and begins a new one."
+    )
+    assert run["stopped_at"] == utc_text(NOW + HOUR)
+    assert lines[-1] == "Read: docs/tasks/recover-a-stopped-sync.md"
+    assert "no person is needed" not in "\n".join(lines)
+
+
+def test_a_wait_too_long_for_a_clock_is_shown_without_a_time(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    # The longest number of seconds the client reads: no clock shows its end.
+    seconds = "9" * 20
+    workspace, config = _stopped_by_a_site(copy, _slowed_down(f"429 {seconds}"))
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    lines = status.status_lines(found)
+    assert f"wait {seconds} s" in next(
+        line for line in lines if line.startswith("Why: ")
+    )
+    assert lines[1].endswith(LONG_WAIT)
+    assert _do(found) == (
+        "Do: give gex sync run only after the wait under Why: has passed, counted"
+        f" from the time the run stopped ({utc_text(NOW + HOUR)}): by itself the"
+        " next run holds back for an hour at most. It then goes on with the run"
+        " by itself."
+    )
+
+
+def test_a_wait_of_more_than_an_hour_is_shown_beside_a_plan_let_through(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    # The plan under the typo fetches no file, so its fetch asks NZGD nothing.
+    # The stop is made by the client itself, so that its words are the
+    # client's, and given in place of the fetch.
+    fake = FakeNzgd([])
+    fake.answer(1, 429, {"Retry-After": "7200"})
+    with (
+        Store(tmp_path / "another-store.sqlite") as another,
+        pytest.raises(SyncStop, match="to wait 7200 s") as stopped,
+    ):
+        make_api(fake, another, FakeTime(NOW + HOUR)).count()
+    workspace, config = _let_through_then_stopped(
+        copy, fetch, "fetch_all", stopped.value
+    )
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert (found["state"], found["needs_a_person"]) == (
+        "next_run_takes_it_up",
+        False,
+    )
+    run = found["run"]
+    assert run["safeguards_let_through"] == LET_THROUGH
+    lines = status.status_lines(found)
+    _, do_end = _let_through_lines(run["name"])
+    assert lines[1] == (
+        f"State: run {run['name']} stopped, and the next gex sync run goes on"
+        " with it by itself: it carries out the plan that --allow-large-plan let"
+        " through, so a person should check that plan first." + LONG_WAIT
+    )
+    assert _do(found) == (
+        f"Do: give gex sync run only after {utc_text(NOW + 3 * HOUR)}: NZGD asked"
+        f" for a wait of 7200 s when the run stopped ({run['stopped_at']}), and"
+        " by itself the next run holds back for an hour at most. Read the plan"
+        " (the file under Plan:) before you give it." + do_end
+    )
+    assert lines[-1] == "Read: docs/tasks/recover-a-stopped-sync.md"
 
 
 def test_an_answer_not_expected_waits_for_a_person(

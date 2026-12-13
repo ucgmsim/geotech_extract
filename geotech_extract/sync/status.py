@@ -34,6 +34,7 @@ one.
 import contextlib
 import json
 import os
+import re
 import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
@@ -55,7 +56,7 @@ from geotech_extract.sync.layout import (
 )
 from geotech_extract.sync.listing import EVENT_LISTED
 from geotech_extract.sync.schema import MIGRATIONS, SCHEMA_VERSION
-from geotech_extract.times import utc_seconds
+from geotech_extract.times import utc_seconds, utc_text
 from geotech_extract.workspace import Workspace
 
 FORMAT = 1
@@ -229,6 +230,16 @@ staging (``fetch._folder_or_none``)."""
 _LISTING_SHORT = "the listing is short: "
 """The start of the words of a listing that gave fewer records than NZGD
 counted (``listing.list_all``)."""
+
+_LONG_WAIT = re.compile(r": 429; the API asks this client to wait (\d+) s,")
+"""The words of a stop at a 429 that asks for more than an hour, and the
+seconds NZGD asked for (``NzgdApi._rate_limited``)."""
+
+_LONG_WAIT_STATE = (
+    " At the run's last stop NZGD asked for a wait of more than an hour: the"
+    " line Do: says when the next run may be given."
+)
+"""The end of the line ``State:`` after such a stop (:func:`_long_wait`)."""
 
 _RECOVER = "docs/tasks/recover-a-stopped-sync.md"
 """The recipe a person reads when a run stopped."""
@@ -1031,7 +1042,10 @@ def _is_a_slow_down(words: str) -> bool:
     than an hour, with a ``SyncStop`` whose words are ``GET <request>: 429;
     ...`` (``NzgdApi._rate_limited``). The wait NZGD asked for is kept in the
     store, so the next run waits it out (an hour at most) and goes on. It is
-    one of the stops told by their words (:func:`_told_by_its_words`).
+    one of the stops told by their words (:func:`_told_by_its_words`). Where
+    NZGD asked for more than an hour, the next run can still go on with no
+    person, but not before the rest of that wait has passed: the lines for a
+    person say when (:func:`_long_wait`).
 
     Parameters
     ----------
@@ -1226,8 +1240,9 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     where the run carries out a plan that ``--allow-large-plan`` let through
     (``run.safeguards_let_through``) do the lines name options: ``Let
     through:`` names that one, and ``Do:`` names ``--abandon`` while the run
-    can still be ended. ``Read:`` is there where a person must look, and
-    where a plan was let through.
+    can still be ended. ``Read:`` is there where a person must look, where a
+    plan was let through, and where NZGD asked for a wait of more than an
+    hour (:func:`_long_wait`).
 
     Parameters
     ----------
@@ -1278,9 +1293,50 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     for key, title in (("report", "Report"), ("plan", "Plan"), ("log", "Log")):
         if run[key] is not None:
             lines.append(f"{title}: {run[key]}")
-    if status["needs_a_person"] or let_through:
+    if status["needs_a_person"] or let_through or _long_wait(status) is not None:
         lines.append(f"Read: {_RECOVER}")
     return lines
+
+
+def _long_wait(status: Mapping[str, Any]) -> tuple[int, str | None] | None:
+    """Give the wait of more than an hour that NZGD asked for at the run's last stop.
+
+    The client stops at a 429 that asks for more than an hour, and the store
+    holds back for an hour only (``NzgdApi._rate_limited``). The next run
+    gets past that stop with no person, so ``needs_a_person`` is false; but
+    a run given after one hour would ask NZGD before the wait has passed. So
+    the lines for a person say when the next run may be given
+    (:func:`_state_words`, :func:`_do`). The keys stay as they are: a
+    program reads the seconds in ``run.stop_words`` and counts them from
+    ``run.stopped_at``, as this function does.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+
+    Returns
+    -------
+    tuple[int, str or None] or None
+        The seconds NZGD asked for, and the time they end, counted from the
+        stop (None where no clock can show it: the client reads up to 20
+        digits of seconds). None if the run does not wait for the next run
+        to take it up or to end it, or its last stop is not such a stop.
+    """
+    run = status["run"]
+    if status["state"] not in ("next_run_takes_it_up", "next_run_ends_it"):
+        return None
+    if run["stopped_by"] != "SyncStop":
+        return None
+    found = _LONG_WAIT.search(run["stop_words"] or "")
+    if found is None:
+        return None
+    seconds = int(found.group(1))
+    try:
+        until = utc_text(utc_seconds(run["stopped_at"]) + seconds)
+    except (ValueError, OverflowError, OSError):
+        until = None
+    return seconds, until
 
 
 def _do(status: Mapping[str, Any]) -> str:
@@ -1324,6 +1380,15 @@ def _do(status: Mapping[str, Any]) -> str:
             f"give {command} soon: it finishes the run, with no key, and gex index"
             " and gex extract are refused until it has."
         ) + let_through
+    wait = _long_wait(status)
+    if wait is not None:
+        first = _after_the_wait(status, wait)
+        if let_through:
+            first += " Read the plan (the file under Plan:) before you give it."
+            return first + let_through
+        if state == "next_run_takes_it_up":
+            return first + " It then goes on with the run by itself."
+        return first + " It then ends this run and begins a new one."
     if state == "next_run_takes_it_up" and let_through:
         first = f"read the plan (the file under Plan:) before you give {command}."
         return first + let_through
@@ -1332,6 +1397,39 @@ def _do(status: Mapping[str, Any]) -> str:
     if state == "next_run_ends_it":
         return f"give {command} when you choose: it ends this run and begins a new one."
     return f"nothing is needed; give {command} when you want the next sync."
+
+
+def _after_the_wait(status: Mapping[str, Any], wait: tuple[int, str | None]) -> str:
+    """Say, in ``Do:``, that the next run is given only after NZGD's long wait.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+    wait : tuple[int, str or None]
+        The seconds NZGD asked for and the time they end, as
+        :func:`_long_wait` gives them.
+
+    Returns
+    -------
+    str
+        A sentence, with its full stop: it names the time the wait ends, or,
+        where no clock can show that time, the stop the wait is counted from.
+    """
+    seconds, until = wait
+    command = model.RUN_COMMAND
+    stopped_at = status["run"]["stopped_at"]
+    if until is None:
+        return (
+            f"give {command} only after the wait under Why: has passed, counted"
+            f" from the time the run stopped ({stopped_at}): by itself the next"
+            " run holds back for an hour at most."
+        )
+    return (
+        f"give {command} only after {until}: NZGD asked for a wait of {seconds} s"
+        f" when the run stopped ({stopped_at}), and by itself the next run holds"
+        " back for an hour at most."
+    )
 
 
 def _let_through_do(status: Mapping[str, Any]) -> str:
@@ -1447,17 +1545,28 @@ def _state_words(status: Mapping[str, Any]) -> str:
         if status["needs_a_person"]:
             words += " A person should look before the next run."
         return words
+    long_wait = _long_wait(status) is not None
     if state == "next_run_takes_it_up" and run["safeguards_let_through"]:
         return (
             f"run {run['name']} stopped, and the next {model.RUN_COMMAND} goes on"
             " with it by itself: it carries out the plan that --allow-large-plan"
             " let through, so a person should check that plan first."
-        )
+        ) + (_LONG_WAIT_STATE if long_wait else "")
+    if state == "next_run_takes_it_up" and long_wait:
+        return (
+            f"run {run['name']} stopped, and the next {model.RUN_COMMAND} goes on"
+            " with it by itself."
+        ) + _LONG_WAIT_STATE
     if state == "next_run_takes_it_up":
         return (
             f"run {run['name']} stopped, and the next {model.RUN_COMMAND} goes on"
             " with it by itself: no person is needed."
         )
+    if state == "next_run_ends_it" and long_wait:
+        return (
+            f"run {run['name']} has not ended, and the next {model.RUN_COMMAND}"
+            " ends it and begins a new run, which meets every safeguard again."
+        ) + _LONG_WAIT_STATE
     if state == "next_run_ends_it":
         return (
             f"run {run['name']} has not ended, and the next {model.RUN_COMMAND}"

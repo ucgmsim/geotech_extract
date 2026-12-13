@@ -763,8 +763,13 @@ most) before it asks again. `gex sync status` shows the run as
 
 Usual cause: NZGD asked for a long wait.
 
-What to do: wait that long, then run `gex sync run "$SYNC"`. Do not run
-it earlier: by itself the next run holds back for an hour at most.
+What to do: wait `<n>` seconds, counted from the stop, then run
+`gex sync run "$SYNC"`. `gex sync status "$SYNC"` names the time the wait
+ends, in its line `Do:`. Do not run it earlier: by itself the next run
+holds back for an hour at most. Status shows the run as
+`next_run_takes_it_up` or `next_run_ends_it`, and `needs_a_person` is
+false: that says the next run can go on with no person, not that the wait
+has passed.
 
 #### `10 failures in a row`
 

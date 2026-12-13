@@ -51,13 +51,16 @@ What an answer means:
   :class:`RecordRefused`, and ``files`` raises :class:`UnexpectedAnswer`.
   The client remembers nothing of it.
 - 429 waits 300 s, or the wait given by ``Retry-After`` (seconds or a date) if
-  longer, and asks again. The third 429 of one client is :class:`SyncStop`,
-  and so is a 429 that asks for more than an hour (the run holds the
-  source's lock, so it does not wait that long). No person need look: the
-  wait is the limiter's (``Limiter.hold_off``), kept in the store, so that
-  a client that starts after a stop waits too (at most an hour), then asks
-  again. A ``Retry-After`` of more than 20 digits is
-  :class:`UnexpectedAnswer` (the 300 s kept first).
+  longer, and asks again. A 429 that asks for more than an hour is
+  :class:`SyncStop`, in words that give the seconds it asked for (the run
+  holds the source's lock, so it does not wait that long); else the third
+  429 of one client is. The wait is the limiter's (``Limiter.hold_off``),
+  kept in the store, so that a client that starts after a stop waits too
+  (at most an hour), then asks again. So no person need look after the
+  third 429. After a 429 that asked for more than an hour, the rest of
+  that wait must pass before the next run: the store does not keep it, and
+  ``gex sync status`` names the time. A ``Retry-After`` of more than 20
+  digits is :class:`UnexpectedAnswer` (the 300 s kept first).
 - A 5xx, or no answer at all
   (:class:`~geotech_extract.sync.transport.TransportError`), waits 2, 4, 8,
   ... seconds (at most 300) and asks again. The tenth such failure in a row
@@ -742,8 +745,9 @@ class NzgdApi:
             If its ``Retry-After`` is a number of more than 20 digits; the
             wait of 300 s is kept first, as for any 429.
         SyncStop
-            At the third 429 of this client, or at one whose ``Retry-After``
-            asks for more than 3600 s.
+            At a 429 whose ``Retry-After`` asks for more than 3600 s, in
+            words that give the seconds it asked for; else at the third 429
+            of this client.
         StoreError
             If the limiter's store cannot be written.
         """
@@ -757,15 +761,18 @@ class NzgdApi:
             )
         delay = min(max(_RATE_LIMIT_WAIT, asked), _LONGEST_RETRY_AFTER)
         self._limiter.hold_off(delay)
-        if self._rate_limits >= _MOST_RATE_LIMITS:
-            raise SyncStop(
-                f"{request}: 429; the API has asked this client to slow down"
-                f" {self._rate_limits} times"
-            )
+        # The long wait is tested first: at the third 429 too, the person
+        # must read how long NZGD asked for. The store holds back for an
+        # hour only, and ``gex sync status`` reads the seconds in these words.
         if asked > _LONGEST_RETRY_AFTER:
             raise SyncStop(
                 f"{request}: 429; the API asks this client to wait {asked} s,"
                 f" more than the {_LONGEST_RETRY_AFTER:.0f} s it waits"
+            )
+        if self._rate_limits >= _MOST_RATE_LIMITS:
+            raise SyncStop(
+                f"{request}: 429; the API has asked this client to slow down"
+                f" {self._rate_limits} times"
             )
         _log.warning("%s: 429; asking again in %.0f s", request, delay)
 

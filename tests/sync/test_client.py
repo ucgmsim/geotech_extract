@@ -580,6 +580,54 @@ def test_the_third_429_of_a_client_stops(store: Store) -> None:
     assert len(fake.requests) == 4
 
 
+@pytest.mark.parametrize("as_date", [False, True], ids=["seconds", "http-date"])
+def test_the_third_429_gives_the_seconds_when_it_asks_for_more_than_an_hour(
+    store: Store, as_date: bool
+) -> None:
+    # The guides tell the person to read the seconds in the stop's words, so
+    # the words of the long wait come before those of the third 429.
+    from email.utils import formatdate
+
+    fake = FakeNzgd(_records(3))
+    fake.answer(1, 429)
+    fake.answer(2, 429)
+    # The first two waits take 600 s. The third 429 asks for two hours more.
+    asked = formatdate(START + 600 + 7200, usegmt=True) if as_date else "7200"
+    fake.answer(3, 429, {"Retry-After": asked})
+    time = FakeTime()
+
+    with pytest.raises(SyncStop) as raised:
+        make_api(fake, store, time).count()
+
+    assert str(raised.value) == (
+        "GET api.nzgd.org.nz/v1/Investigation/$count: 429; the API asks this"
+        " client to wait 7200 s, more than the 3600 s it waits"
+    )
+    assert time.sleeps == [300, 300]
+    assert len(fake.requests) == 3
+    # The store holds back for an hour, as after any stop for a long wait.
+    assert store.not_before() == START + 600 + 3600.0
+
+
+def test_the_third_429_that_asks_for_an_hour_or_less_keeps_its_words(
+    store: Store,
+) -> None:
+    fake = FakeNzgd(_records(3))
+    fake.answer(1, 429)
+    fake.answer(2, 429)
+    fake.answer(3, 429, {"Retry-After": "3600"})
+    time = FakeTime()
+
+    with pytest.raises(SyncStop) as raised:
+        make_api(fake, store, time).count()
+
+    assert str(raised.value) == (
+        "GET api.nzgd.org.nz/v1/Investigation/$count: 429; the API has asked"
+        " this client to slow down 3 times"
+    )
+    assert store.not_before() == START + 600 + 3600.0
+
+
 def test_the_wait_of_a_429_is_kept_for_a_client_that_starts_after_a_stop(
     store: Store,
 ) -> None:

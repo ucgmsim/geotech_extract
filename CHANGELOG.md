@@ -1016,6 +1016,24 @@ under Added.
 
 ### Fixed
 
+- After NZGD asks the sync to wait more than an hour, the stop and `gex sync status` say so in
+  every case. Two things were wrong. (1) Where the third request to slow down (429) of a client
+  also asked for more than an hour, the stop said only `the API has asked this client to slow down
+  3 times`, without the seconds, though the guides tell the person to read them there. The stop now
+  says `the API asks this client to wait <n> s, more than the 3600 s it waits`, as for a first such
+  request; a third request that asks for an hour or less keeps its words. (2) After such a stop,
+  `gex sync status` said `no person is needed` and `give gex sync run when you choose`. But the
+  store holds back for an hour only, so a run given after that hour asked NZGD before the wait had
+  passed. Its line `Do:` now names the time the wait ends (the seconds counted from the stop), and
+  `Read:` names the recipe. What stays: the store holds back for an hour at most, the keys of the
+  JSON and their values (`needs_a_person` is false after such a stop, since the next run can go on
+  with no person), and what a run does. What is stored changes in one case only: the words of the
+  stop in (1), in the run's events, its report and its log. The proof is by the tests on the
+  made-up NZGD (`tests/sync/test_client.py`, `tests/sync/test_status.py`): the logs of the real
+  runs hold no request to slow down, and no database or result file is touched. The README, [Recover
+  a stopped sync](docs/tasks/recover-a-stopped-sync.md) and [The sync's
+  safeguards](docs/methods/the-syncs-safeguards.md) say it, and the rules for a program that runs
+  the sync have one more: no run before such a wait has passed. Found by an outside review.
 - The PDF library, pdfminer.six, is now 20260107 (it was 20250506), and the
   package needs 20251230 or later. Why: the versions before 20251230 read
   their character maps with pickle (CVE-2025-64512, CVE-2025-70559), so a PDF

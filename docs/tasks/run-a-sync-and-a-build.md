@@ -389,6 +389,11 @@ Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
    - It wakes a person when `needs_a_person` is `true`, and when a value of
      `state`, of `next_action` or of the `kind` of `error` is one it does
      not know.
+   - It gives no `gex sync run` before a wait of more than an hour that
+     NZGD asked for has passed. `run.stop_words` then holds
+     `the API asks this client to wait <n> s`, and the `<n>` seconds count
+     from `run.stopped_at`. `needs_a_person` is false after such a stop. A
+     program that cannot work that time out wakes a person.
    - It wakes a person when `runs_since_last_done` reaches 3, or when
      `last_done.ended_at` is older than the longest time that the mirror
      may be out of date: each of those runs may have stopped by itself, but

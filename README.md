@@ -1562,12 +1562,13 @@ records) takes about 90 minutes; the run's log says how far it has come
 every 100 pages. The times of recent requests are kept in the store, so
 that the limit holds across a restart. A refused key (401, 403) stops the
 run; a request to slow down (429) waits 300 seconds, or longer if NZGD
-asks in seconds or by an HTTP date. The third stops the run, as does
-one that asks for more than
-an hour. That wait is kept in the store too, so a run begun right after
-a stop waits it out (an hour at most) before it asks. Where NZGD asked
-for more than an hour, the stop's line gives the seconds: wait that long
-before the next run, since the store holds back for an hour only. A server error or
+asks in seconds or by an HTTP date. One that asks for more than an hour
+stops the run, in words that give the seconds it asked for; else the third
+stops the run. That wait is kept in the store too, so a run begun right
+after a stop waits it out (an hour at most) before it asks. Where NZGD
+asked for more than an hour, wait that long before the next run, since the
+store holds back for an hour only: `gex sync status` names the time the
+wait ends. A server error or
 no answer is asked again after 2, 4, 8, ... seconds, up to 300, and the
 tenth in a row stops the run (a 429 between them neither counts in the row
 nor ends it). An answer the
@@ -1727,7 +1728,11 @@ a line `Let through:` names the safeguards, `Read:` is there too, and `Do:`
 says to read the plan first: the next run carries it out as it stands,
 whatever `types` says now. Before the run's apply, `Do:` also names
 `--abandon`, which ends the run with nothing in the mirror moved; from its
-apply on, the run can only be finished. Where no person is needed but 3
+apply on, the run can only be finished. Where NZGD asked for a wait of more
+than an hour at the run's last stop, `Do:` names the time before which no
+run should be given, and `Read:` is there too: the next run can go on with
+no person, but the store holds back for an hour only
+([What status cannot see](#what-status-cannot-see)). Where no person is needed but 3
 runs or more in a row have not ended as done (`runs_since_last_done`),
 `Do:` adds so: each stopped by itself, but if that goes on, a person
 should read their reports. The state is one of:
@@ -1886,6 +1891,13 @@ Status reads what the runs noted in the store, and `config.toml`. So:
   is not in the store until a run notes it. The configured `types` are the
   exception: status reads `config.toml` each time, so a typo fixed there
   shows at once (most often as `next_run_ends_it`).
+- After a stop where NZGD asked for a wait of more than an hour,
+  `needs_a_person` is false: it says that the next run can go on with no
+  person, not that the wait has passed. The store holds back for an hour
+  only, so a run given after that hour asks NZGD too early. The seconds
+  that NZGD asked for are in `run.stop_words`
+  (`the API asks this client to wait <n> s`), and they count from
+  `run.stopped_at`. The lines for a person name the time the wait ends.
 - Status cannot tell a stop that passes from one that lasts. A listing that
   is short, NZGD's request to slow down and no answer from the network are
   stops that the next run gets past by itself, so `needs_a_person` is
@@ -1907,6 +1919,11 @@ in the same words:
 - It wakes a person when `needs_a_person` is `true`, and when a value of
   `state`, of `next_action` or of the `kind` of `error` is one it does not
   know.
+- It gives no `gex sync run` before a wait of more than an hour that NZGD
+  asked for has passed. `run.stop_words` then holds
+  `the API asks this client to wait <n> s`, and the `<n>` seconds count from
+  `run.stopped_at`. `needs_a_person` is false after such a stop. A program
+  that cannot work that time out wakes a person.
 - It wakes a person when `runs_since_last_done` reaches 3, or when
   `last_done.ended_at` is older than the longest time that the mirror may
   be out of date: each of those runs may have stopped by itself, but a
