@@ -1737,7 +1737,11 @@ apply on, the run can only be finished. Where NZGD asked for a wait of more
 than an hour at the run's last stop, `Do:` names the time before which no
 run should be given, and `Read:` is there too: the next run can go on with
 no person, but the store holds back for an hour only
-([What status cannot see](#what-status-cannot-see)). Where no person is needed but 3
+([What status cannot see](#what-status-cannot-see)). `Do:` also says what
+the run given after the wait does. A run stopped before its fetch can be
+taken up only for 24 hours (`run.take_up_until`): where the wait ends
+later, the run given then ends that run and begins a new one, and `State:`
+and `Do:` say so. Where no person is needed but 3
 runs or more in a row have not ended as done (`runs_since_last_done`),
 `Do:` adds so: each stopped by itself, but if that goes on, a person
 should read their reports. The state is one of:
@@ -1903,6 +1907,9 @@ Status reads what the runs noted in the store, and `config.toml`. So:
   that NZGD asked for are in `run.stop_words`
   (`the API asks this client to wait <n> s`), and they count from
   `run.stopped_at`. The lines for a person name the time the wait ends.
+  `state` and `next_action` say what a run given now would do, not one
+  given after the wait: where the wait ends at `run.take_up_until` or
+  later, the run given then ends the unfinished run and begins a new one.
 - Status cannot tell a stop that passes from one that lasts. A listing that
   is short, NZGD's request to slow down and no answer from the network are
   stops that the next run gets past by itself, so `needs_a_person` is

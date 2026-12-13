@@ -769,7 +769,10 @@ ends, in its line `Do:`. Do not run it earlier: by itself the next run
 holds back for an hour at most. Status shows the run as
 `next_run_takes_it_up` or `next_run_ends_it`, and `needs_a_person` is
 false: that says the next run can go on with no person, not that the wait
-has passed.
+has passed. `Do:` also says what the run you give after the wait does. A
+run stopped before its fetch is taken up only within 24 hours of its
+start: if the wait ends later, the next run ends it and begins a new one,
+which lists NZGD from the start.
 
 #### `10 failures in a row`
 

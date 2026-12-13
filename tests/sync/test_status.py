@@ -1290,6 +1290,32 @@ def test_a_wait_of_more_than_an_hour_is_shown_where_the_next_run_begins_a_new_on
     with pytest.raises(SyncStop, match="to wait 172800 s"):
         states.run_once(workspace, config, site, clock)
 
+    # An hour on, a run given now would still take the run up. But no run may
+    # be given before NZGD's wait ends, and by then the run can no longer be
+    # taken up: the lines say what a run given after the wait does.
+    early = _read(workspace, config, now=NOW + 2 * HOUR)
+    assert (early["state"], early["next_action"], early["needs_a_person"]) == (
+        "next_run_takes_it_up",
+        "take_it_up",
+        False,
+    )
+    name = early["run"]["name"]
+    assert early["run"]["take_up_until"] == utc_text(NOW + 25 * HOUR)
+    early_lines = status.status_lines(early)
+    assert early_lines[1] == (
+        f"State: run {name} stopped, and a gex sync run given once NZGD's wait"
+        " has passed ends it and begins a new run, which meets every safeguard"
+        " again." + LONG_WAIT
+    )
+    assert _do(early) == (
+        f"Do: give gex sync run only after {utc_text(NOW + 49 * HOUR)}: NZGD asked"
+        f" for a wait of 172800 s when the run stopped ({utc_text(NOW + HOUR)}),"
+        " and by itself the next run holds back for an hour at most. It then"
+        " ends this run and begins a new one, since the run can be taken up only"
+        f" before {utc_text(NOW + 25 * HOUR)}."
+    )
+    assert "goes on with" not in early_lines[1] + _do(early)
+
     # A run stopped before its fetch is ended by a run given 24 hours after
     # it began, or later: a day on, a day of NZGD's wait is still to come.
     found = _read(workspace, config, now=NOW + 26 * HOUR)
@@ -1314,6 +1340,62 @@ def test_a_wait_of_more_than_an_hour_is_shown_where_the_next_run_begins_a_new_on
     assert run["stopped_at"] == utc_text(NOW + HOUR)
     assert lines[-1] == "Read: docs/tasks/recover-a-stopped-sync.md"
     assert "no person is needed" not in "\n".join(lines)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "taken_up"),
+    [(7200, True), (24 * 3600 - 1, True), (24 * 3600, False)],
+    ids=["two-hours", "a-second-before-the-day", "the-day"],
+)
+def test_a_wait_in_a_listing_says_whether_the_run_can_still_be_taken_up_after_it(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], seconds: int, taken_up: bool
+) -> None:
+    # A run stopped before its fetch is taken up only if the next run is given
+    # less than 24 hours after it began. NZGD's wait is counted from the stop:
+    # here the run stops at its first request, the second it began.
+    workspace, config = copy("done")
+    clock = FakeTime(NOW + HOUR)
+    site = states.now_site(clock)
+    site.nzgd.answer(1, 429, {"Retry-After": str(seconds)})
+    with pytest.raises(SyncStop, match=f"to wait {seconds} s"):
+        states.run_once(workspace, config, site, clock)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert found["state"] == "next_run_takes_it_up"
+    run = found["run"]
+    assert (run["started_at"], run["stopped_at"]) == (
+        utc_text(NOW + HOUR),
+        utc_text(NOW + HOUR),
+    )
+    assert run["take_up_until"] == utc_text(NOW + 25 * HOUR)
+    first = (
+        f"Do: give gex sync run only after {utc_text(NOW + HOUR + seconds)}: NZGD"
+        f" asked for a wait of {seconds} s when the run stopped"
+        f" ({utc_text(NOW + HOUR)}), and by itself the next run holds back for an"
+        " hour at most."
+    )
+    state = status.status_lines(found)[1]
+    if taken_up:
+        assert _do(found) == (
+            first + " It then goes on with the run by itself, if it is given"
+            f" before {utc_text(NOW + 25 * HOUR)}."
+        )
+        assert state == (
+            f"State: run {run['name']} stopped, and the next gex sync run goes on"
+            " with it by itself." + LONG_WAIT
+        )
+    else:
+        assert _do(found) == (
+            first + " It then ends this run and begins a new one, since the run"
+            f" can be taken up only before {utc_text(NOW + 25 * HOUR)}."
+        )
+        assert "ends it and begins a new run" in state
+    # What a run given at the end of the wait does is what the lines said.
+    after = _read(workspace, config, now=NOW + HOUR + seconds)
+    assert after["next_action"] == (
+        "take_it_up" if taken_up else "end_it_and_begin_a_new_run"
+    )
 
 
 def test_a_wait_too_long_for_a_clock_is_shown_without_a_time(

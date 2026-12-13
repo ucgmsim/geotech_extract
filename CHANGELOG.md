@@ -1016,6 +1016,16 @@ under Added.
 
 ### Fixed
 
+- After NZGD asks for a wait of more than an hour that ends when the stopped run can no longer be
+  taken up, `gex sync status` says what the run given after the wait does. A run stopped before
+  its fetch is taken up only by a run given less than 24 hours after it began
+  (`run.take_up_until`). Where NZGD's wait ended at that time or later, `State:` and `Do:` still
+  said that the next run `goes on with the run by itself`. In fact a run given after the wait ends
+  that run and begins a new one, and the two lines now say so. Where the wait ends earlier, `Do:`
+  now names the time before which the run must be given. What stays: the time the wait ends, the
+  line `Next:`, and the keys of the JSON with their values (`state` says what a run given now
+  would do). Nothing that is stored changes. The proof is by the tests on the made-up NZGD
+  (`tests/sync/test_status.py`). Found by an outside review.
 - After NZGD asks the sync to wait more than an hour, the stop and `gex sync status` say so in
   every case. Two things were wrong. (1) Where the third request to slow down (429) of a client
   also asked for more than an hour, the stop said only `the API has asked this client to slow down

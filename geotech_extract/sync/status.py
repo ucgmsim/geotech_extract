@@ -1386,9 +1386,7 @@ def _do(status: Mapping[str, Any]) -> str:
         if let_through:
             first += " Read the plan (the file under Plan:) before you give it."
             return first + let_through
-        if state == "next_run_takes_it_up":
-            return first + " It then goes on with the run by itself."
-        return first + " It then ends this run and begins a new one."
+        return first + _then(status, wait)
     if state == "next_run_takes_it_up" and let_through:
         first = f"read the plan (the file under Plan:) before you give {command}."
         return first + let_through
@@ -1430,6 +1428,71 @@ def _after_the_wait(status: Mapping[str, Any], wait: tuple[int, str | None]) -> 
         f" when the run stopped ({stopped_at}), and by itself the next run holds"
         " back for an hour at most."
     )
+
+
+def _then(status: Mapping[str, Any], wait: tuple[int, str | None]) -> str:
+    """Say, at the end of ``Do:``, what a run given after NZGD's long wait does.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status, its state ``next_run_takes_it_up`` or ``next_run_ends_it``.
+    wait : tuple[int, str or None]
+        The seconds NZGD asked for and the time they end, as
+        :func:`_long_wait` gives them.
+
+    Returns
+    -------
+    str
+        A sentence, with a space before it and its full stop. Where the run
+        can be taken up only for a time (``run.take_up_until``), it names
+        that time.
+    """
+    if status["state"] == "next_run_ends_it":
+        return " It then ends this run and begins a new one."
+    deadline = status["run"]["take_up_until"]
+    if deadline is None:
+        return " It then goes on with the run by itself."
+    if _too_late_to_take_up(status, wait):
+        return (
+            " It then ends this run and begins a new one, since the run can be"
+            f" taken up only before {deadline}."
+        )
+    return f" It then goes on with the run by itself, if it is given before {deadline}."
+
+
+def _too_late_to_take_up(
+    status: Mapping[str, Any], wait: tuple[int, str | None]
+) -> bool:
+    """Tell whether NZGD's long wait ends when the run can no longer be taken up.
+
+    A run stopped before its fetch is taken up only by a run given before
+    ``run.take_up_until`` (:func:`_next_for_unfinished`). ``state`` says what
+    a run given now would do: ``next_run_takes_it_up``. But no run should be
+    given before the wait ends, and where the wait ends at that time or
+    later, the run given then ends this run and begins a new one. The lines
+    for a person say so. Both times are in the status: no clock is read.
+
+    Parameters
+    ----------
+    status : Mapping[str, Any]
+        The status.
+    wait : tuple[int, str or None]
+        The seconds NZGD asked for and the time they end, as
+        :func:`_long_wait` gives them.
+
+    Returns
+    -------
+    bool
+        True if the state is ``next_run_takes_it_up``, the run can be taken
+        up only for a time, and the wait ends at that time or later (also
+        where no clock can show the end of the wait).
+    """
+    deadline = status["run"]["take_up_until"]
+    if status["state"] != "next_run_takes_it_up" or deadline is None:
+        return False
+    _, until = wait
+    return until is None or utc_seconds(until) >= utc_seconds(deadline)
 
 
 def _let_through_do(status: Mapping[str, Any]) -> str:
@@ -1545,13 +1608,20 @@ def _state_words(status: Mapping[str, Any]) -> str:
         if status["needs_a_person"]:
             words += " A person should look before the next run."
         return words
-    long_wait = _long_wait(status) is not None
+    wait = _long_wait(status)
+    long_wait = wait is not None
     if state == "next_run_takes_it_up" and run["safeguards_let_through"]:
         return (
             f"run {run['name']} stopped, and the next {model.RUN_COMMAND} goes on"
             " with it by itself: it carries out the plan that --allow-large-plan"
             " let through, so a person should check that plan first."
         ) + (_LONG_WAIT_STATE if long_wait else "")
+    if wait is not None and _too_late_to_take_up(status, wait):
+        return (
+            f"run {run['name']} stopped, and a {model.RUN_COMMAND} given once"
+            " NZGD's wait has passed ends it and begins a new run, which meets"
+            " every safeguard again."
+        ) + _LONG_WAIT_STATE
     if state == "next_run_takes_it_up" and long_wait:
         return (
             f"run {run['name']} stopped, and the next {model.RUN_COMMAND} goes on"
