@@ -831,7 +831,9 @@ Also written as: `build_info.build_id`. It is made of three parts: the
 time of the build, to the second; the six digits of that time's
 microseconds, then eight random hexadecimal digits; and the first seven
 characters of the commit (for example
-`2026-12-13T01:02:03Z-123456a1b2c3d4-2864cb9`). Take a build id as the
+`2026-12-13T01:02:03Z-123456a1b2c3d4-2864cb9`). The last part is `unknown`
+where the commit of the code cannot be found, as for a copy of the package
+that was installed and is not a checkout. Take a build id as the
 name of one build, and compare the whole of it: two builds have the same
 id only if they are stamped in the same microsecond, with the same
 commit, and draw the same random number of 4,294,967,296. An id made

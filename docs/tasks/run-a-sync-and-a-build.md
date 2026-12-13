@@ -329,18 +329,42 @@ ROOT=/path/to/the/root
    leaves `types`, the plan sends every file of its records to the
    archive, and the run stops at its plan.
 
-   Before the first run, and after `$ROOT` is moved, check who can write
-   `$ROOT` and the folders above it: only the account that runs the
-   sync, and the administrators of the computer. The sync checks
-   `$ROOT/nzgd` and the folders in it. It does not check `$ROOT` or the
-   path to it, and an account that can write there can put another
-   folder in the place of `$ROOT/nzgd`. Check also who is in the group
-   of `$ROOT/nzgd`: the sync lets the group read what it makes (a umask
-   of 027), whatever the umask of your shell.
+   Before the first run, and after `$ROOT` is moved or its permissions
+   are changed, check who can write `$ROOT` and each folder above it:
+   only the account that runs the sync, and the administrators of the
+   computer. The sync checks `$ROOT/nzgd` and the folders in it. It does
+   not check `$ROOT` or the path to it, and an account that can write
+   there can put another folder in the place of `$ROOT/nzgd`.
+
+   On Linux, give these three as the account that runs the sync, with
+   the whole path in `ROOT`, from `/`:
 
 ```bash
-ls -ld "$ROOT" "$ROOT/nzgd"
+namei -l "$ROOT"
+getfacl -p "$ROOT"
+id -gn
 ```
+
+   - `namei -l` shows every folder of the path, with its mode, its owner
+     and its group. Each should belong to the account that runs the sync
+     or to `root`, and have no `w` for its group or for others
+     (`drwxr-xr-x`, not `drwxrwxr-x`). Where a group can write a folder,
+     find out who is in that group.
+   - `getfacl -p` shows the access control list of `$ROOT`. A line that
+     begins `user:` or `group:` with a name gives that account or group
+     access of its own. A line that begins `default:` is a default list:
+     under such a folder, Linux gives new files their modes from that
+     list and not from the sync's umask, so more accounts may read or
+     write what the sync makes. Give it for `$ROOT/nzgd` too, once that
+     folder is there.
+   - `id -gn` shows the group that new files get (a folder with an `s`
+     in its mode gives its own group in its place). The sync lets that
+     group read what it makes (a umask of 027: folders 750, files 640),
+     whatever the umask of your shell. The mirrored files hold personal
+     data, so ask the administrator of the computer who is in that group.
+
+   If one of these commands is not installed, ask the administrator to
+   check the same three things.
 
 2. Ask how the sync stands. This asks NZGD nothing, needs no key, and
    changes nothing:

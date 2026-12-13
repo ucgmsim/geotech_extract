@@ -31,6 +31,10 @@ every ``gex sync`` command first refuses a source's folder that is not the
 caller's own, or that its group or others can write (:func:`refuse_others`),
 and makes what it makes writable and readable by the caller alone, and readable
 by its group (:func:`made_private`: a umask of 027, folders 750 and files 640).
+
+Be careful: the umask does not hold under a folder that has a default access
+control list. There Linux gives new files their modes from that list. No code
+here looks for one: the guides tell the person who sets the sync up to check.
 """
 
 import os
@@ -48,7 +52,7 @@ from geotech_extract.workspace import Workspace
 UMASK = 0o027
 """The umask of a ``gex sync`` command: what it makes is writable by the caller
 alone, and readable by no one but the caller and its group (folders 750, files
-640)."""
+640), where no folder has a default access control list."""
 _WRITABLE_BY_OTHERS = stat.S_IWGRP | stat.S_IWOTH
 """The bits of a mode that let an account other than the owner write."""
 

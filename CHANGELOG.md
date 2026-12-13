@@ -1082,9 +1082,21 @@ under Added.
   build](docs/tasks/run-a-sync-and-a-build.md) said already. (2) The check of the sync's folders
   does not look at `root` or the folders above it: who can write there is for the person who sets
   the sync up to check. The README, the recipe and the page of the safeguards now say so. (3) The
-  sync sets its umask of 027 whatever the umask of the shell, so the group of the source's folder
+  sync sets its umask of 027 whatever the umask of the shell, so the group that its files get
   can read what it makes. (4) After a stop where NZGD asked for a wait of more than an hour, wait
   that long: the next run by itself holds back for an hour at most.
+- The recipe's check of who can write the sync's folders now shows what it asks the reader to
+  check. Nothing in the code changes. Its command was `ls -ld` of `root` and of the source's
+  folder: that shows no folder above `root`, and names a folder that is not there before the
+  first run. [Run a sync and a build](docs/tasks/run-a-sync-and-a-build.md) now gives `namei -l`
+  (every folder of the path), `getfacl -p` (the access control lists) and `id -gn` (the group
+  that new files get), and says how to read each. The README said that what the sync makes is
+  always of modes 750 and 640. That holds where no folder has a default access control list:
+  under a folder that has one, Linux gives new files their modes from that list and not from the
+  sync's umask. The README, the page of the safeguards and the notes of
+  `geotech_extract/sync/layout.py` now say so. Found by an outside review.
+- The glossary says that the last part of a build id is `unknown` where the commit of the code
+  cannot be found, as for a copy of the package that was installed and is not a checkout.
 - `gex sync run` keeps a listed text that holds a NUL character (U+0000)
   with U+FFFD in its place, with a warning in the run's log that names the
   record and the field, as it does for a lone surrogate. The reader of the

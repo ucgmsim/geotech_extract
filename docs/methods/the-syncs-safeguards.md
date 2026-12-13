@@ -112,7 +112,7 @@ it was first brought into line with the listing (2 December), and of the first r
      `geotech_extract/sync/model.py::TAKEN_UP_WITHIN`.
 9. **`gex sync run` and `gex sync verify` refuse the source's folders (`<root>/nzgd/` and its
    `state/`, `mirror/`, `archive/`, `staging/` and `state/runs/`) if another account owns one or
-   its group or others can write it. What they make, only their caller can write.**
+   its group or others can write it. What they make, they make under a umask of 027.**
    - **Why:** an account that could write there could put a symbolic link where the sync is
      about to write or delete, and have it write or delete files elsewhere.
    - **Evidence:** on 3 December 2026, before the first real run, 490,276 entries under the real
@@ -120,8 +120,12 @@ it was first brought into line with the listing (2 December), and of the first r
    - **What it does not do:** it does not check `root` itself or the folders above it. An account
      that can write there can put another folder in the place of `<root>/nzgd/`. Whoever sets the
      sync up checks that only the account that runs the sync, and the administrators of the
-     computer, can. The sync sets its umask of 027 whatever the umask of the shell, so the group of
-     the source's folder can read what it makes.
+     computer, can. The sync sets its umask of 027 whatever the umask of the shell, so the group
+     that its files get can read what it makes. It does not look at access control lists: under a
+     folder that has a default list, Linux gives new files their modes from that list and not
+     from the umask, so more accounts may read or write them. Step 1 of [Part 1 of Run a sync and a
+     build](../tasks/run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date) gives the
+     commands that show the folders above, the lists and the group.
    - **Where:** `geotech_extract/sync/layout.py::refuse_others`,
      `geotech_extract/sync/layout.py::UMASK`.
 10. **The sync asks a file only of a host of the form of Azure Blob Storage's standard address,

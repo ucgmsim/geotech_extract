@@ -1384,13 +1384,18 @@ source's folder and put another in its place. Whoever sets the sync up checks th
 once: only the account that runs the sync, and the administrators of the
 computer, may write `root` and the folders above it. A run's log, the
 source's lock and a run's folder are never opened through a symbolic
-link. What a `gex sync` command makes is writable by the caller alone and
-readable by its group only (a umask of 027: folders 750, files 640),
-since the mirrored reports hold personal data. The sync sets this umask
-itself, whatever the umask of your shell: under a shell's 077 its files
-can still be read by the group. So check who is in the group of the
-source's folder, and any access control list on it: they can read the
-mirrored files.
+link. The sync sets a umask of 027 itself, whatever the umask of your
+shell, since the mirrored reports hold personal data: what a `gex sync`
+command makes is writable by the caller alone and readable by its group
+only (folders 750, files 640), and under a shell's 077 its files can
+still be read by that group. This holds where no folder has a default
+access control list. Under a folder that has one, Linux gives new files
+their modes from that list and not from the umask, so more accounts may
+read or write them. So check who is in the group that the sync's files
+get, and any access control list on `root` and on the source's folder:
+step 1 of [Part 1 of Run a sync and a
+build](docs/tasks/run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date)
+gives the commands.
 
 Any `gex sync` command of this version but `gex sync status`, a refused one
 and `--abandon` among them, first brings a store an earlier version wrote
