@@ -53,7 +53,14 @@ from geotech_extract.times import utc_seconds, utc_text
 from geotech_extract.workspace import Workspace
 from tests.sync import states
 from tests.sync.breaking import Breaking
-from tests.sync.fake_api import KEY, START, FakeNzgd, FakeTime, make_api
+from tests.sync.fake_api import (
+    KEY,
+    START,
+    CutOffTime,
+    FakeNzgd,
+    FakeTime,
+    make_api,
+)
 
 NOW = START
 """When the last run of each state began."""
@@ -1757,6 +1764,90 @@ def test_a_wait_of_more_than_an_hour_is_shown_beside_a_plan_let_through(
         " (the file under Plan:) before you give it." + do_end
     )
     assert lines[-1] == "Read: docs/tasks/recover-a-stopped-sync.md"
+
+
+# What status no longer tells of such a wait. It reads the wait from one stop
+# alone: the last of the run, or of the verify, that has not ended. So a
+# later stop, or an end by hand, takes the wait out of what status says,
+# while the wait that NZGD asked for still holds. The README says so under
+# "What status cannot see", and these tests hold what it says. The report
+# keeps every stop, with its time and the seconds, in its list of events.
+
+
+def _report_with_the_stop(report: str) -> str:
+    """A report as one line, checked to hold a stop by a wait of 7200 s."""
+    flat = " ".join(Path(report).read_text(encoding="utf-8").split())
+    assert "the API asks this client to wait 7200 s, more than" in flat
+    return flat
+
+
+def test_a_run_given_too_early_and_cut_off_while_it_holds_back_hides_the_wait(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = _stopped_by_a_site(copy, _slowed_down("429 7200"))
+    # A minute after the stop a person gives the run again, and cuts it off
+    # (Ctrl-C) while it holds back: it has asked NZGD nothing.
+    cut = CutOffTime(NOW + HOUR + 60)
+    site = Breaking(states.now_site(cut))
+    with pytest.raises(KeyboardInterrupt):
+        states.run_once(workspace, config, site, cut)
+    assert (cut.sleeps, site.requests) == ([3540.0], [])
+
+    # The store holds back no longer, but NZGD asked for two hours.
+    found = _read(workspace, config, now=NOW + 2 * HOUR + 1)
+
+    # The stop of the call cut off is now the run's last, and has no words.
+    run = found["run"]
+    assert (found["state"], found["needs_a_person"]) == (
+        "next_run_takes_it_up",
+        False,
+    )
+    assert (run["stopped_by"], run["stop_words"], run["stopped_at"]) == (
+        "KeyboardInterrupt",
+        None,
+        utc_text(NOW + HOUR + 60),
+    )
+    lines = status.status_lines(found)
+    assert lines[1] == (
+        f"State: run {run['name']} stopped, and the next gex sync run goes on"
+        " with it by itself: no person is needed."
+    )
+    assert _do(found) == (
+        "Do: give gex sync run when you choose: it goes on with the run by itself."
+    )
+    assert not any(line.startswith("Read:") for line in lines)
+    # The report still gives the stop that NZGD's wait is counted from.
+    assert (
+        f"{utc_text(NOW + HOUR)} stopped: in phase fetch, SyncStop:"
+        in _report_with_the_stop(run["report"])
+    )
+
+
+def test_a_run_ended_by_hand_after_a_long_wait_hides_the_wait(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = _stopped_by_a_site(copy, _slowed_down("429 7200"))
+    clock = FakeTime(NOW + HOUR + 60)
+    states.run_once(workspace, config, states.now_site(clock), clock, abandon=True)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR + 1)
+
+    run = found["run"]
+    assert (found["state"], found["needs_a_person"]) == ("ended_stopped", False)
+    assert (run["note"], run["stopped_by"], run["stop_words"]) == (
+        "abandoned by hand",
+        None,
+        None,
+    )
+    lines = status.status_lines(found)
+    assert _do(found) == (
+        "Do: nothing is needed; give gex sync run when you want the next sync."
+    )
+    assert not any(line.startswith("Read:") for line in lines)
+    assert (
+        f"{utc_text(NOW + HOUR)} stopped: in phase fetch, SyncStop:"
+        in _report_with_the_stop(run["report"])
+    )
 
 
 def test_an_answer_not_expected_waits_for_a_person(

@@ -1907,10 +1907,12 @@ Status reads what the runs noted in the store, and `config.toml`. So:
   is not in the store until a run notes it. The configured `types` are the
   exception: status reads `config.toml` each time, so a typo fixed there
   shows at once (most often as `next_run_ends_it`).
-- After a stop where NZGD asked for a wait of more than an hour,
-  `needs_a_person` is false: it says that the next run can go on with no
-  person, not that the wait has passed. The store holds back for an hour
-  only, so a run given after that hour asks NZGD too early. The seconds
+- A wait of more than an hour that NZGD asked for does not make
+  `needs_a_person` true: the next run can go on with no person. That does
+  not say that the wait has passed. The store holds back for an hour
+  only, so a run given after that hour asks NZGD too early. (The key can
+  be true for another reason: the last run ended since its listing was in
+  doubt, say, and NZGD then asked a verify to wait.) The seconds
   that NZGD asked for are in `run.stop_words`
   (`the API asks this client to wait <n> s`), and they count from
   `run.stopped_at`. For a verify that has not ended they are in
@@ -1920,17 +1922,27 @@ Status reads what the runs noted in the store, and `config.toml`. So:
   `state` and `next_action` say what a run given now would do, not one
   given after the wait: where the wait ends at `run.take_up_until` or
   later, the run given then ends the unfinished run and begins a new one.
-- Status tells such a wait from the stop alone. So:
+- Status tells such a wait from one stop alone: the last stop of the run,
+  or of the verify, that has not ended. So:
   - The lines for a person keep the time after it has passed, since they
     read no clock: the command may then be given. They keep a verify's
     until a run begins or a call takes the verify up.
   - The lines leave a verify's wait out once a run has begun after the
     verify stopped (`run.started_at` is later than
-    `unfinished_verify.stopped_at`): that run has asked NZGD since. The
-    keys still give the stop, so a program that keeps to the rule below
-    waits a little longer than it must.
+    `unfinished_verify.stopped_at`), whether that run asked NZGD or
+    stopped before its first request. The keys still give the verify's
+    stop. So a program that keeps to the rule below waits a little longer
+    than it must where the run did ask NZGD.
+  - A command given before the wait has passed, and cut off (Ctrl-C)
+    while it holds back, has asked NZGD nothing. But its stop is then the
+    last one of its run or verify, and status names the wait no longer.
   - A run or a verify ended by hand (`--abandon`) keeps no stop. Status
-    then names no wait, but the wait that NZGD asked for still holds.
+    then names no wait.
+
+  In the last three cases the wait that NZGD asked for holds until its
+  time has passed, whatever status says. The report of the run or the
+  verify keeps every stop in its list `Events`, with the time of the stop
+  and the seconds that NZGD asked for.
 - Status cannot tell a stop that passes from one that lasts. A listing that
   is short, NZGD's request to slow down and no answer from the network are
   stops that the next run gets past by itself, so `needs_a_person` is
@@ -1952,14 +1964,17 @@ in the same words:
 - It wakes a person when `needs_a_person` is `true`, and when a value of
   `state`, of `next_action` or of the `kind` of `error` is one it does not
   know.
-- It gives no `gex sync run` before a wait of more than an hour that NZGD
-  asked for has passed. `run.stop_words` then holds
-  `the API asks this client to wait <n> s`, and the `<n>` seconds count from
-  `run.stopped_at`. `needs_a_person` is false after such a stop. Where a
-  verify has not ended, it reads `unfinished_verify.stop_words` and
-  `unfinished_verify.stopped_at` the same way: a wait that NZGD asked of a
-  verify holds for a run too. A program that cannot work that time out
-  wakes a person.
+- It gives no `gex sync run` and no `gex sync verify` before a wait of
+  more than an hour that NZGD asked for has passed. `run.stop_words` then
+  holds `the API asks this client to wait <n> s`, and the `<n>` seconds
+  count from `run.stopped_at`. Such a wait alone does not make
+  `needs_a_person` true. Where a verify has not ended, it reads
+  `unfinished_verify.stop_words` and `unfinished_verify.stopped_at` the
+  same way: a wait that NZGD asked of a verify holds for a run too. It
+  keeps the latest end of a wait that it has read until that time has
+  passed, also where a later status no longer gives it: a command that a
+  person gave meanwhile may have replaced the stop. A program that cannot
+  work that time out wakes a person.
 - It wakes a person when `runs_since_last_done` reaches 3, or when
   `last_done.ended_at` is older than the longest time that the mirror may
   be out of date: each of those runs may have stopped by itself, but a

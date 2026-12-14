@@ -1352,10 +1352,11 @@ def _long_wait(status: Mapping[str, Any]) -> _Wait | None:
 
     The client stops at a 429 that asks for more than an hour, and the store
     holds back for an hour only (``NzgdApi._rate_limited``). The next run
-    gets past that stop with no person, so ``needs_a_person`` is false; but
-    a command given after one hour would ask NZGD before the wait has
-    passed. So the lines for a person say when the next command may be
-    given (:func:`_state_words`, :func:`_verify_wait_state`, :func:`_do`).
+    gets past that stop with no person, so the wait does not make
+    ``needs_a_person`` true; but a command given after one hour would ask
+    NZGD before the wait has passed. So the lines for a person say when the
+    next command may be given (:func:`_state_words`,
+    :func:`_verify_wait_state`, :func:`_do`).
 
     Two stops can hold such a wait:
 
@@ -1364,11 +1365,18 @@ def _long_wait(status: Mapping[str, Any]) -> _Wait | None:
     - The last stop of a verify that has not ended, in the states where
       every run has ended or none has begun (``no_run_yet``, ``done``,
       ``planned``, ``ended_stopped``). No run waits for a verify, so a
-      ``gex sync run`` could be given before the wait has passed. A run
-      begun after the verify stopped has asked NZGD since: then how that
-      run went tells more than the older stop, and the verify's wait is not
-      given. (A run that has not ended began after the verify's last call:
-      a verify is refused while a run has not ended.)
+      ``gex sync run`` could be given before the wait has passed. Once a
+      run has begun after the verify stopped, the verify's wait is not
+      given: where that run asked NZGD, how it went tells more than the
+      older stop. (A run that has not ended began after the verify's last
+      call: a verify is refused while a run has not ended.)
+
+    Each wait is read from one stop alone, the last. So a later stop that
+    asked NZGD nothing hides a wait that still holds: a command given too
+    early and cut off while the store held back, be it the next call of
+    the same run or verify, or a run begun after the verify stopped. An end
+    by hand hides it too. The README names these limits under "What status
+    cannot see", and the report keeps every stop in its list of events.
 
     The keys give both stops, and a program reads them as this function
     does: the seconds in ``run.stop_words`` or

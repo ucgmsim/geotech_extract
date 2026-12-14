@@ -1026,12 +1026,16 @@ under Added.
   `unfinished_verify.stopped_by`, `unfinished_verify.stop_words` and
   `unfinished_verify.stopped_at`, which give the stop that ended the verify's last call as the
   keys of `run` give a run's. `format` stays 1, since a key added does not change it, and the
-  rule for a program that runs the sync now reads both stops. What stays: every other key and its
-  value, the hold of an hour at most in the store, and what a run and a verify do. Nothing that is
-  stored changes. The proof is by the tests on the made-up NZGD (`tests/sync/test_status.py`,
+  rule for a program that runs the sync now reads both stops, holds for both commands, and keeps
+  the latest end of a wait that it has read. What stays: every other key and its value, the hold
+  of an hour at most in the store, and what a run and a verify do. Nothing that is stored
+  changes. The proof is by the tests on the made-up NZGD (`tests/sync/test_status.py`,
   `tests/sync/test_verify.py`): no verify has run on the real data. The README's "What status
-  cannot see" says what status still does not show of such a wait: the lines keep the time after
-  it has passed, and a run or a verify ended by hand keeps no stop. Found by an outside review.
+  cannot see" says what status still does not show of such a wait, since it reads the wait from
+  the last stop alone: the lines keep the time after it has passed; a run or a verify ended by
+  hand keeps no stop; and a command given before the wait has passed, and cut off while it holds
+  back, replaces the stop though it asked NZGD nothing. The wait still holds in the last two
+  cases, and the report keeps every stop in its list `Events`. Found by an outside review.
 - After NZGD asks for a wait of more than an hour that ends when the stopped run can no longer be
   taken up, `gex sync status` says what the run given after the wait does. A run stopped before
   its fetch is taken up only by a run given less than 24 hours after it began

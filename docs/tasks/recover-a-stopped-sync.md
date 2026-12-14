@@ -781,8 +781,13 @@ begun since it stopped, `gex sync status "$SYNC"` names the time in its
 line `Do:`. The verify's report, `report.txt` in its folder under
 `state/runs/`, gives the stop and its time too.
 
-If you end the run or the verify with `--abandon`, the wait still holds,
-but status no longer names it: write the time down first.
+Write the time down when status first names it. Status reads the wait
+from the last stop alone. So it names the wait no longer once you end the
+run or the verify with `--abandon`, or once you give a command too early
+and stop it (Ctrl-C) while it holds back: that command has asked NZGD
+nothing. The wait still holds in both cases. If you did not write the
+time down, open the report of the run or the verify: its list `Events`
+keeps every stop, with its time and the seconds that NZGD asked for.
 
 #### `10 failures in a row`
 

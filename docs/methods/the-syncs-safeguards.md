@@ -176,6 +176,8 @@ it was first brought into line with the listing (2 December), and of the first r
   can go on with no person. The stop's words give the seconds, and `gex sync status` names the
   time the wait ends. A person, or the program that runs the sync, must let that time pass. The
   same holds for a verify, and its wait counts for the next run too: no run waits for a verify.
+  Status reads the wait from the last stop alone: an end by hand, or a command given too early
+  and cut off while it holds back, takes the wait out of status, and the wait still holds.
 - **The archive only grows.** What it keeps, and for how long, is the work of people.
 
 ## Decisions

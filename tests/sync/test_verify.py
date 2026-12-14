@@ -55,6 +55,7 @@ from tests.sync.breaking import Breaking
 from tests.sync.fake_api import (
     KEY,
     START,
+    CutOffTime,
     FakeNzgd,
     FakeTime,
     file_entry,
@@ -1954,3 +1955,113 @@ def test_status_names_the_end_of_a_long_wait_that_nzgd_asked_of_a_verify(
     (do,) = [line for line in lines if line.startswith("Do: ")]
     assert do == "Do: nothing is needed; give gex sync run when you want the next sync."
     assert not any(line.startswith("Read:") for line in lines)
+
+
+# What status no longer tells of a verify's long wait (the README, "What
+# status cannot see"). It reads the wait from the verify's last stop alone,
+# and the lines leave it out once a run has begun since. The wait that NZGD
+# asked for still holds in each case, and the verify's report keeps every
+# stop, with its time and the seconds, in its list of events.
+
+
+def _stopped_by_a_long_wait(site: Site) -> tuple[Breaking, float]:
+    """Stop a verify of the eight records by NZGD's request to wait 7200 s;
+    give the site, which answers again from then on, and the time of the stop."""
+    breaking = _eight(site)
+    breaking.down = "429 7200"
+    with pytest.raises(SyncStop, match="to wait 7200 s"):
+        site.verify()
+    breaking.down = ""
+    return breaking, site.time.now
+
+
+def _do_line(found: Mapping[str, Any]) -> str:
+    (do,) = [line for line in status.status_lines(found) if line.startswith("Do: ")]
+    return do
+
+
+def test_a_run_given_too_early_and_cut_off_hides_a_verifys_wait_in_the_lines(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking, stopped = _stopped_by_a_long_wait(site)
+    asked = len(breaking.requests)
+    # A minute later a person gives gex sync run, and cuts it off (Ctrl-C)
+    # while it holds back. The run has begun, but it has asked NZGD nothing.
+    site.time = CutOffTime(stopped + 60)
+    with pytest.raises(KeyboardInterrupt):
+        site.run()
+    assert site.time.sleeps == [3540.0]
+    assert len(breaking.requests) == asked
+
+    # The store holds back no longer, but half of NZGD's wait is still to come.
+    found = status.read_status(site.workspace, site.config, now=stopped + 3601)
+
+    assert (found["state"], found["needs_a_person"]) == (
+        "next_run_takes_it_up",
+        False,
+    )
+    assert found["run"]["stopped_by"] == "KeyboardInterrupt"
+    # The lines tell of the run that has not ended, and name no wait.
+    assert _do_line(found) == (
+        "Do: give gex sync run when you choose: it goes on with the run by itself."
+    )
+    assert not any(line.startswith("Read:") for line in status.status_lines(found))
+    # The keys still give the verify's stop, for a program that reads them.
+    verify = found["unfinished_verify"]
+    assert (verify["stopped_by"], verify["stopped_at"]) == (
+        "SyncStop",
+        utc_text(stopped),
+    )
+    assert "to wait 7200 s" in verify["stop_words"]
+
+
+def test_a_verify_given_too_early_and_cut_off_while_it_holds_back_hides_the_wait(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    breaking, stopped = _stopped_by_a_long_wait(site)
+    asked = len(breaking.requests)
+    site.time = CutOffTime(stopped + 60)
+    with pytest.raises(KeyboardInterrupt):
+        site.verify()
+    assert site.time.sleeps == [3540.0]
+    assert len(breaking.requests) == asked
+
+    found = status.read_status(site.workspace, site.config, now=stopped + 3601)
+
+    # The stop of the call cut off is now the verify's last, and has no words.
+    verify = found["unfinished_verify"]
+    assert (verify["stopped_by"], verify["stop_words"], verify["stopped_at"]) == (
+        "KeyboardInterrupt",
+        None,
+        utc_text(stopped + 60),
+    )
+    assert _do_line(found) == (
+        "Do: nothing is needed; give gex sync run when you want the next sync."
+    )
+    assert not any(line.startswith("Read:") for line in status.status_lines(found))
+    # The report still gives the stop that NZGD's wait is counted from.
+    report = _flat(site.report(1))
+    assert f"{utc_text(stopped)} stopped: in phase fetch, SyncStop:" in report
+    assert "the API asks this client to wait 7200 s, more than" in report
+
+
+def test_a_verify_ended_by_hand_after_a_long_wait_hides_the_wait(
+    tmp_path: Path,
+) -> None:
+    site = _site(tmp_path)
+    _, stopped = _stopped_by_a_long_wait(site)
+    site.time.now = stopped + 60
+    site.abandon()
+
+    found = status.read_status(site.workspace, site.config, now=stopped + 3601)
+
+    # No verify is unfinished now, so status names none, and no wait.
+    assert set(found["unfinished_verify"].values()) == {None}
+    assert _do_line(found) == (
+        "Do: nothing is needed; give gex sync run when you want the next sync."
+    )
+    report = _flat(site.report(1))
+    assert f"{utc_text(stopped)} stopped: in phase fetch, SyncStop:" in report
+    assert "the API asks this client to wait 7200 s, more than" in report

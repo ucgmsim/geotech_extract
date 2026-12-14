@@ -101,6 +101,21 @@ class FakeTime:
         self.now += seconds
 
 
+class CutOffTime(FakeTime):
+    """A clock whose sleep is cut off, as Ctrl-C cuts off a command that waits.
+
+    Parameters
+    ----------
+    now : float
+        The time it starts at, in seconds since the epoch.
+    """
+
+    def sleep(self, seconds: float) -> None:
+        """Note the sleep asked for, then raise ``KeyboardInterrupt``: no time passes."""
+        self.sleeps.append(seconds)
+        raise KeyboardInterrupt
+
+
 def file_id(number: int) -> str:
     """Make up a file id (a GUID) from a number."""
     return f"{number:08x}-0000-4000-8000-{number:012x}"
