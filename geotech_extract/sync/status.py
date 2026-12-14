@@ -1287,7 +1287,12 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
             "This is a practice data folder: the steps that ask NZGD run with"
             " python -m tests.sync.practice run."
         )
-    lines.append(f"State: {_state_words(status)}{_verify_wait_state(status)}")
+    # NZGD's long wait is worked out once: State:, Do: and Read: tell of it.
+    wait = _long_wait(status)
+    state = _state_words(status, wait)
+    if wait is not None and wait.verify is not None:
+        state += _VERIFY_WAIT_STATE.format(name=wait.verify)
+    lines.append(f"State: {state}")
     if status["readers"]:
         lines.append(
             f"Readers: {_holders_words(status['readers'])}. They read the mirror"
@@ -1315,11 +1320,11 @@ def status_lines(status: Mapping[str, Any]) -> list[str]:
     if status["state"] != "working":
         lines += _type_lines(status)
     lines.append(f"Next: {status['next']}.")
-    lines.append(f"Do: {_do(status)}{_runs_not_done(status)}")
+    lines.append(f"Do: {_do(status, wait)}{_runs_not_done(status)}")
     for key, title in (("report", "Report"), ("plan", "Plan"), ("log", "Log")):
         if run[key] is not None:
             lines.append(f"{title}: {run[key]}")
-    if status["needs_a_person"] or let_through or _long_wait(status) is not None:
+    if status["needs_a_person"] or let_through or wait is not None:
         lines.append(f"Read: {_RECOVER}")
     return lines
 
@@ -1355,8 +1360,8 @@ def _long_wait(status: Mapping[str, Any]) -> _Wait | None:
     gets past that stop with no person, so the wait does not make
     ``needs_a_person`` true; but a command given after one hour would ask
     NZGD before the wait has passed. So the lines for a person say when the
-    next command may be given (:func:`_state_words`,
-    :func:`_verify_wait_state`, :func:`_do`).
+    next command may be given: :func:`status_lines` works the wait out once,
+    and gives it to :func:`_state_words` and :func:`_do`.
 
     Two stops can hold such a wait:
 
@@ -1439,34 +1444,15 @@ def _asked_at(stopped: Mapping[str, Any], *, verify: str | None) -> _Wait | None
     return _Wait(seconds, until, stopped["stopped_at"], verify)
 
 
-def _verify_wait_state(status: Mapping[str, Any]) -> str:
-    """Say, at the end of ``State:``, that a verify was asked for a long wait.
-
-    Parameters
-    ----------
-    status : Mapping[str, Any]
-        The status.
-
-    Returns
-    -------
-    str
-        A sentence, with a space before it, where the wait that still
-        counts is one asked at the last stop of a verify
-        (:func:`_long_wait`); else nothing.
-    """
-    wait = _long_wait(status)
-    if wait is None or wait.verify is None:
-        return ""
-    return _VERIFY_WAIT_STATE.format(name=wait.verify)
-
-
-def _do(status: Mapping[str, Any]) -> str:
+def _do(status: Mapping[str, Any], wait: _Wait | None) -> str:
     """Say what the person does now, in the line ``Do:``.
 
     Parameters
     ----------
     status : Mapping[str, Any]
         The status.
+    wait : _Wait or None
+        NZGD's long wait that still counts, as :func:`_long_wait` gives it.
 
     Returns
     -------
@@ -1485,7 +1471,6 @@ def _do(status: Mapping[str, Any]) -> str:
             " under Read: says how."
         )
     let_through = _let_through_do(status)
-    wait = _long_wait(status)
     if status["needs_a_person"] and state == "half_applied":
         return (
             f"read the report, fix what its stop names, then give {command}, which"
@@ -1714,13 +1699,15 @@ def _holders_words(holders: list[dict[str, Any]]) -> str:
     return "; ".join(named)
 
 
-def _state_words(status: Mapping[str, Any]) -> str:
+def _state_words(status: Mapping[str, Any], wait: _Wait | None) -> str:
     """Say the state in plain words.
 
     Parameters
     ----------
     status : Mapping[str, Any]
         The status.
+    wait : _Wait or None
+        NZGD's long wait that still counts, as :func:`_long_wait` gives it.
 
     Returns
     -------
@@ -1743,7 +1730,6 @@ def _state_words(status: Mapping[str, Any]) -> str:
         if status["needs_a_person"]:
             words += " A person should look before the next run."
         return words
-    wait = _long_wait(status)
     long_wait = wait is not None
     if state == "next_run_takes_it_up" and run["safeguards_let_through"]:
         return (
