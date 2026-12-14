@@ -1823,6 +1823,38 @@ def test_a_run_given_too_early_and_cut_off_while_it_holds_back_hides_the_wait(
     )
 
 
+def test_a_run_taken_up_too_early_and_killed_while_it_holds_back_hides_the_wait(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = _stopped_by_a_site(copy, _slowed_down("429 7200"))
+    # A kill leaves no stop: the call noted that it took the run up, and
+    # nothing after.
+    with Store(_layout(workspace, config).store) as store:
+        store.add_event(2, "taken up", "at phase fetch", now=utc_text(NOW + HOUR + 60))
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR + 1)
+
+    run = found["run"]
+    assert (found["state"], found["needs_a_person"]) == (
+        "next_run_takes_it_up",
+        False,
+    )
+    assert (run["stopped_by"], run["stop_words"], run["stopped_at"]) == (
+        None,
+        None,
+        None,
+    )
+    lines = status.status_lines(found)
+    assert _do(found) == (
+        "Do: give gex sync run when you choose: it goes on with the run by itself."
+    )
+    assert not any(line.startswith("Read:") for line in lines)
+    assert (
+        f"{utc_text(NOW + HOUR)} stopped: in phase fetch, SyncStop:"
+        in _report_with_the_stop(run["report"])
+    )
+
+
 def test_a_run_ended_by_hand_after_a_long_wait_hides_the_wait(
     copy: Callable[[str], tuple[Workspace, RunConfig]],
 ) -> None:

@@ -1376,11 +1376,12 @@ def _long_wait(status: Mapping[str, Any]) -> _Wait | None:
       older stop. (A run that has not ended began after the verify's last
       call: a verify is refused while a run has not ended.)
 
-    Each wait is read from one stop alone, the last. So a later stop that
-    asked NZGD nothing hides a wait that still holds: a command given too
-    early and cut off while the store held back, be it the next call of
-    the same run or verify, or a run begun after the verify stopped. An end
-    by hand hides it too. The README names these limits under "What status
+    Each wait is read from one stop alone: the one that ended the last
+    call (:func:`_last_stop`). So a later call that asked NZGD nothing
+    hides a wait that still holds: a command given too early and cut off
+    (Ctrl-C, a kill) while the store held back, be it the next call of the
+    same run or verify, or a run begun after the verify stopped. An end by
+    hand hides it too. The README names these limits under "What status
     cannot see", and the report keeps every stop in its list of events.
 
     The keys give both stops, and a program reads them as this function

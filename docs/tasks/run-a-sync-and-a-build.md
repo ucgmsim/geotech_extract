@@ -420,10 +420,10 @@ Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
      `needs_a_person` true. Where a verify has not ended, it reads
      `unfinished_verify.stop_words` and `unfinished_verify.stopped_at` the
      same way: a wait that NZGD asked of a verify holds for a run too. It
-     keeps the latest end of a wait that it has read until that time has
-     passed, also where a later status no longer gives it: a command that
-     a person gave meanwhile may have replaced the stop. A program that
-     cannot work that time out wakes a person.
+     remembers the latest end of a wait that it has read, and gives no
+     command before that time, even if a later status shows the wait no
+     longer: a command that a person gave meanwhile may have hidden it. A
+     program that cannot work that time out wakes a person.
    - It wakes a person when `runs_since_last_done` reaches 3, or when
      `last_done.ended_at` is older than the longest time that the mirror
      may be out of date: each of those runs may have stopped by itself, but
