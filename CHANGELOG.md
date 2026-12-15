@@ -71,6 +71,23 @@ under Added.
 
 ### Changed
 
+- A build by an installed release names the release, where it named `unknown`. Where `gex` runs
+  from a checkout (or from a copy made by `git archive`), the commit is found as before, and a
+  checkout is never given a release, whatever its version says. Where `gex` runs as an installed
+  release (its version has no `.dev`, no `+` and is not `0.0.0`, and its folder holds no
+  `pyproject.toml`), `git_commit` is now `v` and the version, such as `v1.0.0`: the name of the
+  release's tag in the repository, and a tag names a commit. A version such as `1.0.0rc1` is a
+  release. A copy that is no release (a development version, or an unpacked source with no git)
+  still gives `unknown`. What changes in what is stored, for a build by an installed release only:
+  `git_commit` in `build_info`, `curation_run`, `vs30_run` and each statement of a step, and the
+  last part of `build_info.build_id`, which is the whole of `v1.0.0` (it was `unknown`; for a
+  hash it stays the first seven characters). `package_version` is stored as before and is exact
+  for an installed release. A release and a hash, or two releases of two versions, are other
+  code, as two hashes are. Nothing changes for a build from a checkout, but the lines of the data
+  dictionary that describe `git_commit` (in `build_info`, `curation_run` and `vs30_run`, and the
+  `build_info` of `vs30_estimates.db`): each now says what `v` and a version means. No table,
+  column or schema version changes. Why: the package is to be released and run unattended as an
+  installed copy, which has no git to ask.
 - A build id is longer, so that two builds do not share one. It was the time of the build to the
   second and the first seven characters of the commit (`2026-12-10T01:38:36Z-2864cb9`, 28
   characters).

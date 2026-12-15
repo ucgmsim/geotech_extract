@@ -582,7 +582,9 @@ git -C /path/to/the/clone rev-parse --short HEAD
    commit, such as `.d20261211`, means that the clone had changes not
    committed when it was installed: it is not part of the commit.
    (`git_commit`, which each database stores too, is read when the build
-   runs, so it is right either way.)
+   runs, so in a checkout it is right either way. For a database built by an
+   installed release, it is the other way: `package_version` is exact, and
+   `git_commit` holds `v` and that version, the name of the release's tag.)
 
    Then make the new workspace. Copy into it the configuration and
    the location assignments of the last build. A record keeps its place

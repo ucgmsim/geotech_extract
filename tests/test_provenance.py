@@ -331,3 +331,188 @@ def test_build_ids_sort_as_text_in_the_order_of_their_times(
     # An id of the older form, the time and the commit alone, sorts by its second.
     assert "2026-12-13T01:02:02Z-fffffff" < made[0]
     assert made[-1] < "2026-12-13T01:02:05Z-0000000"
+
+
+def _no_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make git answer that no repository holds the folder."""
+
+    def refuse(command: list[str], **options: object) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(command, 128, stdout="", stderr="fatal")
+
+    monkeypatch.setattr(provenance.subprocess, "run", refuse)
+
+
+def _version(monkeypatch: pytest.MonkeyPatch, version: str) -> None:
+    monkeypatch.setattr(geotech_extract, "__version__", version)
+
+
+def test_an_installed_release_is_given_v_and_its_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The name of the release's tag: a tag names a commit."""
+    _no_repository(monkeypatch)
+    _version(monkeypatch, "1.2.3")
+
+    assert provenance.code_commit(tmp_path) == "v1.2.3"
+
+
+def test_a_pre_release_is_a_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_repository(monkeypatch)
+    _version(monkeypatch, "1.0.0rc1")
+
+    assert provenance.code_commit(tmp_path) == "v1.0.0rc1"
+
+
+@pytest.mark.parametrize("version", ["1.2.4.dev3+gabc1234", "1.2.3+d20261216", "0.0.0"])
+def test_a_version_that_is_no_release_leaves_an_installed_copy_unknown(
+    version: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A development version, a local part and the fallback of no tag name no tag."""
+    _no_repository(monkeypatch)
+    _version(monkeypatch, version)
+
+    assert provenance.code_commit(tmp_path) == "unknown"
+
+
+def test_a_folder_with_a_pyproject_and_no_repository_is_unknown_whatever_the_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unpacked source has the file; its version may be out of date."""
+    _no_repository(monkeypatch)
+    _version(monkeypatch, "1.2.3")
+    (tmp_path / "pyproject.toml").write_text("[project]\n")
+
+    assert provenance.code_commit(tmp_path) == "unknown"
+
+
+def test_an_installed_release_inside_a_repository_of_something_else_is_the_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is never given the commit of that repository."""
+    commit = _repository(tmp_path)
+    inside = tmp_path / "environment" / "site-packages"
+    inside.mkdir(parents=True)
+    _version(monkeypatch, "1.2.3")
+
+    assert provenance.code_commit(inside) == "v1.2.3"
+    assert commit not in provenance.code_commit(inside)
+
+
+def test_a_checkout_gives_its_commit_even_where_the_version_is_a_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In a checkout the version is fixed when the environment is installed."""
+    commit = _repository(tmp_path)
+    _version(monkeypatch, "1.2.3")
+    assert provenance.code_commit(tmp_path) == commit
+
+    (tmp_path / "a file").write_text("y")
+    assert provenance.code_commit(tmp_path) == f"{commit} (uncommitted changes)"
+
+
+def test_a_checkout_whose_changes_cannot_be_asked_for_is_not_given_a_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _repository(tmp_path)
+    _version(monkeypatch, "1.2.3")
+    runs = provenance.subprocess.run
+
+    def no_status(command: list[str], **options: object) -> object:
+        if "status" in command:
+            return subprocess.CompletedProcess(command, 128, stdout="", stderr="no")
+        return runs(command, **options)  # ty: ignore[no-matching-overload]
+
+    monkeypatch.setattr(provenance.subprocess, "run", no_status)
+
+    assert provenance.code_commit(tmp_path) == "unknown"
+
+
+def test_a_copy_made_by_git_archive_gives_its_commit_even_where_the_version_is_a_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _version(monkeypatch, "1.2.3")
+    (tmp_path / ".git_archival.txt").write_text(f"node: {COMMIT}\n")
+
+    assert provenance.code_commit(tmp_path) == COMMIT
+
+
+def test_a_build_id_of_a_release_ends_with_the_whole_of_v_and_the_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(provenance.secrets, "token_hex", lambda size: "a1b2c3d4")
+
+    made = provenance.build_id(
+        datetime(2026, 12, 22, 3, 15, 0, 123456, tzinfo=UTC), "v1.10.12"
+    )
+
+    assert made == "2026-12-22T03:15:00Z-123456a1b2c3d4-v1.10.12"
+
+
+def test_build_ids_of_releases_still_sort_as_text_by_their_times(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    random = iter(["ffffffff", "eeeeeeee", "dddddddd"])
+    monkeypatch.setattr(provenance.secrets, "token_hex", lambda size: next(random))
+    times = [
+        datetime(2026, 12, 22, 3, 15, 0, 5, tzinfo=UTC),
+        datetime(2026, 12, 22, 3, 15, 0, 40, tzinfo=UTC),
+        datetime(2026, 12, 22, 3, 15, 1, 0, tzinfo=UTC),
+    ]
+
+    made = [provenance.build_id(at, "v1.10.12") for at in times]
+
+    assert made == sorted(made)
+
+
+def test_a_build_id_made_of_unknown_or_a_hash_ends_as_before() -> None:
+    at = datetime(2026, 12, 13, 1, 2, 3, 45, tzinfo=UTC)
+
+    assert provenance.build_id(at, "unknown").endswith("-unknown")
+    assert provenance.build_id(at, COMMIT).endswith("-0123456")
+    assert provenance.build_id(at, f"{COMMIT} (uncommitted changes)").endswith(
+        "-0123456"
+    )
+
+
+def test_two_releases_are_other_code_one_release_twice_is_not() -> None:
+    assert provenance.of_other_code("v1.0.0", "v1.1.0")
+    assert not provenance.of_other_code("v1.0.0", "v1.0.0")
+
+
+def test_a_release_and_a_hash_are_other_code() -> None:
+    assert provenance.of_other_code("v1.0.0", COMMIT)
+    assert provenance.of_other_code(COMMIT, "v1.0.0")
+
+
+def test_a_release_takes_the_mark_of_other_results_as_a_hash_does() -> None:
+    assert (
+        provenance.with_mark("v1.0.0", provenance.OTHER_RESULTS)
+        == "v1.0.0 (results not made by this commit)"
+    )
+
+
+def test_the_data_dictionary_says_what_v_and_a_version_in_git_commit_means() -> None:
+    descriptions = [
+        column.description
+        for table in (
+            shape.table("build_info"),
+            shape.table("curation_run"),
+            *(table for table in vs30_shape.OWN_TABLES if table.name == "vs30_run"),
+            *(
+                table
+                for built in (vs30_shape.VS30_ESTIMATES, vs30_shape.COMBINED_WITH_VS30)
+                for table in vs30_shape.tables_of(built)
+                if table.name == "build_info"
+            ),
+        )
+        for column in table.columns
+        if column.name == "git_commit"
+    ]
+
+    assert len(descriptions) == 5
+    for description in descriptions:
+        assert "installed release" in description
+        assert "v and its version" in description
+        assert "tag" in description

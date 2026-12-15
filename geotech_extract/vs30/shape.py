@@ -87,7 +87,7 @@ _VS30_RUN = Table(
             "code that ran is not that commit's. The package writes the mark "
             "since its commit of 2026-12-04T21:31Z: a bare commit older than "
             "that, as in any run before then, says nothing of its checkout; "
-            "package_version does not tell which.",
+            "package_version does not tell which." + shape.RELEASE_COMMIT_NOTE,
             nullable=False,
         ),
         Column(
@@ -697,7 +697,7 @@ _BUILD_INFO_OF_THE_ESTIMATES = replace(
                 "that ran is not that commit's. The package writes the mark "
                 "since its commit of 2026-12-04T21:31Z: a bare commit older than "
                 "that, as in any run before then, says nothing of its checkout; "
-                "package_version does not tell which."
+                "package_version does not tell which." + shape.RELEASE_COMMIT_NOTE
             ),
         )
         if column.name == "git_commit"

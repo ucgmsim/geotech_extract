@@ -161,7 +161,9 @@ that a build no longer finds is retired. What to do when a build refuses is in
 
 ## Four builds named with a commit that the repository no longer holds
 
-A build id ends with the first seven digits of the commit that built it. On 11 December 2026
+A build id ends with the first seven digits of the commit that built it. (A build by an
+installed release ends with the whole of `v` and its version instead, such as v1.0.0, the name
+of the release's tag. The four builds below are older.) On 11 December 2026
 the history of this repository was rewritten, before it was first shared, to take personal
 details out of old versions of test files. Every commit but the first few got a new id. The
 code of the package is the same in an old commit and in the commit that took its place: only

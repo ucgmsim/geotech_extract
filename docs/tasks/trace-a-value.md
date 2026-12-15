@@ -991,7 +991,9 @@ version of the package made the database. Open it without the check: in
 the script, write `con = sqlite3.connect(f"file:{DATABASE}?mode=ro", uri=True)`
 in place of the line with `read.open_database`, and add `import sqlite3`
 at the top. If the query then fails, use the version of the package that
-made the database (`git_commit` in its table `build_info`).
+made the database (`git_commit` in its table `build_info`). For a database built
+by an installed release, `git_commit` is `v` and its version, such as v1.0.0: the name of the
+release's tag, so check out that tag.
 
 ## How to check the result
 

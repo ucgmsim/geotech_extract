@@ -2161,6 +2161,19 @@ it is fixed when the environment is installed. The `build_info`
 of `vs30_estimates.db` is the Vs30 run's own stamp, as `vs30_run` is: it
 can carry `(uncommitted changes)`, never the build's second mark.
 
+Which code made a database is told in one of two ways. Where `gex` ran from
+a checkout (or from a copy made by git archive), `git_commit` is the
+exact commit, and `package_version` is fixed when the environment is
+installed, so it can be out of date. A checkout is never given a release,
+whatever its version says. Where `gex` ran as an installed release (a
+version with no `.dev`, no `+` and not `0.0.0`, in a folder with no
+`pyproject.toml`), `package_version` is exact, and `git_commit` holds `v`
+and that version, such as v1.0.0: the name of the release's tag in the
+repository, and a tag names a commit. Before this rule, an installed copy
+gave `unknown`; a copy that is no release still does. The last part of
+`build_info.build_id` is then the whole of v1.0.0, not its first seven
+characters.
+
 A missing value is an empty cell; no number or word stands for it. Depths
 are metres below the ground. A record is known by its `source` and its
 number there (`source_record_id`, as text).

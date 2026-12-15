@@ -1165,6 +1165,14 @@ _VALUE_SOURCE = Table(
     indexes=(("finding_id",),),
 )
 
+RELEASE_COMMIT_NOTE = (
+    " Where the package ran as an installed release, this holds v and its "
+    "version, such as v1.0.0: the name of the release's tag, which names a "
+    "commit; package_version is exact there. In a checkout, this is the exact "
+    "one, and package_version is fixed when the environment is installed."
+)
+"""What a ``git_commit`` description adds about an installed release."""
+
 _CURATION_RUN = Table(
     "curation_run",
     "The run that made the curated database from its companion.",
@@ -1182,7 +1190,7 @@ _CURATION_RUN = Table(
             "ran is not that commit's. The package writes the mark since its "
             "commit of 2026-12-04T21:31Z: a bare commit older than that, as in "
             "any run before then, says nothing of its checkout; package_version "
-            "does not tell which.",
+            "does not tell which." + RELEASE_COMMIT_NOTE,
             nullable=False,
         ),
         _text("settings", "The settings of the run, as JSON.", nullable=False),
@@ -1560,7 +1568,7 @@ _BUILD_INFO = Table(
             "2026-12-04T21:50Z: a bare commit older than these, as in any "
             "database built before then (built_at), says nothing of its checkout "
             "or of the code its results were made by; package_version does not "
-            "tell which.",
+            "tell which." + RELEASE_COMMIT_NOTE,
             nullable=False,
         ),
         _text("built_at", "When it was built (UTC).", nullable=False),
