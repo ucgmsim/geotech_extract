@@ -2,6 +2,7 @@
 
 import re
 import subprocess
+import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -516,3 +517,18 @@ def test_the_data_dictionary_says_what_v_and_a_version_in_git_commit_means() -> 
         assert "installed release" in description
         assert "v and its version" in description
         assert "tag" in description
+
+
+def test_uv_installs_the_package_again_when_the_commit_or_the_tags_change() -> None:
+    """Else uv sync leaves the version, which each database stores, at an older commit.
+
+    The version is worked out from git when the package is installed. uv
+    installs the package again only when one of its cache keys changed, and
+    by itself it looks at ``pyproject.toml`` alone.
+    """
+    project = Path(provenance.__file__).parents[1] / "pyproject.toml"
+
+    keys = tomllib.loads(project.read_text())["tool"]["uv"]["cache-keys"]
+
+    assert {"git": {"commit": True, "tags": True}} in keys
+    assert {"file": "pyproject.toml"} in keys

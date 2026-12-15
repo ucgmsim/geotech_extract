@@ -46,6 +46,14 @@ Repository = "https://github.com/ucgmsim/geotech_extract"
 dev = ["deptry", "npdlint", "ruff", "ty"]
 
 [tool.uv]
+# The version of the package is worked out from git when uv installs it, and
+# each database stores it. By itself uv installs the package again only when
+# pyproject.toml changed, so after a new commit `uv sync` left the version at
+# an older commit. With the second key, it installs the package again when
+# the commit or the tags changed. This holds in a clone. In a linked worktree
+# (git worktree add) uv 0.11 cannot read the commit: there, give uv sync the
+# option --reinstall-package geotech-extract as well.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
 # The library versions that build the dataset: those that built v0.8.2, but
 # for pdfminer.six, which is 20260107 since December 2026 (the versions before
 # 20251230 read their character maps with pickle: CVE-2025-64512). A version

@@ -1033,6 +1033,16 @@ under Added.
 
 ### Fixed
 
+- uv sync --all-extras --dev brings the version of the package up to date after the code
+  changed, as the guides say it does. It did not: uv installed the package again only when
+  `pyproject.toml` had changed, so after a new commit, or after git pull, `gex --version` and the
+  `package_version` that a database stores still named the commit of an earlier install. `uv`
+  now also looks at the commit and the tags (`cache-keys` in `pyproject.toml`). What it means
+  for what is stored: in a database built from a checkout before this, `package_version` can
+  name an older commit than the one that built it. `git_commit` is read when the build runs and
+  was always the exact one. One limit stays: in a linked worktree of git, uv 0.11 cannot read
+  the commit, and the version stays as it was unless uv sync is also given
+  --reinstall-package geotech-extract. A clone, which the guides use, has no such limit.
 - After NZGD asks a `gex sync verify` to wait more than an hour, `gex sync status` says so and
   names the time the wait ends. It read the last stop of a run only. So after such a stop of a
   verify it said `nothing is needed; give gex sync run when you want the next sync`, and a run
