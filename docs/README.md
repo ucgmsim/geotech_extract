@@ -25,7 +25,7 @@
 | know which step makes a file, where a thing is kept, or which file of the code to open | [How the package works](how-it-works.md) |
 | know how the sync works and why: its phases, its store, its safeguards, and how to test it | [How the sync works](how-the-sync-works.md) |
 | know why a rule is the way it is, before you change it or write about it: the evidence, what was tried and given up, and who decided | the pages of the methods, listed under [All the pages](#all-the-pages) |
-| read the databases with Python or SQL | [Reading the databases](../README.md#reading-the-databases), in the README |
+| read the databases with Python or SQL | [Reading the databases](../README.md#reading-the-databases), in the README; to install the package only for that, the note at [the start of the README](../README.md) |
 | use the databases after the old single database | [Moving from the old database](migrating-from-the-old-shape.md) |
 | know the exact rule for something | [The README](../README.md): the reference for every rule |
 

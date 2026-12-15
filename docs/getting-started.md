@@ -29,6 +29,13 @@ uv sync the option --all-extras: it brings pytest and the libraries that
 git pull: the version that `gex --version` prints, and that each database
 stores, is fixed when it runs.
 
+The command installs the version of each library that the lock file of
+the repository names ([uv.lock](../uv.lock)), so that two people at the
+same commit build with the same libraries. An install with pip, such as
+the one at [the start of the README](../README.md) for people who only read
+a database, takes the newest version of each library. A newer library can
+read a value from a file in another way, so build only from a clone.
+
 Then check that the `gex` command runs. Run it through uv, from the folder
 of the repository:
 

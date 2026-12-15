@@ -4,6 +4,35 @@
 which page to read for your task. This README is the reference: it
 describes every command, rule and table.
 
+**Only want to read a built database?** Then you do not need the rest of
+this page. The repository holds no data: the group gives you the
+databases. Install a release of the package. It needs Python 3.12 or newer,
+and git:
+
+```bash
+pip install "git+https://github.com/ucgmsim/geotech_extract@v1.0.0"
+```
+
+Then read only [Reading the databases](#reading-the-databases). The reader
+gives each table as a pandas table, and it follows a merged record or a
+folded copy to the row that holds the data.
+
+- **Which release.** The newest release reads the newest databases: put
+  its number in place of 1.0.0. If the reader says that a database was made
+  with another schema version, install the release that built it. The
+  database's table `build_info` names it, in `package_version`.
+- **What the install brings.** It also brings the libraries that the
+  extraction needs, which a reader does not use. To install nothing, read
+  the databases with SQL.
+- **Where it is tested.** The reader is tested on Linux. It uses none of
+  the parts of the package that need Linux or macOS, but it is not tested
+  on Windows.
+- **This install is for reading.** It takes the newest version of each
+  library, and for reading that changes nothing: the numbers are stored in
+  the database. A build is another matter. To build databases, clone the
+  repository as [Getting started](docs/getting-started.md) says: its lock
+  file fixes the version of every library.
+
 Tools for extracting Cone Penetration Test (CPT) traces, borehole and SPT
 data, measured velocity profiles and flat dilatometer tests from heterogeneous
 investigation source files (XLS, XLSX, CSV, TXT, AGS and PDF) into
@@ -2173,6 +2202,12 @@ repository, and a tag names a commit. An installed copy that is no release
 (a development version, say) gives `unknown`. The last part of
 `build_info.build_id` is then the whole of v1.0.0, not its first seven
 characters.
+
+The two also tell which libraries built a database. A clone installs the
+version of each library that the lock file of its commit names. An
+installed copy has the versions that were newest when it was installed,
+and the release does not fix them. So only a build from a clone, at the
+same commit, can be made again with the same libraries.
 
 A missing value is an empty cell; no number or word stands for it. Depths
 are metres below the ground. A record is known by its `source` and its
