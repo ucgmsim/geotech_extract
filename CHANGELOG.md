@@ -86,8 +86,8 @@ under Added.
   code, as two hashes are. Nothing changes for a build from a checkout, but the lines of the data
   dictionary that describe `git_commit` (in `build_info`, `curation_run` and `vs30_run`, and the
   `build_info` of `vs30_estimates.db`): each now says what `v` and a version means. No table,
-  column or schema version changes. Why: the package is to be released and run unattended as an
-  installed copy, which has no git to ask.
+  column or schema version changes. Why: a copy that was installed from a release has no git to
+  ask, and `unknown` said nothing of its code.
 - A build id is longer, so that two builds do not share one. It was the time of the build to the
   second and the first seven characters of the commit (`2026-12-10T01:38:36Z-2864cb9`, 28
   characters).

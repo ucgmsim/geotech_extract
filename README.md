@@ -2169,8 +2169,8 @@ whatever its version says. Where `gex` ran as an installed release (a
 version with no `.dev`, no `+` and not `0.0.0`, in a folder with no
 `pyproject.toml`), `package_version` is exact, and `git_commit` holds `v`
 and that version, such as v1.0.0: the name of the release's tag in the
-repository, and a tag names a commit. Before this rule, an installed copy
-gave `unknown`; a copy that is no release still does. The last part of
+repository, and a tag names a commit. An installed copy that is no release
+(a development version, say) gives `unknown`. The last part of
 `build_info.build_id` is then the whole of v1.0.0, not its first seven
 characters.
 

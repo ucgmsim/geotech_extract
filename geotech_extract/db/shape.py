@@ -1168,8 +1168,9 @@ _VALUE_SOURCE = Table(
 RELEASE_COMMIT_NOTE = (
     " Where the package ran as an installed release, this holds v and its "
     "version, such as v1.0.0: the name of the release's tag, which names a "
-    "commit; package_version is exact there. In a checkout, this is the exact "
-    "one, and package_version is fixed when the environment is installed."
+    "commit; package_version is exact there. Where it ran from a checkout, "
+    "this column is the exact one: package_version is fixed when the "
+    "environment is installed, and can be out of date."
 )
 """What a ``git_commit`` description adds about an installed release."""
 
