@@ -7,6 +7,12 @@ import pytest
 
 from geotech_extract import credentials, logs
 
+# typer styles its help and its usage errors as for a terminal where the
+# environment holds GITHUB_ACTIONS (GitHub's machines set it), FORCE_COLOR or
+# PY_COLORS. The tests read both as plain text. A terminal named "dumb"
+# understands no styles, so the help is plain on every machine.
+os.environ["TERM"] = "dumb"
+
 
 @pytest.fixture(autouse=True, scope="session")
 def umask_of_a_private_account() -> Generator[None, None, None]:

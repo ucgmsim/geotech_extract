@@ -1834,3 +1834,35 @@ def test_the_help_of_gex_vs30_says_what_the_limits_on_a_profile_withhold() -> No
     listed = _help()
     assert "Estimate Vs30 for each CPT sounding" in listed
     assert "max_profile_start_m" not in listed
+
+
+def test_the_tests_read_plain_help_where_the_environment_asks_typer_for_styles() -> (
+    None
+):
+    """On GitHub the help came with the codes of a terminal, and 21 tests failed.
+
+    typer styles its help and its usage errors as for a terminal where it
+    finds ``GITHUB_ACTIONS``, ``FORCE_COLOR`` or ``PY_COLORS`` in the
+    environment. The tests read both as plain text, so ``tests/conftest.py``
+    tells the libraries that the terminal understands no styles. This test
+    starts a new Python with GitHub's variable set, as GitHub's machines do.
+    """
+    code = (
+        "import tests.conftest\n"
+        "from typer.testing import CliRunner\n"
+        "from geotech_extract.cli import app\n"
+        "print(ascii(CliRunner().invoke(app, ['sync', 'run', '--help']).output))\n"
+    )
+    environment = {**os.environ, "GITHUB_ACTIONS": "true", "TERM": "xterm-256color"}
+
+    shown = subprocess.run(
+        [sys.executable, "-c", code],
+        env=environment,
+        cwd=Path(__file__).parents[1],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+
+    assert "--plan-only" in shown
+    assert "\\x1b" not in shown

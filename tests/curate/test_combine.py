@@ -837,7 +837,10 @@ def test_a_file_is_attached_for_a_block_and_left_attached_when_it_raises(
 ) -> None:
     other = tmp_path / "other.db"
     sqlite3.connect(other).close()
-    connection = sqlite3.connect(tmp_path / "new.db")
+    # Opened as the package opens the new file, by its URI: SQLite attaches a
+    # database by its URI to a plain connection only where it was built to,
+    # and the Python that uv downloads is not built so.
+    connection = schema.open_new(tmp_path / "new.db", foreign_keys=False)
 
     def attached() -> list[str]:
         return [row[1] for row in connection.execute("PRAGMA database_list")]
