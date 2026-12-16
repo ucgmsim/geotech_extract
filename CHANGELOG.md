@@ -2,7 +2,21 @@
 
 Changes that alter what the package produces or how it is used.
 
+A release is a tag of the repository, named `v` and the version, such as v1.0.0. The three
+numbers of a version say what a release means for you:
+
+- the first number changes when the shape of the databases or the reader changes so that a script
+  written for the release before breaks;
+- the second changes when stored values change;
+- the third changes when nothing stored changes.
+
 ## Unreleased
+
+Nothing yet.
+
+## 1.0.0 (2026-12-16)
+
+The first release.
 
 ### In brief
 

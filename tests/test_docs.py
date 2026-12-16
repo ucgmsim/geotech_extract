@@ -1491,6 +1491,33 @@ def test_a_gex_command_of_a_guide_is_known() -> None:
     assert not problems, "\n".join(problems)
 
 
+def test_the_readme_names_the_newest_release_of_the_changelog() -> None:
+    """The install line and "Status" of the README name the CHANGELOG's newest release.
+
+    A reader installs the release that the README's first lines name. So a
+    release that changes the heading of the CHANGELOG and forgets the README
+    would send every reader to the release before.
+    """
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    releases = re.findall(
+        r"^## (\d+\.\d+\.\d+) \(\d{4}-\d{2}-\d{2}\)$", changelog, re.MULTILINE
+    )
+    assert releases, (
+        "the CHANGELOG has no heading of a release, such as ## 1.0.0 (2026-12-16)"
+    )
+    newest = releases[0]
+    assert re.search(r"^## Unreleased$", changelog, re.MULTILINE), (
+        "the heading Unreleased is gone"
+    )
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert (
+        f'pip install "git+https://github.com/ucgmsim/geotech_extract@v{newest}"'
+        in readme
+    )
+    status = readme.split("\n## Status\n", 1)[1].split("\n## ", 1)[0]
+    assert f"Version {newest}," in status
+
+
 def test_every_gex_command_and_option_is_in_the_readme() -> None:
     """Each command of gex, and each of its long options but --help, is in the README.
 

@@ -979,6 +979,36 @@ runs the command, or when what it prints leaves your computer: a key that
 holds anything but whole numbers, such as those of `id_registry`, is then
 not printed.
 
+### Make a release
+
+A release is a tag of the repository, named `v` and the version. The
+databases that an unattended build makes name the release that built them,
+so make one whenever the code that builds for others changes.
+
+1. Choose the number. The start of [CHANGELOG.md](../CHANGELOG.md) says
+   what each of the three numbers means: read the entries under
+   "Unreleased", and raise the first number that their changes ask for.
+2. In `CHANGELOG.md`, put a heading with the new version and the date
+   above those entries, and leave "Unreleased" above it with the words
+   "Nothing yet." In the README, change the number of the install line
+   near its start, and the first sentence of "Status".
+3. Bring that change to `main` as any other, with every check passing.
+4. Tag that commit of `main`, and push the tag. For version 1.0.1:
+
+```bash
+git switch main
+git pull
+git tag -a v1.0.1 -m "geotech_extract 1.0.1"
+git push origin v1.0.1
+```
+
+5. Check it, in the clone: run uv sync --all-extras --dev, then
+   `gex --version`. It prints the number alone, such as 1.0.1. A longer
+   version, with `.dev` in it, means that the clone is not at the tag.
+
+Never move or delete a tag of a release: a database names it. To mend a
+release, make the next one.
+
 ### What never to do to find out
 
 - **Never ask NZGD to see what happens:** no `gex sync run`, no

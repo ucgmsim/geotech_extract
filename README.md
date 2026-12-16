@@ -72,7 +72,10 @@ is one supported data source, and a plain folder of files is another.
 
 ## Status
 
-Under active development and not yet released. The package needs a POSIX
+Version 1.0.0, of 16 December 2026, is the first release. A release is a tag
+of this repository, named `v` and the version, such as v1.0.0.
+[CHANGELOG.md](CHANGELOG.md) says what each release changed, and what the
+three numbers of a version mean. The package needs a POSIX
 system (Linux or macOS): its locks are fcntl locks, and it moves files by
 hard links. It is built and tested for one Linux machine and a local
 filesystem: the commands that share a mirror or a registry of ids are to run
