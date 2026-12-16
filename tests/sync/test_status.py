@@ -46,6 +46,7 @@ from geotech_extract.sync import (
     take_up,
 )
 from geotech_extract.sync import run as sync_run
+from geotech_extract.sync import verify as sync_verify
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout, source_layout
 from geotech_extract.sync.store import Store
@@ -113,6 +114,8 @@ KEYS = (
     "unfinished_verify.stopped_by",
     "unfinished_verify.stop_words",
     "unfinished_verify.stopped_at",
+    "nzgd_wait_until",
+    "nzgd_wait_unknown",
     "mirror",
     "mirror.last_run_that_moved",
     "mirror.catalog_sha256",
@@ -1880,6 +1883,194 @@ def test_a_run_ended_by_hand_after_a_long_wait_hides_the_wait(
         f"{utc_text(NOW + HOUR)} stopped: in phase fetch, SyncStop:"
         in _report_with_the_stop(run["report"])
     )
+
+
+# The key nzgd_wait_until, for a program. It reads every stop that the store
+# keeps, not the last one alone, so it keeps the wait in each case above
+# where the lines for a person name it no longer.
+
+
+def _a_run_stops_at_a_wait(
+    workspace: Workspace, config: RunConfig, *, at: float, seconds: int = 7200
+) -> None:
+    """Give a run at a time on a site that asks it to wait ``seconds``: it stops then."""
+    clock = FakeTime(at)
+    site = Breaking(states.now_site(clock))
+    site.down = f"429 {seconds}"
+    with pytest.raises(SyncStop, match=f"to wait {seconds} s"):
+        states.run_once(workspace, config, site, clock)
+
+
+def _wait_key(found: dict[str, Any]) -> tuple[str | None, bool]:
+    """The keys ``nzgd_wait_until`` and ``nzgd_wait_unknown`` of a status."""
+    return found["nzgd_wait_until"], found["nzgd_wait_unknown"]
+
+
+def test_the_wait_key_is_the_stop_plus_its_seconds(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = _stopped_by_a_site(copy, _slowed_down("429 7200"))
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert found["run"]["stopped_at"] == utc_text(NOW + HOUR)
+    assert _wait_key(found) == (utc_text(NOW + HOUR + 7200), False)
+    # The key reads no clock: once the wait has passed, it still gives its end.
+    later = _read(workspace, config, now=NOW + 5 * HOUR)
+    assert _wait_key(later) == (utc_text(NOW + HOUR + 7200), False)
+
+
+def test_the_wait_key_keeps_a_wait_that_a_cut_off_command_hid(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    # NZGD asks the run to wait three hours.
+    workspace, config = _stopped_by_a_site(copy, _slowed_down("429 10800"))
+    # A minute after the stop a person gives the run again, and cuts it off
+    # (Ctrl-C) while it holds back: it has asked NZGD nothing.
+    cut = CutOffTime(NOW + HOUR + 60)
+    site = Breaking(states.now_site(cut))
+    with pytest.raises(KeyboardInterrupt):
+        states.run_once(workspace, config, site, cut)
+    assert (cut.sleeps, site.requests) == ([3540.0], [])
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR + 1)
+
+    # The lines for a person name no wait: the run's last stop is the Ctrl-C.
+    assert found["run"]["stopped_by"] == "KeyboardInterrupt"
+    assert _do(found) == (
+        "Do: give gex sync run when you choose: it goes on with the run by itself."
+    )
+    assert not any(line.startswith("Read:") for line in status.status_lines(found))
+    # The key still gives the end of the wait.
+    assert _wait_key(found) == (utc_text(NOW + 4 * HOUR), False)
+
+
+def test_the_wait_key_keeps_a_verifys_wait_after_a_run_began(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    workspace, config = copy("done")
+    name = _verify_stopped(_layout(workspace, config), tmp_path, at=NOW + HOUR)
+    # A run is given before the verify's wait of two hours has passed.
+    states.go_on(workspace, config, now=NOW + 2 * HOUR)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR + 1)
+
+    # The lines for a person name no wait: a run began after the verify
+    # stopped.
+    assert found["state"] == "done"
+    assert found["unfinished_verify"]["name"] == name
+    lines = status.status_lines(found)
+    assert lines[1] == "State: the last run ended as done."
+    assert not any(line.startswith("Read:") for line in lines)
+    # The key still gives the end of the verify's wait.
+    assert _wait_key(found) == (utc_text(NOW + 3 * HOUR), False)
+
+
+@pytest.mark.parametrize("kind", ["run", "verify"])
+def test_the_wait_key_keeps_a_wait_after_an_end_by_hand(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path, kind: str
+) -> None:
+    if kind == "run":
+        workspace, config = _stopped_by_a_site(copy, _slowed_down("429 7200"))
+        clock = FakeTime(NOW + HOUR + 60)
+        states.run_once(workspace, config, states.now_site(clock), clock, abandon=True)
+    else:
+        workspace, config = copy("done")
+        _verify_stopped(_layout(workspace, config), tmp_path, at=NOW + HOUR)
+        clock = FakeTime(NOW + HOUR + 60)
+        sync_verify.abandon(workspace, config, others=False, clock=clock.clock)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR + 1)
+
+    # The lines for a person name no wait: the run or the verify keeps no stop.
+    assert found["unfinished_verify"]["name"] is None
+    lines = status.status_lines(found)
+    assert _do(found) == (
+        "Do: nothing is needed; give gex sync run when you want the next sync."
+    )
+    assert not any(line.startswith("Read:") for line in lines)
+    # The key still gives the end of the wait.
+    assert _wait_key(found) == (utc_text(NOW + 3 * HOUR), False)
+
+
+@pytest.mark.parametrize(
+    ("verify_seconds", "latest"),
+    [(172800, NOW + HOUR + 172800), (3700, NOW + 4 * HOUR)],
+    ids=["the-earlier-stop-ends-later", "the-later-stop-ends-later"],
+)
+def test_the_wait_key_is_the_latest_of_two_waits(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+    tmp_path: Path,
+    verify_seconds: int,
+    latest: float,
+) -> None:
+    # A verify stops at a wait, then a run begun after it stops at a wait of
+    # two hours. The key is the end that comes last, whichever stop came last.
+    workspace, config = copy("done")
+    _verify_stopped(
+        _layout(workspace, config),
+        tmp_path,
+        at=NOW + HOUR,
+        seconds=str(verify_seconds),
+    )
+    _a_run_stops_at_a_wait(workspace, config, at=NOW + 2 * HOUR)
+
+    found = _read(workspace, config, now=NOW + 2 * HOUR + 1)
+
+    assert found["run"]["stopped_at"] == utc_text(NOW + 2 * HOUR)
+    assert found["unfinished_verify"]["stopped_at"] == utc_text(NOW + HOUR)
+    assert _wait_key(found) == (utc_text(latest), False)
+
+
+def test_the_wait_key_is_unknown_where_no_clock_can_show_the_end(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    # NZGD asks a verify for the most seconds the client reads.
+    workspace, config = copy("done")
+    _verify_stopped(
+        _layout(workspace, config), tmp_path, at=NOW + HOUR, seconds="9" * 20
+    )
+
+    alone = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert _wait_key(alone) == (None, True)
+    # A run begun since stops at a wait whose end a clock can show: the key
+    # gives that end, and still says that the end of a wait is not known.
+    _a_run_stops_at_a_wait(workspace, config, at=NOW + 2 * HOUR)
+    both = _read(workspace, config, now=NOW + 2 * HOUR + 1)
+    assert _wait_key(both) == (utc_text(NOW + 4 * HOUR), True)
+
+
+def test_the_wait_key_is_null_with_no_such_stop(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    none = _read(*states.make_workspace(tmp_path / "none", states.TYPES))
+    done = _read(*copy("done"))
+    # A 429 that asks for an hour or less: the third stops the run, and the
+    # store holds the whole wait back.
+    slowed = _read(*_stopped_by_a_site(copy, _slowed_down("429 10")))
+
+    assert none["state"] == "no_run_yet"
+    assert done["state"] == "done"
+    assert "slow down 3 times" in slowed["run"]["stop_words"]
+    for found in (none, done, slowed):
+        assert _wait_key(found) == (None, False)
+
+
+def test_the_wait_key_is_null_while_a_command_works(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    workspace, config = _stopped_by_a_site(copy, _slowed_down("429 7200"))
+    lock = _layout(workspace, config).lock
+
+    with hold(lock, shared=False, holder=f"gex sync run {workspace.root}"):
+        working = _read(workspace, config, now=NOW + 2 * HOUR)
+
+    assert working["state"] == "working"
+    assert _wait_key(working) == (None, False)
+    # Once the command has ended, the store is read, and the key gives the wait.
+    after = _read(workspace, config, now=NOW + 2 * HOUR)
+    assert _wait_key(after) == (utc_text(NOW + 3 * HOUR), False)
 
 
 def test_an_answer_not_expected_waits_for_a_person(

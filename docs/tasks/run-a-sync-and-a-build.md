@@ -414,16 +414,15 @@ Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
      `state`, of `next_action` or of the `kind` of `error` is one it does
      not know.
    - It gives no `gex sync run` and no `gex sync verify` before a wait of
-     more than an hour that NZGD asked for has passed. `run.stop_words`
-     then holds `the API asks this client to wait <n> s`, and the `<n>`
-     seconds count from `run.stopped_at`. Such a wait alone does not make
-     `needs_a_person` true. Where a verify has not ended, it reads
-     `unfinished_verify.stop_words` and `unfinished_verify.stopped_at` the
-     same way: a wait that NZGD asked of a verify holds for a run too. It
-     remembers the latest end of a wait that it has read, and gives no
-     command before that time, even if a later status shows the wait no
-     longer: a command that a person gave meanwhile may have hidden it. A
-     program that cannot work that time out wakes a person.
+     more than an hour that NZGD asked for has passed. It reads
+     `nzgd_wait_until`, the latest end of such a wait, and compares it
+     with its own clock: status reads no clock. Such a wait alone does not
+     make `needs_a_person` true. It remembers the latest end of a wait that
+     it has read, and gives no command before that time, even if a later
+     status shows the wait no longer: a store that was replaced, or a
+     status that cannot be read, must not hide a wait. It wakes a person
+     when `nzgd_wait_unknown` is `true`: no clock can show the end of a
+     wait that NZGD asked for.
    - It wakes a person when `runs_since_last_done` reaches 3, or when
      `last_done.ended_at` is older than the longest time that the mirror
      may be out of date: each of those runs may have stopped by itself, but

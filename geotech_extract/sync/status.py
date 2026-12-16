@@ -139,6 +139,8 @@ KEYS = (
     "unfinished_verify.stopped_by",
     "unfinished_verify.stop_words",
     "unfinished_verify.stopped_at",
+    "nzgd_wait_until",
+    "nzgd_wait_unknown",
     "mirror",
     "mirror.last_run_that_moved",
     "mirror.catalog_sha256",
@@ -571,6 +573,8 @@ def _blank(layout: SourceLayout, configured: list[str]) -> dict[str, Any]:
             "stop_words": None,
             "stopped_at": None,
         },
+        "nzgd_wait_until": None,
+        "nzgd_wait_unknown": False,
         "mirror": {"last_run_that_moved": None, "catalog_sha256": None},
     }
 
@@ -771,6 +775,7 @@ def _read_store(
             "stop_words": _first_sentence(words) or None,
             "stopped_at": stopped_at,
         }
+    status["nzgd_wait_until"], status["nzgd_wait_unknown"] = _nzgd_wait(store)
     baseline = _run_row(store, "kind = ? AND ended_at IS NULL", model.KIND_BASELINE)
     if baseline is None:
         return None, by_itself
@@ -876,10 +881,80 @@ def _last_stop(
     if last is None or last[1] != common.EVENT_STOPPED:
         return None, "", None
     at, _, words = last
-    # The words are "in phase <phase>, <Class>" and, if it said any, ": <words>".
+    stopped_by, said = _stop_parts(words)
+    return stopped_by, said, at
+
+
+def _stop_parts(words: str) -> tuple[str, str]:
+    """Split the words of an event of kind ``stopped`` into the stop's class and words.
+
+    Parameters
+    ----------
+    words : str
+        The event's words, as ``common.note_stop`` writes them: ``in phase
+        <phase>, <Class>`` and, if the stop said any, ``: <words>``.
+
+    Returns
+    -------
+    tuple[str, str]
+        The name of the stop's class, and its words whole (empty if it had
+        none).
+    """
     _, _, after_phase = words.partition(", ")
     stopped_by, _, said = after_phase.partition(": ")
-    return stopped_by, said, at
+    return stopped_by, said
+
+
+def _nzgd_wait(store: sqlite3.Connection) -> tuple[str | None, bool]:
+    """Find the end of the latest wait of more than an hour that NZGD asked for.
+
+    It reads every stop that the store keeps, of runs and of verifies, ended
+    or not: also a stop after which a call took the run up, the next run
+    ended it, or a person ended it by hand. A wait holds from the time NZGD
+    asked for it, whatever happened to the run since. So the end is kept in
+    the three cases in which the lines for a person name the wait no longer
+    (:func:`_long_wait`). No clock is read: the end is given also when it
+    has passed.
+
+    Parameters
+    ----------
+    store : sqlite3.Connection
+        The store, open read-only.
+
+    Returns
+    -------
+    tuple[str or None, bool]
+        The latest end of such a wait, in UTC, each counted from its stop
+        (:func:`_asked_at`), or None if no stop asked for such a wait, or no
+        clock can show the end of any; and True if no clock can show the end
+        of one of these waits.
+
+    Raises
+    ------
+    sqlite3.Error
+        If it cannot be read.
+    """
+    rows = store.execute(
+        "SELECT at, words FROM event WHERE kind = ? ORDER BY event_id",
+        (common.EVENT_STOPPED,),
+    ).fetchall()
+    ends, unknown = [], False
+    for at, words in rows:
+        stopped_by, said = _stop_parts(words)
+        stop = {
+            "stopped_by": stopped_by,
+            "stop_words": _first_sentence(said),
+            "stopped_at": at,
+        }
+        wait = _asked_at(stop, verify=None)
+        if wait is None:
+            continue
+        if wait.until is None:
+            unknown = True
+        else:
+            ends.append(wait.until)
+    latest = max(ends, key=utc_seconds) if ends else None
+    return latest, unknown
 
 
 def _first_sentence(words: str) -> str:
@@ -1384,10 +1459,8 @@ def _long_wait(status: Mapping[str, Any]) -> _Wait | None:
     hand hides it too. The README names these limits under "What status
     cannot see", and the report keeps every stop in its list of events.
 
-    The keys give both stops, and a program reads them as this function
-    does: the seconds in ``run.stop_words`` or
-    ``unfinished_verify.stop_words``, counted from the ``stopped_at`` beside
-    them.
+    A program reads the key ``nzgd_wait_until`` instead (:func:`_nzgd_wait`):
+    it is read from every stop, and keeps the wait in each of these cases.
 
     Parameters
     ----------

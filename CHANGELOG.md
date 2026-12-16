@@ -12,7 +12,23 @@ numbers of a version say what a release means for you:
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- `gex sync status --json` has two keys more, for a program that runs the sync with no one at the
+  screen. `nzgd_wait_until` is the latest end, in UTC, of a wait of more than an hour that NZGD
+  asked for: each wait counted from its stop, over every stop of a run or a verify that the store
+  keeps, ended or not. Until now a program worked that time out from the words of one stop, the
+  last of the run or of the verify that has not ended, and three cases hid a wait that still held:
+  a run begun after a verify stopped, a command given too early and cut off while it held back,
+  and a run or a verify ended by hand (`--abandon`). The key keeps the wait in each. Status reads
+  no clock: the key gives the end also once it has passed, and a program compares it with its own
+  clock. `nzgd_wait_unknown` is `true` where no clock can show the end of one such wait. While the
+  state is `working` or `no_run_yet`, `nzgd_wait_until` is `null` and `nzgd_wait_unknown` is
+  false. The rules for a program that runs the sync now read these keys. `format` stays 1,
+  since a key added does not change it. What stays: every other key and its value, the lines for
+  a person (in the three cases they still name no wait), and what a run and a verify do. Nothing
+  that is stored changes. The proof is by the tests on the made-up NZGD
+  (`tests/sync/test_status.py`).
 
 ## 1.0.0 (2026-12-16)
 
