@@ -88,6 +88,23 @@ def test_a_folder_name_after_a_separator_is_a_path_of_the_mirror(line: str) -> N
     assert safe(line) == KEPT_BACK
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        'cannot move "mirror/4/CPT 4.pdf"',
+        "cannot move 'mirror/4/CPT 4.pdf'",
+        "cannot move (mirror/4/CPT 4.pdf)",
+        "cannot move [mirror/4/CPT 4.pdf]",
+        "cannot move:mirror/4/CPT 4.pdf",
+        "path=mirror/4/CPT 4.pdf",
+    ],
+)
+def test_a_path_after_a_quote_a_bracket_a_colon_or_equals_is_kept_back(
+    line: str,
+) -> None:
+    assert safe(line) == KEPT_BACK
+
+
 def test_the_line_for_people_is_one_line_of_the_act_and_the_why() -> None:
     decision = Decision(Act.TRY_LATER, "the lock is held,\n  a run  is\tworking")
     assert line_for(decision) == "try_later: the lock is held, a run is working"
