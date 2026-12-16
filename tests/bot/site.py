@@ -232,7 +232,7 @@ class Site:
         return Site(folder, fake, time)
 
 
-def made_up_nzgd(folder: Path) -> tuple[FakeSite, FakeTime]:
+def made_up_nzgd(folder: Path, start: float = FIRST_RUN) -> tuple[FakeSite, FakeTime]:
     """Make the made-up NZGD of a site that :func:`make` made in ``folder``, anew.
 
     It is served from the files that :func:`make` wrote in
@@ -245,14 +245,16 @@ def made_up_nzgd(folder: Path) -> tuple[FakeSite, FakeTime]:
     ----------
     folder : Path
         The folder of a site.
+    start : float
+        The time of the made-up clock; :data:`FIRST_RUN` by default.
 
     Returns
     -------
     tuple[FakeSite, FakeTime]
-        The made-up API and file store, and their clock, at :data:`FIRST_RUN`.
+        The made-up API and file store, and their clock, at ``start``.
     """
     files_dir = Workspace(folder / "made-up" / "workspace").files_dir
-    time = FakeTime(FIRST_RUN)
+    time = FakeTime(start)
     blobs = FakeBlobs(time)
     rows = []
     for record_id, (
@@ -284,7 +286,7 @@ def made_up_nzgd(folder: Path) -> tuple[FakeSite, FakeTime]:
     return FakeSite(FakeNzgd(rows, blobs=blobs), blobs), time
 
 
-def make(folder: Path) -> Site:
+def make(folder: Path, first_run: float = FIRST_RUN) -> Site:
     """Make a site: the made-up NZGD, one sync run on it, and a build of that.
 
     The records and files are those of ``tests/synthetic_workspace.py``.
@@ -295,6 +297,8 @@ def make(folder: Path) -> Site:
     ----------
     folder : Path
         An empty folder.
+    first_run : float
+        The time of the first sync run; :data:`FIRST_RUN` by default.
 
     Returns
     -------
@@ -303,10 +307,10 @@ def make(folder: Path) -> Site:
     """
     folder.mkdir(parents=True, exist_ok=True)
     made_up.make(folder / "made-up")
-    fake, time = made_up_nzgd(folder)
+    fake, time = made_up_nzgd(folder, first_run)
     site = Site(folder, fake, time)
     states.make_workspace(folder, TYPES)
-    assert site.run_once(FIRST_RUN) == 0
+    assert site.run_once(first_run) == 0
 
     build = site.last_build
     build.root.mkdir(parents=True)

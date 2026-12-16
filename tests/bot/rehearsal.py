@@ -27,12 +27,17 @@ Everything is real but the network of the sync: the steps of a build,
 made-up NZGD, with the made-up key of the tests set for its length
 (``states.run_once``). The real key is never read.
 
-What is made up besides: the clock (``START``, and a day more for each firing), and the code check (the bot's clone is taken for a clean
-release, with the commit of the repository's ``HEAD``): a rehearsal must run
-in any checkout. The made-up NZGD lives in memory, so each ``run`` makes it
-anew from the files of ``FOLDER/made-up``. After a ``run`` with
-``--nzgd-changed`` it stays changed: the file ``FOLDER/bot/practice-nzgd-changed.txt``
-says so.
+The clock is the real one, for the run, the status and the firing. The code
+check is the real one too (``build.check_the_code``, with real ``git`` and
+``uv`` on the clone that runs), given once at the start of ``run``. If the
+clone stands clean at a release's tag, with the lock file's libraries (the
+case on the server), the rehearsal uses the real answers, commit and version.
+If not (a developer's checkout), it prints one line that says so, and answers
+the check itself for this firing: ``git`` and ``uv`` say what a clean release
+says, and each ``gex`` child is given the commit of ``HEAD`` and the digits of
+the version. The made-up NZGD lives in memory, so each ``run`` makes it anew
+from the files of ``FOLDER/made-up``. After a ``run`` with ``--nzgd-changed``
+it stays changed: the file ``FOLDER/bot/practice-nzgd-changed.txt`` says so.
 """
 
 import argparse
@@ -49,7 +54,7 @@ from pathlib import Path
 
 import geotech_extract
 from geotech_extract import provenance
-from geotech_extract.bot import commands, firing
+from geotech_extract.bot import build, commands, firing
 from geotech_extract.bot import settings as bot_settings
 from geotech_extract.bot.commands import RealCommands
 from geotech_extract.cli import _SYNC_FAILURES
@@ -62,15 +67,6 @@ from tests.sync import practice, states
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 """The folder of the repository: the bot's clone in a rehearsal."""
-
-START = site.DAY_AFTER + 6 * 3600.0
-"""The made-up clock of the first firing: six hours after the made-up NZGD's change.
-
-Each firing that follows is a day later than the one before (its clock is
-``START`` and a day for each log in ``FOLDER/bot/log/``), as a timer that
-fires every day would have it. So a run of the sync that stopped is old
-enough for the next run to end it."""
-DAY = 24 * 3600.0
 
 MARKER = "practice-folder.txt"
 """The marker of the bot's folder, as the marker of the sync's data folder."""
@@ -212,7 +208,7 @@ def make(folder: Path) -> str:
     with made_private(), contextlib.redirect_stdout(printed):
         folder.mkdir(parents=True, exist_ok=True)
         states.mark_as_practice(folder)
-        site.make(folder)
+        site.make(folder, time.time())
     bot = folder / "bot"
     bot.mkdir()
     (folder / "storage" / "versions").mkdir(parents=True)
@@ -304,12 +300,12 @@ def _release_commit() -> str:
 
 
 class Rehearsed(RealCommands):
-    """The real commands of the bot, but ``gex sync run`` and the clock are made up.
+    """The real commands of the bot, but ``gex sync run`` is given on the made-up NZGD.
 
-    Each ``gex`` child is the real ``gex`` that believes it is a release's
-    commit. ``gex sync run`` is given in this process on the made-up NZGD.
-    ``git`` and ``uv`` are asked of nobody: the clone is taken for a clean
-    release. Any other program (the made-up ``rclone``) is a real child.
+    With ``disguise``, each ``gex`` child believes it is a release's commit,
+    and ``git`` and ``uv`` are asked of nobody: the clone is taken for a
+    clean release. Without it, every program is a real child. The made-up
+    ``rclone`` is a real child in both cases. The clock is the real one.
 
     Parameters
     ----------
@@ -319,12 +315,9 @@ class Rehearsed(RealCommands):
         The made-up site, with the made-up NZGD as this run wants it.
     log : Path
         The log file of the firing.
-    commit : str
-        The commit that the made-up release says it has.
-    version : str
-        The version that the made-up release says it has.
-    clock : float
-        The made-up time of this firing.
+    disguise : tuple[str, str] or None
+        The commit and the version that the made-up release says it has, or
+        None for the real code.
     """
 
     def __init__(
@@ -332,23 +325,14 @@ class Rehearsed(RealCommands):
         settings: bot_settings.BotSettings,
         the_site: site.Site,
         log: Path,
-        commit: str,
-        version: str,
-        clock: float,
+        disguise: tuple[str, str] | None = None,
     ) -> None:
-        super().__init__(
-            settings,
-            key=None,
-            log=log,
-            gex=[sys.executable, "-c", _WRAPPER, commit, version],
-        )
+        gex = None
+        if disguise is not None:
+            gex = [sys.executable, "-c", _WRAPPER, *disguise]
+        super().__init__(settings, key=None, log=log, gex=gex)
         self._the_site = the_site
-        self._version = version
-        self._clock = clock
-
-    def now(self) -> float:
-        """Give the made-up time of this firing."""
-        return self._clock
+        self._disguise = disguise
 
     def sync_run(self) -> int:
         """Give ``gex sync run`` on the made-up NZGD, in this process.
@@ -369,7 +353,7 @@ class Rehearsed(RealCommands):
             if self._told:
                 log.write("The bot is told to stop: no command is started.\n")
                 return 128 + self._signum
-            self._the_site.time.now = self._clock
+            self._the_site.time.now = self.now()
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
                     states.run_once(
@@ -384,7 +368,7 @@ class Rehearsed(RealCommands):
         return 0
 
     def outside(self, program: str, *arguments: str) -> tuple[int, str]:
-        """Answer ``git`` and ``uv`` as a clean release does; start any other program.
+        """Answer ``git`` and ``uv`` as a clean release does if disguised; else start it.
 
         Parameters
         ----------
@@ -398,12 +382,13 @@ class Rehearsed(RealCommands):
         tuple[int, str]
             The exit status and the standard output.
         """
-        if program == "git" and "status" in arguments:
-            return 0, ""
-        if program == "git" and "describe" in arguments:
-            return 0, f"v{self._version}\n"
-        if program == "uv":
-            return 0, ""
+        if self._disguise is not None:
+            if program == "git" and "status" in arguments:
+                return 0, ""
+            if program == "git" and "describe" in arguments:
+                return 0, f"v{self._disguise[1]}\n"
+            if program == "uv":
+                return 0, ""
         return super().outside(program, *arguments)
 
 
@@ -424,11 +409,11 @@ def _the_made_up_nzgd(folder: Path, changed: bool, broken: bool) -> site.Site:
     site.Site
         The site: its workspace and configuration, and the made-up NZGD.
     """
-    fake, time = site.made_up_nzgd(folder)
-    the_site = site.Site(folder, fake, time)
+    fake, clock = site.made_up_nzgd(folder, time.time())
+    the_site = site.Site(folder, fake, clock)
     kept = folder / "bot" / CHANGED
     if changed or kept.exists():
-        the_site.change(site.DAY_AFTER)
+        the_site.change(time.time())
         kept.write_text("The made-up NZGD has changed since make.\n", encoding="utf-8")
     if broken:
         del fake.nzgd.records[1:]
@@ -458,20 +443,54 @@ def fire(bot_toml: Path, folder: Path, *, changed: bool, broken: bool) -> int:
     the_site = _the_made_up_nzgd(folder, changed, broken)
     log_folder = loaded.folder / "log"
     log_folder.mkdir(exist_ok=True)
-    clock = START + DAY * len(list(log_folder.glob("*.log")))
     began = utc_text(time.time()).replace(":", "").replace("-", "")
-    commit = _release_commit()
-    version = _release_version()
     log = log_folder / f"{began}.log"
     log.touch()
-    real = Rehearsed(loaded, the_site, log, commit, version, clock)
+    real, disguised = commands_for(loaded, the_site, log)
     environment = {"FAKE_RCLONE_ROOT": str(folder / "storage")}
-    with (
-        unittest.mock.patch.dict(os.environ, environment),
-        unittest.mock.patch.object(provenance, "code_commit", lambda root=None: commit),
-        commands.handling_signals(real),
-    ):
+    commit = _release_commit()
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(unittest.mock.patch.dict(os.environ, environment))
+        if disguised:
+            stack.enter_context(
+                unittest.mock.patch.object(
+                    provenance, "code_commit", lambda root=None: commit
+                )
+            )
+        stack.enter_context(commands.handling_signals(real))
         return firing.fire(loaded, real, clone=REPOSITORY)
+
+
+def commands_for(
+    loaded: bot_settings.BotSettings, the_site: site.Site, log: Path
+) -> tuple[Rehearsed, bool]:
+    """Give the commands of a firing, after the real check of the code, given once.
+
+    Parameters
+    ----------
+    loaded : BotSettings
+        The settings of the made-up bot.
+    the_site : site.Site
+        The made-up site.
+    log : Path
+        The log file of the firing.
+
+    Returns
+    -------
+    tuple[Rehearsed, bool]
+        The commands, and whether they are disguised. If the real check
+        passes, they are not. If it fails, one line says so on standard
+        output, and they answer the check of the code themselves.
+    """
+    why = build.check_the_code(RealCommands(loaded, key=None, log=log), REPOSITORY)
+    if why is None:
+        return Rehearsed(loaded, the_site, log), False
+    print(
+        f"The real check of the code failed ({why}): the rehearsal answers the"
+        " check of the code itself for this firing."
+    )
+    disguise = (_release_commit(), _release_version())
+    return Rehearsed(loaded, the_site, log, disguise), True
 
 
 def _error(words: str, status: int = 1) -> int:

@@ -152,18 +152,29 @@ code knows, or it is not a sync store, or a command was cut off.
 ### The bot's memory cannot be read
 
 **What the bot saw.** The wait that the bot remembers in `state.json` is
-not a time it can read. If `state.json` itself cannot be read,
-`gex bot run` and `gex bot status` end with one line `Error:` and no note.
+not a time it can read. Or `state.json` cannot be read at all: then
+`gex bot run` and `gex bot status` end with one line `Error:`, and no note is written.
 
-**What it means.** The bot's memory is damaged. This should not happen.
+**What it means.** The bot's memory is damaged. The memory holds only
+what the bot did last, so it can be begun again. It holds no id: the ids are
+in the registry of ids. A wait that NZGD asked for is in the sync's store,
+and the bot reads it from the status at every firing.
 
-**What to do.**
+**What to do.** All steps as the bot, in `<bot folder>`.
 
-1. Keep a copy of `state.json` and of the last log, with cp. Never move or edit `state.json` by hand.
-2. Give the copy and the note to the people who look after the package's code, and ask them what the file should hold.
-3. Do not give `gex bot resume` before they have answered: it does not mend the memory.
+1. Copy `state.json` to a name with the date, such as `state-2027-03-13.json`, and keep it.
+2. Read in that copy the key `last_version`: its `workspace` is the build of the last version that is up. Read the key `not_yet_up` too, if it holds a name.
+3. Move `state.json` aside to a second name with the date. The bot then begins with an empty memory.
+4. In `bot.toml`, set `last_build_by_hand` to that `workspace`, so that the next build is compared with it and not with an older one.
+5. If a version was not yet up, its dated folder on the storage may be half filled. A person looks at it. Delete nothing: the next build makes a version of a later date. A build made on the same date would meet that folder and stop.
+6. Give `gex bot status "<bot folder>/bot.toml"`. It must print its lines.
 
-**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, only once the memory is mended.
+An empty memory forgets a `latest` that was behind (it stays so until the
+next version), a build that was cut off (its folder is not marked
+`NOT_TO_BE_USED.txt`: look in the folder `builds` and mark it by hand), and
+the counts of firings.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. If `state.json` could not be read at all, no note is there: give no `gex bot resume`. The next firing goes on.
 
 ### The first run is a person's
 
@@ -312,8 +323,8 @@ folder that cannot take a move, or a file that is not what was fetched).
 ### The bot does not know what it sees
 
 **What the bot saw.** The state and the next action of the sync fit no row
-of the table. For example, a run stopped at a safeguard of its plan, and
-the status says that the next run ends it and begins another.
+of the table. For example, a run ended with status 0, and the state is not
+`done`.
 
 **What it means.** The bot never guesses. A person must read what the sync
 says, and judge.
@@ -634,15 +645,22 @@ python -m tests.bot.rehearsal run ~/gex-practice-bot/bot/bot.toml
 
 `make` takes some seconds, and prints where the made-up bot is and the
 command to give next. `run` gives one firing, prints the firing's one line
-and the exit status, and ends with that status. The clock is made up: each
-firing is a day later than the one before.
+and the exit status, and ends with that status. The clock is the real one.
+
+At its start, `run` gives the real check of the code once, on the clone that
+runs. If the clone stands clean at a release's tag, with the lock file's
+libraries (the case on the server), the rehearsal uses the real answers.
+If not (a developer's checkout), it prints one line that says so, and
+answers the check of the code itself for this firing.
 
 Try three things. First, a quiet firing: the `run` above. The NZGD has not
 changed, so no build is due, and nothing goes on the storage.
 
 Second, a changed NZGD. It has a new record and a changed file, so a version
 and `latest` are made on the made-up storage, in the folder `storage/versions`
-of the rehearsal. `gex bot status` names the version.
+of the rehearsal. `gex bot status` names the version. A second version on the
+same day is not built: the rehearsal's `days_between_builds` is 1, and the
+version is less than a day old.
 
 ```bash
 python -m tests.bot.rehearsal run ~/gex-practice-bot/bot/bot.toml --nzgd-changed
@@ -651,7 +669,11 @@ gex bot status ~/gex-practice-bot/bot/bot.toml
 
 Third, in a new folder, a broken NZGD. It has lost most of its records, so
 the sync stops at a safeguard of its plan, and the bot asks for a person.
-Read the note, and give `gex bot resume`. Then give a `run` without the option.
+Read the note: it says that the sync needs a person. The cause is the made-up
+NZGD, which you cannot mend. So end the stopped run by hand, with the option
+of `gex sync run` that ends a run (see
+[Practise first](tasks/recover-a-stopped-sync.md#practise-first)), give
+`gex bot resume`, and then a `run` without the option.
 
 ```bash
 python -m tests.bot.rehearsal make ~/gex-practice-broken

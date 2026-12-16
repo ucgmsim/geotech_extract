@@ -87,6 +87,13 @@ def test_a_changed_nzgd_gives_a_version_and_latest(folder: Path) -> None:
 def test_a_broken_nzgd_needs_a_person_and_resume_lets_it_go_on(folder: Path) -> None:
     assert rehearsal.main(["run", toml_of(folder), "--nzgd-broken"]) == 1
     assert (folder / "bot" / "NEEDS_A_PERSON").is_file()
+    note = memory.needs_a_person(folder / "bot")
+    assert note is not None
+    assert note.read is not None
+    assert note.read.endswith("the-sync-needs-a-person")
+    assert note.state == "waits_for_a_person"
+    shown = runner.invoke(app, ["bot", "status", toml_of(folder)]).output
+    assert "The package said: Error:" in shown and "safeguard" in shown
     runs = firings(folder)
     assert runs == 1
     assert rehearsal.main(["run", toml_of(folder)]) == 1
@@ -94,6 +101,10 @@ def test_a_broken_nzgd_needs_a_person_and_resume_lets_it_go_on(folder: Path) -> 
     result = runner.invoke(app, ["bot", "resume", toml_of(folder)])
     assert result.exit_code == 0
     assert not (folder / "bot" / "NEEDS_A_PERSON").exists()
+    # The cause is the made-up NZGD, which no person can mend: the person ends
+    # the stopped run by hand (it asks NZGD nothing), as the recovery page says.
+    ended = runner.invoke(app, ["sync", "run", str(folder / "workspace"), "--abandon"])
+    assert ended.exit_code == 0, ended.output
     assert rehearsal.main(["run", toml_of(folder)]) == 0
     assert firings(folder) == runs + 1
 
@@ -131,3 +142,42 @@ def test_the_made_toml_names_only_the_folder_of_the_rehearsal(made: Path) -> Non
     paths = re.findall(r'"(/[^"]*)"', text)
     assert paths and all(path.startswith(str(made)) for path in paths)
     assert json.loads(json.dumps(paths)) == paths
+
+
+def _loaded(folder: Path):
+    from geotech_extract.bot import settings as bot_settings
+
+    return bot_settings.load(folder / "bot" / "bot.toml")
+
+
+def test_a_clone_that_passes_the_real_check_gets_the_real_commands(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(rehearsal.build, "check_the_code", lambda *_: None)
+    loaded = _loaded(folder)
+    the_site = rehearsal.site.Site(folder, *rehearsal.site.made_up_nzgd(folder))
+    real, disguised = rehearsal.commands_for(loaded, the_site, folder / "x.log")
+    assert not disguised
+    assert "-c" not in real._gex
+    assert "answers the check" not in capsys.readouterr().out
+
+
+def test_a_clone_that_fails_the_real_check_is_answered_by_the_rehearsal(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(rehearsal.build, "check_the_code", lambda *_: "not clean")
+    loaded = _loaded(folder)
+    the_site = rehearsal.site.Site(folder, *rehearsal.site.made_up_nzgd(folder))
+    made_up, disguised = rehearsal.commands_for(loaded, the_site, folder / "x.log")
+    assert disguised
+    assert "-c" in made_up._gex
+    printed = capsys.readouterr().out.strip().splitlines()
+    assert len(printed) == 1 and "answers the check of the code itself" in printed[0]
+
+
+def test_the_rehearsal_has_one_clock_the_real_one(folder: Path) -> None:
+    import time
+
+    the_site = rehearsal.site.Site(folder, *rehearsal.site.made_up_nzgd(folder))
+    commands, _ = rehearsal.commands_for(_loaded(folder), the_site, folder / "x.log")
+    assert abs(commands.now() - time.time()) < 5
