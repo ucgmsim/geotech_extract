@@ -24,6 +24,7 @@ from geotech_extract.sync.model import (
 )
 from geotech_extract.sync.rows import after
 from geotech_extract.sync.store import Store
+from geotech_extract.times import utc_of_listed
 from tests.sync.fake_api import file_id
 from tests.sync.prepared import NOW, PACKAGE_VERSION, listed_file, listed_record
 
@@ -67,7 +68,7 @@ def _known(listed: ListedRecord, **changes: object) -> KnownRecord:
         fields=dict(listed.fields),
         status=model.LISTED,
         first_missed_run=None,
-        created_at=None,
+        created_at=utc_of_listed(str(listed.fields["CreatedOn"])),
         first_seen_run=2,
         last_seen_run=EARLIER,
     )
@@ -249,7 +250,7 @@ def test_a_listed_record_is_known_as_listed_with_its_listing() -> None:
 
 
 def test_a_new_record_has_no_runs_seen_and_a_creation_without_offset_is_none() -> None:
-    listed = listed_record(3)  # CreatedOn without an offset
+    listed = listed_record(3, CreatedOn="2020-01-03T04:05:06.789")  # no offset
     assert _settled(listed, None, [], _done(_mark(3, c.NEW_RECORD))) == (
         KnownRecord(
             record_id=3,

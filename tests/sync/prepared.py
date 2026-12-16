@@ -49,7 +49,7 @@ PACKAGE_VERSION = "1.2.3"
 """The package version the helpers' runs are begun with."""
 TYPES = ("CPT",)
 """The types the helpers' runs are begun with unless a test says otherwise."""
-LAST_MODIFIED = "2025-01-02T03:04:05.6"
+LAST_MODIFIED = "2025-01-02T03:04:05.6+13:00"
 """A listed file's ``LastModifiedOn`` unless a test says otherwise."""
 SIZE = 1234
 """A listed file's size unless a test says otherwise."""
@@ -65,7 +65,7 @@ def listed_file(file_id: str, name: str, **changes: object) -> ListedFile:
         name=name,
         original_name=f"original {name}",
         size=SIZE,
-        created_on="2024-11-22T01:02:03.45",
+        created_on="2024-11-22T01:02:03.45+13:00",
         last_modified_on=LAST_MODIFIED,
         is_deleted=False,
     )

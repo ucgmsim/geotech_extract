@@ -385,8 +385,8 @@ def test_a_file_is_kept_as_listed() -> None:
         name="a b.pdf",
         original_name="original a b.pdf",
         size=0,
-        created_on="2024-11-22T01:02:03.45",
-        last_modified_on="2025-01-02T03:04:05.6",
+        created_on="2024-11-22T01:02:03.45+13:00",
+        last_modified_on="2025-01-02T03:04:05.6+13:00",
         is_deleted=True,
     )
 

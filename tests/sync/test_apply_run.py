@@ -42,6 +42,7 @@ from geotech_extract.sync.model import (
 )
 from geotech_extract.sync.rows import PRODUCTION
 from geotech_extract.sync.store import RowRefused, Store
+from geotech_extract.times import utc_of_listed
 from tests.sync.fake_api import file_id
 from tests.sync.prepared import (
     add_known_record,
@@ -533,7 +534,7 @@ class EveryKind:
                 dict(listed.fields),
                 model.LISTED,
                 None,
-                None,
+                utc_of_listed(str(listed.fields["CreatedOn"])),
                 earlier,
                 run,
             )
@@ -542,9 +543,15 @@ class EveryKind:
         return {
             11: row(self.now_11),
             12: row(self.now_12, first_seen_run=run),
-            13: row(listed_record(13), first_missed_run=run, last_seen_run=earlier),
+            13: row(
+                listed_record(13),
+                first_missed_run=run,
+                last_seen_run=earlier,
+                created_at=None,
+            ),
             14: row(
                 listed_record(14),
+                created_at=None,
                 status=model.NOT_LISTED,
                 first_missed_run=earlier,
                 last_seen_run=earlier,
@@ -800,7 +807,9 @@ def test_a_held_file_changed_at_the_source_whose_fetch_was_not_had_is_planned_ag
 
     applied = source.apply()
 
-    assert applied == Applied(carried_out=1, held_back=4, records_written=1)
+    # Both records are written: the listing gives each a CreatedOn with an
+    # offset, which the rows known without one lack.
+    assert applied == Applied(carried_out=1, held_back=4, records_written=2)
     rows = source.files()
     # Its copy, its old size and its old time: the change is found again.
     assert rows[21, Q] == q_row

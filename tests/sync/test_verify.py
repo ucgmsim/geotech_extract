@@ -963,11 +963,26 @@ def _adopted(site: Site) -> None:
     owners = [1, 1, 1, 1, 1, 1, 2, 3]
     for record_id, record_type in ((1, "CPT"), (2, "CPT"), (3, "BH")):
         entries = [
-            file_entry(an_id, names[an_id])
+            # The adopted store holds the times as an older made-up API wrote
+            # them, without an offset from UTC.
+            file_entry(
+                an_id,
+                names[an_id],
+                CreatedOn="2024-11-22T01:02:03.45",
+                LastModifiedOn="2025-01-02T03:04:05.6",
+            )
             for an_id, owner in zip(ADOPTED_IDS, owners)
             if owner == record_id
         ]
-        site.nzgd.records.append(record(record_id, record_type, files=entries))
+        site.nzgd.records.append(
+            record(
+                record_id,
+                record_type,
+                files=entries,
+                CreatedOn="2020-01-03T04:05:06.789",
+                LastModifiedOn="2021-02-03T04:05:06.789",
+            )
+        )
     for an_id, owner in zip(ADOPTED_IDS, owners):
         held = site.layout.mirror / str(owner) / names[an_id]
         data = held.read_bytes() if held.exists() else _fetched(an_id)
