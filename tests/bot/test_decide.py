@@ -267,16 +267,8 @@ def after_cases(
     held = change(fetch, readers=None)
     case("after:unchanged_holder", fetch, 1, held, unchanged_in_a_row=1)
     case("after:unchanged_working", fetch, 1, change(working(done), run=fetch["run"]))
-    case("after:unchanged_holder_last_try", fetch, 1, held, unchanged_in_a_row=6)
-    case("after:unchanged_holder_before_last", fetch, 1, held, unchanged_in_a_row=5)
+    case("after:unchanged_holder_two", fetch, 1, held, unchanged_in_a_row=2)
     case("after:unchanged_holder_three", fetch, 1, held, unchanged_in_a_row=3)
-    cases["after:unchanged_holder_three_limit"] = lambda: after(
-        mark(fetch),
-        1,
-        mark(held),
-        limits=Limits(tries_for_a_holder=3),
-        unchanged_in_a_row=3,
-    )
     case("after:unchanged_no_holder", fetch, 1, fetch)
     case("after:unchanged_no_holder_done", done, 1, done)
     case("after:unchanged_no_holder_half", apply, 1, apply, runs_given=1)
@@ -574,7 +566,7 @@ def test_after_a_failed_run_that_changed_nothing_and_a_holder_shows_try_later(
     for name in (
         "after:unchanged_holder",
         "after:unchanged_working",
-        "after:unchanged_holder_before_last",
+        "after:unchanged_holder_two",
         "after:unchanged_holder_half",
     ):
         decision = cases[name]()
@@ -582,19 +574,14 @@ def test_after_a_failed_run_that_changed_nothing_and_a_holder_shows_try_later(
         assert decision.read is None, name
 
 
-def test_the_try_for_a_holder_that_reaches_the_limit_is_needs_a_person(
+def test_three_refused_runs_in_a_row_with_a_holder_wake_a_person(
     real: dict[str, dict[str, Any]],
 ) -> None:
     cases = after_cases(real, same)
-    for name in (
-        "after:unchanged_holder_last_try",
-        "after:unchanged_holder_three_limit",
-    ):
-        decision = cases[name]()
-        assert decision.act is Act.NEEDS_A_PERSON, name
-        assert decision.read == "docs/the-bot.md#the-lock-stays-held", name
-    # With the default limit of 6, the third try is not yet the last.
-    assert cases["after:unchanged_holder_three"]().act is Act.TRY_LATER
+    assert cases["after:unchanged_holder_two"]().act is Act.TRY_LATER
+    decision = cases["after:unchanged_holder_three"]()
+    assert decision.act is Act.NEEDS_A_PERSON
+    assert decision.read == "docs/the-bot.md#the-lock-stays-held"
 
 
 def test_after_a_failed_run_that_changed_nothing_and_no_holder_shows(

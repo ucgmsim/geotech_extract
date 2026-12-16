@@ -39,12 +39,12 @@ The rows after a run (:func:`after_a_run`), tried in this order too.
         a key that a row reads is missing               NEEDS_A_PERSON
     A2. state or next_action of after is not known      NEEDS_A_PERSON
     A3. exit status is not 0, and run.name, run.phase
-        and run.stopped_at are as before: a holder shows,
-        and unchanged_in_a_row is below
-        limits.tries_for_a_holder                       TRY_LATER
-    A4. the same, and unchanged_in_a_row has reached
-        limits.tries_for_a_holder                       NEEDS_A_PERSON
-    A5. the same, and no holder shows                   NEEDS_A_PERSON
+        and run.stopped_at are as before, and no holder
+        shows                                           NEEDS_A_PERSON
+    A4. the same, a holder shows, and unchanged_in_a_row
+        has reached REFUSED_RUNS_IN_A_ROW               NEEDS_A_PERSON
+    A5. the same, a holder shows, and unchanged_in_a_row
+        is below REFUSED_RUNS_IN_A_ROW                  TRY_LATER
     A6. needs_a_person is true                          NEEDS_A_PERSON
     A7. exit status 0 and state done                    GO_ON
     A8. state half_applied, runs_given is 1             GIVE_A_RUN
@@ -83,6 +83,10 @@ from typing import Any
 from geotech_extract.bot.memory import Memory
 from geotech_extract.bot.settings import Limits
 from geotech_extract.times import utc_seconds, utc_text
+
+REFUSED_RUNS_IN_A_ROW = 3
+"""Refused runs in a row, with a holder shown, that wake a person."""
+# The README's rule: "or the same happens three times in a row, it wakes a person".
 
 GB = 1024**3
 """The number of bytes of a gigabyte, for the limit of free disk."""
@@ -622,7 +626,8 @@ def after_a_run(
         What the bot remembers; its ``wait_until`` is named where a run
         ends quietly.
     limits : Limits
-        The limits; ``tries_for_a_holder`` is read.
+        The limits. Nothing is read from them here: ``tries_for_a_holder`` belongs to the
+        loop that waits before a run.
     now : float
         The time now, in seconds since the epoch.
     runs_given : int
@@ -665,7 +670,7 @@ def after_a_run(
                 "A key of the status before the run is missing or cannot be read.",
             )
         if unchanged:
-            return _refused(exit_status, seen, limits, unchanged_in_a_row)
+            return _refused(exit_status, seen, unchanged_in_a_row)
     # A6. needs_a_person is true after the run: a person.
     if seen.needs_a_person:
         return _needs(
@@ -703,9 +708,7 @@ def after_a_run(
     return _unknown_after(exit_status, seen)
 
 
-def _refused(
-    exit_status: int, seen: _Seen, limits: Limits, unchanged_in_a_row: int
-) -> Decision:
+def _refused(exit_status: int, seen: _Seen, unchanged_in_a_row: int) -> Decision:
     """Decide after a run that exited with a status other than 0 and changed nothing.
 
     Parameters
@@ -714,8 +717,6 @@ def _refused(
         The exit status of the run.
     seen : _Seen
         The status after the run.
-    limits : Limits
-        The limits.
     unchanged_in_a_row : int
         How many such runs in a row, this one included.
 
@@ -725,25 +726,25 @@ def _refused(
         Try later, or a person.
     """
     if not seen.holder_shows:
-        # A5. The same, and no holder shows: a person.
+        # A3. The same, and no holder shows: a person.
         return _needs(
             "a-run-was-refused-before-it-began",
             f"The run exited with status {exit_status} and changed nothing, and "
             "no holder of the lock shows: it was refused before it began.",
         )
-    if unchanged_in_a_row >= limits.tries_for_a_holder:
-        # A4. The same, and the tries have reached the limit: a person.
+    if unchanged_in_a_row >= REFUSED_RUNS_IN_A_ROW:
+        # A4. The same, a holder shows, and the count has reached the limit: a person.
         return _needs(
             "the-lock-stays-held",
-            f"A holder of the lock showed in {unchanged_in_a_row} tries in a row; "
-            f"the limit is {limits.tries_for_a_holder}.",
+            f"The run was refused {unchanged_in_a_row} times in a row while a "
+            f"holder of the lock showed; the limit is {REFUSED_RUNS_IN_A_ROW}.",
         )
-    # A3. Exit status other than 0, nothing changed, a holder shows: try later.
+    # A5. The same, a holder shows, and the count is below the limit: try later.
     return Decision(
         Act.TRY_LATER,
         f"The run exited with status {exit_status} and changed nothing, and a "
-        f"holder of the lock shows: try {unchanged_in_a_row} of "
-        f"{limits.tries_for_a_holder}.",
+        f"holder of the lock shows: refused {unchanged_in_a_row} of "
+        f"{REFUSED_RUNS_IN_A_ROW} times.",
     )
 
 
