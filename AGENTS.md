@@ -29,7 +29,9 @@ Its maintainers are researchers who write Python now and then.
    from the environment variable `NZGD_API_KEY` only. If it is not set,
    stop: the person sets it in their own shell and runs the command there.
    Never look for the key in a file or in the history of a shell, and
-   never open a `.env` file. Why: the key is the group's access to NZGD.
+   never open a `.env` file. The bot's key file, `secret/nzgd.env` in the bot's
+   folder, is the one file that holds the key: never open it, never print it.
+   Why: the key is the group's access to NZGD.
 3. **Never begin the registry of ids anew for data that has one, and never
    give a dangerous option to see what happens.** When a command refuses,
    stop and tell the person what it said. Each option is right in one case
@@ -108,6 +110,15 @@ Its maintainers are researchers who write Python now and then.
    use the databases, and a silent change misleads them. See [A change
    that is meant to change what is
    stored](docs/changing-the-code.md#a-change-that-is-meant-to-change-what-is-stored).
+9. **Never give `gex bot run` or `gex bot resume`, never start, stop or
+   change the bot's service or timer, and never change or remove a file of
+   the bot's folder** (`bot.toml`, `state.json`, `NEEDS_A_PERSON`, `lock`,
+   a folder of a build) without the word of the person you work for. To
+   learn how the bot stands, give `gex bot status`, which writes nothing.
+   To try the bot, use the rehearsal on made-up data ([Practise
+   first](docs/the-bot.md#practise-first)). Why: the bot acts with the
+   group's key and its registry of ids when no one watches, and a note that
+   is removed too early lets it go on from a fault.
 
 ## How to work here
 
@@ -175,5 +186,7 @@ Its maintainers are researchers who write Python now and then.
   [Recover a stopped sync](docs/tasks/recover-a-stopped-sync.md).
 - Fix the sync after a change of NZGD's API:
   [Adapt to an API change](docs/tasks/adapt-to-an-api-change.md).
+- Look after the bot, or learn why it stopped:
+  [The bot](docs/the-bot.md), and rule 9.
 - Any other change of the code:
   [Where to change what](docs/changing-the-code.md#6-where-to-change-what).

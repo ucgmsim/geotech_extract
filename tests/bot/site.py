@@ -232,25 +232,26 @@ class Site:
         return Site(folder, fake, time)
 
 
-def make(folder: Path) -> Site:
-    """Make a site: the made-up NZGD, one sync run on it, and a build of that.
+def made_up_nzgd(folder: Path) -> tuple[FakeSite, FakeTime]:
+    """Make the made-up NZGD of a site that :func:`make` made in ``folder``, anew.
 
-    The records and files are those of ``tests/synthetic_workspace.py``.
-    The data folder is made-up and new, so its registry of ids is new too:
-    ``gex build-db --first-build`` is right here and nowhere else.
+    It is served from the files that :func:`make` wrote in
+    ``<folder>/made-up``: the records and files of
+    ``tests/synthetic_workspace.py``, as they were when :func:`make` ran.
+    The rehearsal of the bot (``tests/bot/rehearsal.py``) calls it in each
+    new process, because the made-up NZGD lives in memory only.
 
     Parameters
     ----------
     folder : Path
-        An empty folder.
+        The folder of a site.
 
     Returns
     -------
-    Site
-        The site, with its first sync run done and its first build made.
+    tuple[FakeSite, FakeTime]
+        The made-up API and file store, and their clock, at :data:`FIRST_RUN`.
     """
-    folder.mkdir(parents=True, exist_ok=True)
-    gen = made_up.make(folder / "made-up")
+    files_dir = Workspace(folder / "made-up" / "workspace").files_dir
     time = FakeTime(FIRST_RUN)
     blobs = FakeBlobs(time)
     rows = []
@@ -261,7 +262,7 @@ def make(folder: Path) -> Site:
         (latitude, longitude),
     ) in made_up.RECORDS.items():
         entries = []
-        source = gen.files_dir / str(record_id)
+        source = files_dir / str(record_id)
         for number, path in enumerate(
             sorted(source.iterdir()) if source.is_dir() else []
         ):
@@ -280,7 +281,30 @@ def make(folder: Path) -> Site:
                 Longitude=longitude,
             )
         )
-    site = Site(folder, FakeSite(FakeNzgd(rows, blobs=blobs), blobs), time)
+    return FakeSite(FakeNzgd(rows, blobs=blobs), blobs), time
+
+
+def make(folder: Path) -> Site:
+    """Make a site: the made-up NZGD, one sync run on it, and a build of that.
+
+    The records and files are those of ``tests/synthetic_workspace.py``.
+    The data folder is made-up and new, so its registry of ids is new too:
+    ``gex build-db --first-build`` is right here and nowhere else.
+
+    Parameters
+    ----------
+    folder : Path
+        An empty folder.
+
+    Returns
+    -------
+    Site
+        The site, with its first sync run done and its first build made.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    made_up.make(folder / "made-up")
+    fake, time = made_up_nzgd(folder)
+    site = Site(folder, fake, time)
     states.make_workspace(folder, TYPES)
     assert site.run_once(FIRST_RUN) == 0
 

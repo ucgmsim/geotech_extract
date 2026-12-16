@@ -2211,8 +2211,8 @@ not there is `null`:
 - `resumed`: who gave the last `gex bot resume`, or `null`. It holds `by` and `at`.
 - `key_file`: `set`, `not set` or `not for you to read`.
 
-The page for the person who looks after the bot is a page on the bot, which
-the next change adds.
+The page for the person who looks after the bot is [The bot](docs/the-bot.md):
+what it did, what to do when it stopped, new code, and the set-up.
 
 ## The databases
 

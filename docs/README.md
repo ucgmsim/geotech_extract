@@ -17,6 +17,7 @@
 | update the data: run the sync and a build, and hand the databases over | [Run a sync and a build](tasks/run-a-sync-and-a-build.md) |
 | build on the real data in a workspace of your own, where the data folder belongs to another account (to check a change of the code, say) | [A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md) |
 | fix a sync that stopped | [Recover a stopped sync](tasks/recover-a-stopped-sync.md) |
+| look after the bot: see what it did, mend a stop, give it new code, set it up | [The bot](the-bot.md) |
 | fix the sync after NZGD changed its API | [Adapt to an API change](tasks/adapt-to-an-api-change.md) |
 | change the code safely | [Changing the code](changing-the-code.md) |
 | see what a change of the code or of a setting does, first to a few records, then to every result and database | [Trying a change on a few records](../README.md#trying-a-change-on-a-few-records) and [Comparing two extractions](../README.md#comparing-two-extractions-gex-compare), in the README; [Changing the code](changing-the-code.md#show-that-nothing-stored-changed) says when |
@@ -49,6 +50,8 @@
   - [A workspace of your own on the shared data](tasks/a-workspace-of-your-own.md)
   - [Recover a stopped sync](tasks/recover-a-stopped-sync.md)
   - [Adapt to an API change](tasks/adapt-to-an-api-change.md)
+- [The bot](the-bot.md): see what the bot did, mend a stop, give it new
+  code, set it up, and practise on made-up data.
 - The methods, one page each: why each rule is the way it is, with the
   evidence, what was tried and given up, what the method cannot do, and
   who decided:

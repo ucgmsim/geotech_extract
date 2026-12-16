@@ -966,7 +966,9 @@ Never hand over these. They never leave the group:
   the same ids to other tests. Every later build here reads it.
 - The `results/` folder of a workspace. The databases are made from it;
   it is not the data.
-- The API key. It goes in no file and no message.
+- The API key. It goes in no file and no message. The one exception is the
+  bot's key file, which only the bot's account and root can read (see the
+  [set-up of the bot](../the-bot.md#set-the-bot-up-on-a-machine)).
 
 Never delete or move these:
 

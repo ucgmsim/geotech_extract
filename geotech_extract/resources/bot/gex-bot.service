@@ -1,0 +1,36 @@
+# The bot's service: the timer starts it, and it does one firing.
+# Copy this file to /etc/systemd/system/gex-bot.service and fill in each
+# word in angle brackets. The page docs/the-bot.md says what each one is.
+
+[Unit]
+# The words that systemctl shows for this service.
+Description=The bot of geotech_extract: one firing, a sync and perhaps a build
+# Never run while the drive of the data is not there.
+RequiresMountsFor=<drive>
+
+[Service]
+# One firing starts, ends, and the service is done until the next start.
+Type=oneshot
+# The bot's own account. No person logs in to it.
+User=<bot>
+# The group of the people who may read the data.
+Group=<readers>
+# What the bot writes is for its group to read, and for no one else.
+UMask=0027
+# The bot's folder.
+WorkingDirectory=<bot folder>
+# Where the bot finds uv and the other programs that it starts.
+Environment=PATH=<bot folder>/tools:/usr/bin:/bin
+# The cache of uv stays in the bot's folder.
+Environment=UV_CACHE_DIR=<bot folder>/tools/uv-cache
+# The one file that holds the API key: NZGD_API_KEY=<the key>.
+EnvironmentFile=<bot folder>/secret/nzgd.env
+# One firing: the bot's clone, at a release's tag, and its settings file.
+ExecStart=<clone>/.venv/bin/gex bot run <bot folder>/bot.toml
+# A stop goes to the bot, which passes it to the step that runs and waits for it.
+KillMode=mixed
+# The bot has time to wait for that step before the system ends it.
+TimeoutStopSec=30min
+# A sync and a build take hours: no limit on the start.
+TimeoutStartSec=infinity
+# There is no Restart line on purpose: the bot never starts again by itself.

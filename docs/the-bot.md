@@ -1,0 +1,696 @@
+# The bot
+
+- **What this page is for:** it shows you how to look after the bot: see
+  what it did, mend what stopped it, give it new code, and set it up.
+- **When you need it:** when `gex bot status` says that the bot waits for a
+  person, when a version did not come on the storage, when a new release of
+  the code is ready, or when the bot must move to another machine.
+- **Before you start:** you need a person who may act as the bot (the
+  members of the group sudo of the machine, and root). The bot's folder is
+  `<bot folder>`. Practise on made-up data first (see
+  [Practise first](#practise-first)).
+
+The bot is a program that a timer starts once a week. One start is a
+*firing*. The bot runs the sync, and after a run that ended as done it
+builds a new *version* of the databases, if one is due, and puts it on the
+group's storage. The words of the package are in the
+[glossary](glossary.md). The README gives every key and exit status of the
+three commands, in [The bot: `gex bot`](../README.md#the-bot-gex-bot).
+
+Words that stand in angle brackets are names that this page does not know.
+Put the names of your machine in their place:
+
+| Word | What it is |
+| --- | --- |
+| `<drive>` | The drive where the data and the bot live. |
+| `<data folder>` | `root` of every `config.toml`. The sync's folder is `<data folder>/nzgd`. |
+| `<bot folder>` | The bot's own folder. |
+| `<clone>` | The bot's own clone of the repository, in the folder code/geotech_extract of the bot's folder. |
+| `<bot>` | The bot's account. |
+| `<readers>` | The group of the people who may read the data. |
+| `<remote>:<folder of the versions>` | Where the versions go on the group's storage. |
+
+## What the bot does
+
+One firing, in this order (the code is `geotech_extract/bot/firing.py`):
+
+1. It holds its lock alone. If another firing holds it, the firing ends with status 0.
+2. It reads its memory and its note. If it cannot, it ends with status 1.
+3. If the note `NEEDS_A_PERSON` is there, it gives no command and ends with status 1.
+4. It reads the status of the sync, and asks the table of `geotech_extract/bot/decide.py` what to do.
+5. It gives `gex sync run` while the table says so, at most 4 times.
+6. After a run that ended as done, it marks a build that an earlier firing cut off.
+7. It takes up a version that is built and not yet up, and brings `latest` up to date.
+8. It asks whether a build is due. If not, the firing ends.
+9. It checks the free disk and the bot's own code.
+10. It makes a new workspace, gives the steps of the build, and checks the build.
+11. It keeps a dated copy of the registry of ids.
+12. It puts the version up, and brings `latest` up to date. Every end writes the memory.
+
+**A version** is a dated folder on the storage, such as
+`2027-01-09_gex-1.0.0`. Once it is whole, nobody changes it. `latest` is a
+folder that the bot makes equal to the newest version, so that one share
+link always gives the newest. It is the one place where the bot writes over.
+
+A build is due when both are true. The mirror or the catalog changed since
+the last build. The last version is at least 28 days old (the limit
+`days_between_builds`).
+
+**What the bot never does.** It never gives one of the four dangerous
+options (rule 3 of [AGENTS.md](../AGENTS.md) names them). It never mends
+anything, and never deletes anything. It never starts again by itself after
+a stop. It never asks NZGD inside a wait that NZGD asked for.
+
+## See what it did
+
+Give this, as yourself:
+
+```bash
+gex bot status "<bot folder>/bot.toml"
+```
+
+It writes nothing and needs no key. For a bot that waits for a person, it
+prints lines like these (a made-up example):
+
+```text
+Waits for a person: yes, since 2027-03-06T22:41:07Z; 2 firings have passed since.
+  Why: the upload of a version failed 2 times: The step 'copy the version' failed: rclone ended with status 1; the dated folder stays on the storage as it is, and the next try can go on with it.
+  State of the sync: done
+  Read: docs/the-bot.md#the-upload-failed-twice
+  When you have looked: gex bot resume <bot folder>/bot.toml
+Last firing: began 2027-03-13T22:00:03Z, ended 2027-03-13T22:00:03Z, exit status 1.
+  It did: needs_a_person: the note is there, and no command was given
+Last version that is up: 2027-02-06_gex-1.0.0, since 2027-02-06T23:10:41Z, built in <bot folder>/builds/2027-02-06.
+A version that is not yet up: 2027-03-06_gex-1.0.0, tried 2 times and failed.
+Firings in a row that another command held the lock: 0.
+The key file secret/nzgd.env: set.
+```
+
+The line `Read:` names the heading of this page to read. The systemd tools say
+whether the service and the timer are alive (as root, or as yourself):
+
+```bash
+systemctl status gex-bot.service
+systemctl list-timers gex-bot.timer
+```
+
+The log of each firing is a file in the folder `log` of the bot's folder,
+named by its start time.
+
+**Nothing tells you when the bot stops.** It sends no message. Look once a
+month: give `gex bot status`, and read the date in the note of `latest` on
+the storage (the file `README.txt` in the folder `latest`).
+
+## It stopped
+
+A stop is the file `NEEDS_A_PERSON` in the bot's folder. The firing ends
+with status 1. Every later firing does nothing, until a person gives
+`gex bot resume`.
+
+The note names one heading below. Find the heading, do its steps, and only
+then give the last command (`gex bot resume`, as the bot: see
+[Act as the bot](#act-as-the-bot)). The bot never mends. If you resume
+before the cause is mended, the bot meets it again and stops again.
+
+**A wait that NZGD asked for is not a stop.** The bot gives no command and
+no note, and tries again at the next firing. Only a wait with no end that a
+clock can show asks for a person: see
+[NZGD asked for a wait that has no end](#nzgd-asked-for-a-wait-that-has-no-end).
+
+### The sync needs a person
+
+**What the bot saw.** The status of the sync says that the sync needs a
+person (`needs_a_person` is true).
+
+**What it means.** The sync stopped, and says itself that it cannot go on
+alone. The note holds its own words.
+
+**What to do.**
+
+1. As the bot, give `gex sync status "<bot folder>/sync"` and read the lines `State:`, `Why:` and `Do:`.
+2. Find its message in [what the message means and what to do](tasks/recover-a-stopped-sync.md#2-what-the-message-means-and-what-to-do), and do what it says.
+3. A run that mends it needs the key: see [Act as the bot](#act-as-the-bot).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once `gex sync status` says that no person is needed.
+
+### The status cannot be read
+
+**What the bot saw.** `gex sync status --json` gave an error, or a format
+that is not 1, or left out a key that the table reads.
+
+**What it means.** The sync's store is of another schema than the bot's
+code knows, or it is not a sync store, or a command was cut off.
+
+**What to do.**
+
+1. As the bot, give `gex sync status "<bot folder>/sync"` and read its one line `Error:`.
+2. If it names a schema version, the bot's code and the store do not match: see [Give the bot a new release of the code](#give-the-bot-a-new-release-of-the-code).
+3. Otherwise follow [`gex sync status` was refused](tasks/recover-a-stopped-sync.md#gex-sync-status-was-refused).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once `gex sync status` prints its lines with no error.
+
+### The bot's memory cannot be read
+
+**What the bot saw.** The wait that the bot remembers in `state.json` is
+not a time it can read. If `state.json` itself cannot be read,
+`gex bot run` and `gex bot status` end with one line `Error:` and no note.
+
+**What it means.** The bot's memory is damaged. This should not happen.
+
+**What to do.**
+
+1. Keep a copy of `state.json` and of the last log, with cp. Never move or edit `state.json` by hand.
+2. Give the copy and the note to the people who look after the package's code, and ask them what the file should hold.
+3. Do not give `gex bot resume` before they have answered: it does not mend the memory.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, only once the memory is mended.
+
+### The first run is a person's
+
+**What the bot saw.** The sync's state is `no_run_yet`: no run of the sync
+was ever given in the folder that the bot looks at.
+
+**What it means.** Either this is a new set-up, or `root` in the sync's
+`config.toml` leads to an empty folder. The first run is always a person's.
+
+**What to do.**
+
+1. As the bot, give `gex sync status "<bot folder>/sync"`. The line `Data folder:` must show `<data folder>/nzgd`.
+2. If it shows another folder, `root` is wrong: mend `config.toml` of the sync's workspace.
+3. If the folder is right and has never been synced, give the first run by hand with a plan that you read first: see [Part 1: bring the mirror up to date](tasks/run-a-sync-and-a-build.md#part-1-bring-the-mirror-up-to-date).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once a run has ended as done.
+
+### Too many runs did not end
+
+**What the bot saw.** The last 3 runs or more (the limit `runs_not_done`)
+stopped, and none ended as done since.
+
+**What it means.** Something stops each run. Each firing would only add one
+more stop.
+
+**What to do.**
+
+1. As the bot, give `gex sync status "<bot folder>/sync"` and read the line `Why:`.
+2. Find that message in the page on recovery, and do what it says: [find the run and read what it says](tasks/recover-a-stopped-sync.md#1-find-the-run-and-read-what-it-says).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once a run has ended as done.
+
+### No done run for too long
+
+**What the bot saw.** The last run that ended as done ended more than 21
+days ago (the limit `days_without_a_done_run`). Or no run ever ended as
+done, and the unfinished run began that long ago.
+
+**What it means.** Either the firings did not run (the machine was off, the
+drive was not there), or each run stopped.
+
+**What to do.**
+
+1. As root, give `systemctl list-timers gex-bot.timer`, and read the last log in the folder `log` of the bot's folder.
+2. As the bot, give `gex sync status "<bot folder>/sync"` and read the lines `Run:` and `Why:`.
+3. Mend what you find: [find the run and read what it says](tasks/recover-a-stopped-sync.md#1-find-the-run-and-read-what-it-says).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once a run has ended as done.
+
+### The disk is nearly full
+
+**What the bot saw.** The free disk is below a limit. The note says which:
+the data folder, below `free_gb_before_a_run` GB (before a run), or the
+folder of the builds, below `free_gb_before_a_build` GB (before a build).
+
+**What it means.** A run or a build could stop half way for lack of room,
+and a stopped run must be recovered by a person.
+
+**What to do.**
+
+1. Give `df -h <data folder>` and `df -h <bot folder>/builds`.
+2. Add room, or ask the group which old build may go. Never delete what [What you must never delete](getting-started.md#4-what-you-must-never-delete) lists.
+3. Keep the build that `gex bot status` names as `built in` for the last version, and the last build made by hand.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the free disk is above the limit.
+
+### NZGD asked for a wait that has no end
+
+**What the bot saw.** NZGD asked the sync to wait, and no clock can show
+when the wait ends (`nzgd_wait_unknown` is true).
+
+**What it means.** A wait with an end is not a stop (see above). One with
+no end asks for a person, so that nobody asks NZGD too early.
+
+**What to do.**
+
+1. As the bot, give `gex sync status "<bot folder>/sync" --json` and read `nzgd_wait_unknown`.
+2. Find out from NZGD what is wrong, and when it is safe to ask again. Send NZGD no request before that.
+3. Then give a `gex sync run "<bot folder>/sync"` by hand, as the bot, with the key as [Act as the bot](#act-as-the-bot) shows.
+4. Read [the API asks this client to wait](tasks/recover-a-stopped-sync.md#the-api-asks-this-client-to-wait-n-s-more-than-the-3600-s-it-waits).
+
+**Then:** once that run has ended as done, `gex bot resume "<bot folder>/bot.toml"`, as the bot. The bot goes on from there.
+
+### A run was refused before it began
+
+**What the bot saw.** `gex sync run` ended with a status that is not 0, and
+the status of the sync shows no change. No other command holds the lock.
+
+**What it means.** The run was refused before it did anything: the key is
+not set, the sync's folder is owned by another account, the configuration
+is wrong, or similar. The note holds the package's `Error:` line.
+
+**What to do.**
+
+1. Give `gex bot status "<bot folder>/bot.toml"`. The line `The key file` says `set`, `not set` or `not for you to read`.
+2. Read the line `The package said:` and find it in [the command was refused before it began](tasks/recover-a-stopped-sync.md#the-command-was-refused-before-it-began).
+3. If the key file is `not set`, the person who owns the key writes it (see [Set the bot up on a machine](#set-the-bot-up-on-a-machine), the secrets).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the cause is mended.
+
+### Another command holds the lock each week
+
+**What the bot saw.** At each of the last 3 firings (the limit
+`firings_held`), another command held the sync's lock. At each, the bot
+tried 6 times, an hour apart (`tries_for_a_holder`, `minutes_between_tries`).
+
+**What it means.** A person works on the sync every Saturday night, or a
+command stays stuck and holds the lock.
+
+**What to do.**
+
+1. As the bot, give `gex sync status "<bot folder>/sync"` and read who holds the lock.
+2. Never stop a `gex` command that you did not start. Ask its owner to end it.
+3. If no command runs and the lock stays held, follow [the lock cannot be held exclusively now](tasks/recover-a-stopped-sync.md#the-lock-rootnzgdstatelock-cannot-be-held-exclusively-now).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once no command holds the lock.
+
+### The lock stays held
+
+**What the bot saw.** In one firing, the run was refused 3 times in a row,
+and a holder of the lock showed each time.
+
+**What it means.** The same as
+[Another command holds the lock each week](#another-command-holds-the-lock-each-week),
+within one firing.
+
+**What to do.** Do the steps of that section.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once no command holds the lock.
+
+### The apply does not finish
+
+**What the bot saw.** After 2 runs in one firing, the state of the sync is
+still `half_applied`: a run carried out its plan only in part.
+
+**What it means.** The apply stops again at the same place (a full disk, a
+folder that cannot take a move, or a file that is not what was fetched).
+
+**What to do.**
+
+1. As the bot, give `gex sync status "<bot folder>/sync"` and read the lines `Why:` and `Log:`.
+2. Follow [the run stopped in its apply or its catalog](tasks/recover-a-stopped-sync.md#the-run-stopped-in-its-apply-or-its-catalog).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the status no longer says `half_applied`.
+
+### The bot does not know what it sees
+
+**What the bot saw.** The state and the next action of the sync fit no row
+of the table. For example, a run stopped at a safeguard of its plan, and
+the status says that the next run ends it and begins another.
+
+**What it means.** The bot never guesses. A person must read what the sync
+says, and judge.
+
+**What to do.**
+
+1. As the bot, give `gex sync status "<bot folder>/sync"` and read the lines `State:`, `Why:` and `Do:`.
+2. Read the report of the run, and the plan if it stopped at one. Mend the cause (a typo in `types`, say).
+3. Follow [what the message means and what to do](tasks/recover-a-stopped-sync.md#2-what-the-message-means-and-what-to-do).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the cause is mended. The next firing gives a run again, and stops again if the cause is still there.
+
+### The firing gave too many runs
+
+**What the bot saw.** The firing gave 4 runs of the sync, and the table
+still asked for one.
+
+**What it means.** Each run ends in a state that asks for another run, and
+the firing does not go on for ever.
+
+**What to do.**
+
+1. As the bot, give `gex sync status "<bot folder>/sync"` and read the line `Why:`.
+2. Read the report of the last run: [find the run and read what it says](tasks/recover-a-stopped-sync.md#1-find-the-run-and-read-what-it-says).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once a run has ended as done.
+
+### The upload failed twice
+
+**What the bot saw.** A version was built and checked, and the copy to the
+storage failed 2 times. `gex bot status` says `A version that is not yet up`.
+
+**What it means.** `rclone` could not copy: the token of the storage ran
+out, the storage is full, or the network is down. The dated folder on the
+storage may hold half the files.
+
+**What to do.**
+
+1. Read the last log in the folder `log` of the bot's folder. It holds the words of `rclone`.
+2. As the bot, try the storage: `rclone --config <bot folder>/secret/rclone.conf lsf <remote>:<folder of the versions>`.
+3. If the token ran out, the person who owns the account renews it. The file rclone.conf is then copied again (see [Set the bot up on a machine](#set-the-bot-up-on-a-machine)).
+4. Delete nothing on the storage. The bot finishes a half copied dated folder itself.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the storage answers. The next firing takes the version up.
+
+### `latest` could not be brought up
+
+**What the bot saw.** The version is on the storage, and making `latest`
+equal to it failed 2 times. `gex bot status` says `A latest that is behind`.
+
+**What it means.** The people who use the link to `latest` still see an
+older version. The version itself is safe.
+
+**What to do.**
+
+1. Do steps 1 to 3 of [The upload failed twice](#the-upload-failed-twice).
+2. If `rclone` says that a file in `latest` is not in the version, look at that folder on the storage. Remove nothing.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the storage answers. The next firing brings `latest` up to date.
+
+### The last build cannot be read
+
+**What the bot saw.** The bot could not tell whether a build is due: the
+statement `index.json` of the last build is missing or cannot be read, or
+the status has no reading of the mirror.
+
+**What it means.** The bot compares the mirror with the last build's
+statement. Without it, it cannot judge. A build may have been moved or deleted.
+
+**What to do.**
+
+1. Read the sentence in the note. Give `gex bot status`, and find the folder named `built in` (or the last build made by hand, in `bot.toml`).
+2. Look in that folder for `results/statements/index.json`. If the folder was moved, put it back.
+3. If a build is lost, stop: [What you must never delete](getting-started.md#4-what-you-must-never-delete) says why, and ask the people who look after the code.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the file is there again.
+
+### The folder of the builds is not there
+
+**What the bot saw.** The folder that `builds` names in `bot.toml` is not
+a folder.
+
+**What it means.** The drive is not mounted, or the path in `bot.toml` is wrong.
+
+**What to do.**
+
+1. Look at that path with ls, and give `systemctl status gex-bot.service` as root.
+2. If the drive is not mounted, mount it. The unit has `RequiresMountsFor`, so a mount that is missing at the start is the first thing to check.
+3. If the path is wrong, mend `bot.toml`. The bot never writes it.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the folder is there.
+
+### The bot's code is not a release
+
+**What the bot saw.** One of these failed: the clone has a change that is
+not committed, it is not at a tag of the form v1.2.3, `gex --version` does not print
+that version, or the libraries are not those of the lock file.
+
+**What it means.** The bot builds only from a clone that stands exactly at
+a release's tag, with the libraries of its lock file. Otherwise it builds
+nothing, because the databases must name a code that others can find.
+
+**What to do.** As the bot, in `<clone>`:
+
+1. Give `git status --porcelain`. It must print nothing.
+2. Give `git describe --tags --exact-match`. It must print `v` and a version.
+3. Give `gex --version`. It must print that version alone.
+4. Give `uv sync --check --frozen --all-extras --dev`. It must end well.
+5. If one fails, follow [Give the bot a new release of the code](#give-the-bot-a-new-release-of-the-code).
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the four commands end well.
+
+### The new workspace is not right
+
+**What the bot saw.** The new workspace of the build was refused. For
+example: the last build lacks `config.toml` or `location_assignments.csv.gz`,
+`gex init` failed, or the configuration names another `root` or source than
+the sync's, or sets `id_registry`, `files_dir` or `investigation_catalog`.
+
+**What it means.** The bot builds only from the sync's own folder, with the
+sync's registry of ids. A folder that it made is marked with the file
+`NOT_TO_BE_USED.txt`, if the bot could tell which one it is.
+
+**What to do.**
+
+1. Read the sentence in the note.
+2. Compare `config.toml` of the last build with the one of the sync's workspace. Mend the last build's: see "the last build by hand" in [Set the bot up on a machine](#set-the-bot-up-on-a-machine).
+3. Never build on a folder with `NOT_TO_BE_USED.txt`, and never put it up. A person may remove it, once the cause is understood.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the configuration is right.
+
+### A step of the build failed
+
+**What the bot saw.** A step of the build ended with a status that is not
+0. The note's `Why:` line says which step. The next lines are the package's words.
+
+**What it means.** The build is cut off. Its folder is marked with the file
+`NOT_TO_BE_USED.txt`: a build that was cut off, failed a step or failed a
+check is never built on and never put up.
+
+**What to do.**
+
+1. Read the note, and the log of the firing.
+2. Find the message in [If it refuses](tasks/run-a-sync-and-a-build.md#if-it-refuses), and mend its cause.
+3. Keep the marked folder until you understand the cause. A person may remove it then.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. The next firing makes a new folder for the build.
+
+### The build failed a check
+
+**What the bot saw.** The build ran to its end, and one check failed. The
+note says which: a database is missing, a database was not built by the
+bot's commit, the new build does not keep an id of the last one, a database
+is damaged, or a table has fewer rows by more than 1 in 100.
+
+**What it means.** The version is not put up. The folder is marked with the
+file `NOT_TO_BE_USED.txt`. Lost ids are the gravest case: researchers cite them.
+
+**What to do.**
+
+1. Read the note. Then read [How to check the result](tasks/run-a-sync-and-a-build.md#how-to-check-the-result).
+2. For lost ids or a fall in rows, find out why before anything else. Never begin a new registry of ids.
+3. Keep the folder until you understand the cause. A person may remove it then.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. The next firing builds again.
+
+### The registry's copy could not be made
+
+**What the bot saw.** The build is good. Only the dated copy of the
+registry of ids could not be made or kept.
+
+**What it means.** The copy is the way to make a lost registry again. A
+version is not put up without it. The folder is not marked.
+
+**What to do.**
+
+1. Read the sentence in the note.
+2. Look at the folder `id_registry` of the bot's folder (the key `registry_copies` of `bot.toml`): room, owner, and a copy of the same name.
+3. Never overwrite or delete a copy. If one of the same name is there, ask the people who look after the code.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. The next firing makes a new build. The earlier folder stays.
+
+### The version could not be staged
+
+**What the bot saw.** The folder that goes up could not be made: a database
+that the list `files` of the storage settings names is not in the build, the staged folder is
+there already, or a file could not be linked.
+
+**What it means.** The build is good, and nothing went up.
+
+**What to do.**
+
+1. Read the sentence in the note.
+2. Compare the list `files` in `bot.toml` with the files in `databases` of the build. Mend `bot.toml`. The bot never writes it.
+3. Remove nothing from the folder `upload` of the build.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. The next firing makes a new build.
+
+## After a firing ended with a traceback
+
+An error that the bot does not know ends the firing with status 1, and no
+note. The next firing runs again. The log of that firing, the newest file
+in the folder `log` of the bot's folder, holds the traceback.
+
+Read it before the next Saturday. Also read it when `gex bot status` ends
+with one line `Error:`: then `bot.toml` or the memory cannot be read.
+Give the traceback to the people who look after the code. A traceback
+that repeats at each firing is a fault of the package, not of the data.
+
+## Give the bot a new release of the code
+
+A release that changes what is stored is a person's decision first: see
+rule 8 of [AGENTS.md](../AGENTS.md) and
+[A change that is meant to change what is stored](changing-the-code.md#a-change-that-is-meant-to-change-what-is-stored).
+The bot builds only from a clone that stands exactly at a release's tag,
+with the libraries of its lock file. Otherwise it stops (see
+[The bot's code is not a release](#the-bots-code-is-not-a-release)).
+
+1. As root, stop the timer: `systemctl stop gex-bot.timer`.
+2. Check that no firing runs: `gex bot status` and `systemctl status gex-bot.service`.
+3. As the bot, in `<clone>`: `git fetch --tags`.
+4. Then `git checkout v<version>`, with the release's version.
+5. Then `uv sync --frozen --all-extras --dev`.
+6. `gex --version` must print that version alone.
+7. Run the tests of the bot: `uv run pytest tests/bot`.
+8. Give `gex bot status "<bot folder>/bot.toml"`. It must read without an error.
+9. As root, start the timer: `systemctl start gex-bot.timer`.
+
+## Set the bot up on a machine
+
+For a person with root on the machine. Do each step once, in this order.
+The secrets are typed by the person who owns them. Never let a coding
+assistant type a key or read a secret.
+
+**The accounts.**
+
+1. Make the account `<bot>`. No person logs in to it.
+2. Make the group `<readers>`, and add every person who may read the data. A new person later: `usermod -aG <readers> <account>`, as root.
+
+**The folders, and who owns them.**
+
+3. `<data folder>` belongs to `<bot>`, group `<readers>`, mode 3775. The readers may make a folder of their own beside `nzgd`. Only the owner of an entry can rename or remove it.
+4. `<data folder>/nzgd` is the bot's alone to write. The sync writes it with folders 750 and files 640. It refuses a sync folder that another account owns, or that others may write.
+5. `<bot folder>` belongs to `<bot>`, group `<readers>`, nothing for others. `<bot folder>/secret` has mode 700.
+
+**What goes where in `<bot folder>`.**
+
+| Folder | What it holds |
+| --- | --- |
+| tools | `uv`. |
+| code/geotech_extract | The clone, at a release's tag, with its environment (`<clone>`). |
+| inputs | The rasters and boundaries that `[context]` of a `config.toml` names. |
+| sync | The sync's workspace. |
+| builds | The builds. |
+| secret | The three secrets below. |
+| log | The log of each firing. |
+
+**The three secrets.**
+
+6. `secret/nzgd.env`: one line, the name `NZGD_API_KEY`, `=` and the key. Mode 600. It is the one file that holds the key. A service that no one watches has no other way to get it. Never open it, never print it.
+7. `secret/rclone.conf`: the section for the storage, copied whole from a person's own rclone configuration. Mode 600, and the bot's, because rclone writes its renewed token back into it. That token reaches all of that person's storage, so give it knowingly.
+8. `bot.toml`: copy `geotech_extract/resources/bot/bot.toml` to `<bot folder>/bot.toml` and fill in every word in angle brackets.
+
+**The last build by hand.**
+
+9. Make the last build by hand, as [Run a sync and a build](tasks/run-a-sync-and-a-build.md) says. Its `config.toml` must name this machine's `root` and input files. It must set none of `files_dir`, `investigation_catalog` and `id_registry`, or the bot's first build stops and asks for a person.
+
+**The storage.**
+
+10. A person makes the folder of the versions on the storage, once.
+11. After the first version is up, a person whose account stays makes ONE share link to `latest`, once.
+
+**The units.**
+
+12. Copy `geotech_extract/resources/bot/gex-bot.service` and `geotech_extract/resources/bot/gex-bot.timer` to `/etc/systemd/system/`. Fill in every word in angle brackets.
+13. As root: give systemctl daemon-reload, then `systemctl enable --now gex-bot.timer`.
+
+**The checks of the set-up.**
+
+14. `namei -l` on the path of the sync's folder shows who owns each folder above it.
+15. As the bot, `id -gn` must print the group `<readers>` (see also `getent group <readers>`).
+16. Give a firing of [the rehearsal](#practise-first) first.
+17. Give a plan that you read, as the run recipe says: `gex sync run "<bot folder>/sync" --plan-only`, as the bot, with the key.
+18. Then give the first real firing by hand, with a person present: `systemctl start gex-bot.service`, and then `gex bot status "<bot folder>/bot.toml"`.
+
+## Act as the bot
+
+Some commands are given as the bot, never as yourself. The members of the
+group sudo of the machine give:
+
+```bash
+sudo -u <bot> -i
+```
+
+As the bot, you give `gex bot resume`, a `gex sync run` that mends a stop,
+and a plan that you read before you carried it out. Everything else
+(`gex bot status`, systemctl status) is for any account.
+
+A `gex sync run` needs the key. Give it in one process, so that it stays
+out of your session and out of the history:
+
+```bash
+( set -a; . <bot folder>/secret/nzgd.env; exec gex sync run "<bot folder>/sync" )
+```
+
+A run takes hours. Start it as [Long steps and a closed terminal](tasks/run-a-sync-and-a-build.md#long-steps-and-a-closed-terminal) says.
+
+## Practise first
+
+The rehearsal gives the bot a made-up NZGD and a made-up storage. It never
+touches real data. It refuses any `bot.toml` that its own `make` did not make.
+Give both commands in the folder of the repository, in a new folder of your own:
+
+```bash
+python -m tests.bot.rehearsal make ~/gex-practice-bot
+python -m tests.bot.rehearsal run ~/gex-practice-bot/bot/bot.toml
+```
+
+`make` takes some seconds, and prints where the made-up bot is and the
+command to give next. `run` gives one firing, prints the firing's one line
+and the exit status, and ends with that status. The clock is made up: each
+firing is a day later than the one before.
+
+Try three things. First, a quiet firing: the `run` above. The NZGD has not
+changed, so no build is due, and nothing goes on the storage.
+
+Second, a changed NZGD. It has a new record and a changed file, so a version
+and `latest` are made on the made-up storage, in the folder `storage/versions`
+of the rehearsal. `gex bot status` names the version.
+
+```bash
+python -m tests.bot.rehearsal run ~/gex-practice-bot/bot/bot.toml --nzgd-changed
+gex bot status ~/gex-practice-bot/bot/bot.toml
+```
+
+Third, in a new folder, a broken NZGD. It has lost most of its records, so
+the sync stops at a safeguard of its plan, and the bot asks for a person.
+Read the note, and give `gex bot resume`. Then give a `run` without the option.
+
+```bash
+python -m tests.bot.rehearsal make ~/gex-practice-broken
+python -m tests.bot.rehearsal run ~/gex-practice-broken/bot/bot.toml --nzgd-broken
+gex bot status ~/gex-practice-broken/bot/bot.toml
+gex bot resume ~/gex-practice-broken/bot/bot.toml
+python -m tests.bot.rehearsal run ~/gex-practice-broken/bot/bot.toml
+```
+
+## Move the bot to another machine
+
+The package is made for ONE machine and a local disk. From the day of the
+move, everyone runs `gex` on the new machine. The old folder is an old copy,
+and is never synced again.
+
+1. Stop the timer (`systemctl stop gex-bot.timer`), and check that no `gex` command runs.
+2. As the bot, `gex sync status "<bot folder>/sync"` must say `done`.
+3. Write down the SHA-256 of the registry of ids and of the sync's store, and the counts of files of the mirror and the archive.
+4. Copy `<data folder>` and `<bot folder>` to the new machine.
+5. There, `chown -R` them to the bot and its group, and set the modes as in [Set the bot up on a machine](#set-the-bot-up-on-a-machine).
+6. Mend `root` and the input paths in the sync workspace's `config.toml`, in the last build's `config.toml`, and in `bot.toml`.
+7. `gex sync status` there must give the same state and run. The registry's hash must be unchanged.
+8. Do the last steps of the set-up: the units, the checks and the first firing by hand.
+
+## Stop the bot for good
+
+1. As root: `systemctl disable --now gex-bot.timer`.
+2. Keep what [What you must never delete](getting-started.md#4-what-you-must-never-delete) lists.
+3. The person who owns the key removes the key file, `secret/nzgd.env`.
+
+## Where the code is
+
+- The order of one firing: `geotech_extract/bot/firing.py`.
+- The table that decides what to do with the status of the sync: `geotech_extract/bot/decide.py`.
+- When a build is due, the steps of the build, and its checks: `geotech_extract/bot/build.py`.
+- The putting up of a version and of `latest`: `geotech_extract/bot/upload.py`.
+- The commands that the bot starts, and the options it never gives: `geotech_extract/bot/commands.py`.
+- What the bot remembers, and the note: `geotech_extract/bot/memory.py`.
+- The settings file `bot.toml`: `geotech_extract/bot/settings.py`.
+- The words that go in a note: `geotech_extract/bot/words.py`.
+- The unit files and the template of `bot.toml`: `geotech_extract/resources/bot/`.
+- The rehearsal: `tests/bot/rehearsal.py`.

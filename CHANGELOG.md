@@ -46,6 +46,14 @@ numbers of a version say what a release means for you:
   folder and the keys of `gex bot status --json`. Nothing that is stored changes: no existing
   command, table or file is changed. The proof is by the tests on the made-up NZGD
   (`tests/bot/test_firing.py`, `tests/bot/test_cli_bot.py`).
+- A page for the people who look after the bot, [The bot](docs/the-bot.md): what a firing does, how
+  to see what it did, one section for each reason for which the bot stops, how to give it a new
+  release, how to set it up on a machine and move it, and how to stop it. With it come the unit
+  files of the service and the timer and a template of `bot.toml` (in `geotech_extract/resources/bot/`,
+  and in the installed package), and a rehearsal on made-up data, `python -m tests.bot.rehearsal make`
+  and `run`, which refuses any folder that `make` did not make. Rule 9 of `AGENTS.md` keeps a coding
+  assistant from giving `gex bot run` or `gex bot resume` or touching the bot's folder. Nothing that is
+  stored changes. The proof is by the tests (`tests/bot/test_units.py`, `tests/bot/test_rehearsal.py`).
 
 ## 1.0.0 (2026-12-16)
 

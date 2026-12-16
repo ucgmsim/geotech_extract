@@ -1,0 +1,16 @@
+# The bot's timer: it starts gex-bot.service once a week.
+# Copy this file to /etc/systemd/system/gex-bot.timer.
+
+[Unit]
+# The words that systemctl shows for this timer.
+Description=Start the bot of geotech_extract once a week
+
+[Timer]
+# Every Saturday at 22:00, the time of the machine.
+OnCalendar=Sat *-*-* 22:00:00
+# A firing missed while the machine was off runs when it is on again.
+Persistent=true
+
+[Install]
+# The timer starts with the machine.
+WantedBy=timers.target

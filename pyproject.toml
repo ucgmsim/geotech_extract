@@ -74,7 +74,7 @@ fallback_version = "0.0.0"
 include = ["geotech_extract*"]
 
 [tool.setuptools.package-data]
-geotech_extract = ["py.typed", "resources/*", "vs30/VS_CALC_LICENSE"]
+geotech_extract = ["py.typed", "resources/*", "resources/bot/*", "vs30/VS_CALC_LICENSE"]
 
 [tool.deptry]
 pep621_dev_dependency_groups = ["test"]
