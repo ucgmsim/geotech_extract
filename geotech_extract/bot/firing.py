@@ -113,6 +113,7 @@ READS = tuple(
         "the-build-failed-a-check",
         "the-registrys-copy-could-not-be-made",
         "the-firing-gave-too-many-runs",
+        "the-version-could-not-be-staged",
     )
 )
 """Every ``read`` that the firing itself gives: the page and a heading of it."""
@@ -200,16 +201,13 @@ class _Loop:
     tries : int
         Times a holder of the lock made the bot wait.
     unchanged : int
-        Runs in a row that ``after_a_run`` answered with ``TRY_LATER``.
-    ran : bool
-        Whether a run was given: the next decision then comes from
-        ``after_a_run``.
+        Runs in a row that ``after_a_run`` answered with ``TRY_LATER``; it
+        is kept when the loop goes back to its top.
     """
 
     runs: int = 0
     tries: int = 0
     unchanged: int = 0
-    ran: bool = False
 
 
 def fire(
@@ -473,12 +471,11 @@ class _Firing:
             if decision.act is Act.GIVE_A_RUN:
                 decision = self._give_a_run(loop)
             elif decision.act is Act.TRY_LATER:
+                # After the sleep the loop goes back to its top: no run is
+                # given before ``before_a_run`` has seen a status read now.
                 self._wait_for_a_holder(loop)
-                if loop.ran:
-                    decision = self._give_a_run(loop)
-                else:
-                    self._read_status()
-                    decision = self._before()
+                self._read_status()
+                decision = self._before()
             else:
                 self._end_by(decision)
 
@@ -547,7 +544,6 @@ class _Firing:
             unchanged_in_a_row=loop.unchanged + 1,
         )
         loop.unchanged = loop.unchanged + 1 if decision.act is Act.TRY_LATER else 0
-        loop.ran = True
         return decision
 
     def _wait_for_a_holder(self, loop: _Loop) -> None:
@@ -631,7 +627,7 @@ class _Firing:
             The files of the storage, or the default files of the settings.
         """
         storage = self.settings.storage
-        return storage.files if storage else bot_settings._DEFAULT_FILES
+        return storage.files if storage else bot_settings.DEFAULT_FILES
 
     def _mark(self, workspace: Path, why: str) -> None:
         """Write the file that marks a build folder as not to be used.
@@ -995,6 +991,8 @@ class _Firing:
         _NeedsAPersonError
             If the copy cannot be made.
         """
+        # The build passed every check: it is good, and it is not marked.
+        self._save(unfinished_build=None)
         try:
             build.keep_a_copy_of_the_registry(
                 self.settings, build.registry_of(self.settings), today=workspace.name
@@ -1003,11 +1001,11 @@ class _Firing:
             raise _NeedsAPersonError(
                 Decision(
                     Act.NEEDS_A_PERSON,
-                    _sentence(str(error)),
+                    f"The build in {workspace.name} is good; only the copy of the "
+                    f"registry of ids could not be made: {_sentence(str(error))}",
                     _read("the-registrys-copy-could-not-be-made"),
                 )
             ) from None
-        self._save(unfinished_build=None)
 
     def _put_up(
         self,
@@ -1124,7 +1122,7 @@ class _Firing:
                 Decision(
                     Act.NEEDS_A_PERSON,
                     f"The version could not be staged: {_sentence(str(error))}",
-                    _read("the-upload-failed-twice"),
+                    _read("the-version-could-not-be-staged"),
                 )
             ) from None
         return staged

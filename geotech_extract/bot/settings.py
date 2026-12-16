@@ -35,7 +35,8 @@ ALLOWED_FILES = (
 )
 """The databases that the bot may upload."""
 
-_DEFAULT_FILES = ("curated.db", "site_context.db", "vs30_estimates.db")
+DEFAULT_FILES = ("curated.db", "site_context.db", "vs30_estimates.db")
+"""The databases that go up when ``[storage]`` names no files."""
 _STORAGE_KEYS = ("rclone", "rclone_config", "versions", "files")
 _TABLES = ("limits", "storage")
 
@@ -302,7 +303,7 @@ def _storage(table: object, where: Path) -> Storage:
             else _full_path(config, "storage.rclone_config", where)
         ),
         versions=_versions(table.get("versions"), where),
-        files=_files(table.get("files", list(_DEFAULT_FILES)), where),
+        files=_files(table.get("files", list(DEFAULT_FILES)), where),
     )
 
 

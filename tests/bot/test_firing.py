@@ -7,6 +7,7 @@ process, and the made-up rclone as a real child. The clock is made up, and
 a done run is made once for the module and copied for each test.
 """
 
+import contextlib
 import dataclasses
 import json
 import re
@@ -20,7 +21,7 @@ from typing import Any
 import pytest
 
 from geotech_extract import locks
-from geotech_extract.bot import decide, firing, memory
+from geotech_extract.bot import decide, firing, memory, upload
 from geotech_extract.bot.memory import Firing, Memory, Note, Pending, Version
 from geotech_extract.bot.settings import BotSettings
 from geotech_extract.sync import apply_run
@@ -545,6 +546,7 @@ def test_every_read_is_a_known_slug() -> None:
             "the-build-failed-a-check",
             "the-registrys-copy-could-not-be-made",
             "the-firing-gave-too-many-runs",
+            "the-version-could-not-be-staged",
         )
     }
 
@@ -567,3 +569,113 @@ def test_no_line_of_a_firing_holds_free_text_of_the_status(
     for text in (note_text, state_text, out.out, out.err):
         assert "MARKER" not in text
     assert json.loads(note_text)["reason"]
+
+
+class _Refusing:
+    """Makes each sync run of a firing meet a holder of the sync's lock, until a sleep."""
+
+    def __init__(self, bench: Bench) -> None:
+        self.stack = contextlib.ExitStack()
+        layout = source_layout(bench.site.sync, bench.site.config)
+        self.lock = layout.lock
+        self.bench = bench
+        bench.commands.on_sync_run = self.take
+        bench.commands.on_sleep = self.stack.close
+
+    def take(self) -> None:
+        self.stack.enter_context(
+            locks.hold(self.lock, shared=False, holder="a made-up command")
+        )
+
+
+def test_a_refused_run_then_a_status_that_needs_a_person_gives_no_second_run(
+    quiet: Bench,
+) -> None:
+    _Refusing(quiet)
+
+    def edit(found: dict[str, Any]) -> None:
+        if "sleep" in quiet.commands.kinds():
+            found["needs_a_person"] = True
+
+    quiet.commands.edit_status = edit
+    assert quiet.fire() == 1
+    assert quiet.commands.kinds().count("sync_run") == 1
+    note = quiet.note()
+    assert note is not None
+    assert note.read == "docs/the-bot.md#the-sync-needs-a-person"
+
+
+def test_a_refused_run_then_a_wait_that_has_not_passed_gives_no_second_run(
+    quiet: Bench,
+) -> None:
+    _Refusing(quiet)
+
+    def edit(found: dict[str, Any]) -> None:
+        if "sleep" in quiet.commands.kinds():
+            found["nzgd_wait_until"] = utc_text(quiet.commands.clock + 7200.0)
+
+    quiet.commands.edit_status = edit
+    assert quiet.fire() == 0
+    assert quiet.commands.kinds().count("sync_run") == 1
+    assert last_firing(quiet).did.startswith("wait_for_nzgd")
+
+
+def test_a_refused_run_then_the_holder_gone_gives_the_second_run(quiet: Bench) -> None:
+    refusing = _Refusing(quiet)
+    given: list[int] = []
+
+    def once() -> None:
+        if not given:
+            refusing.take()
+        given.append(1)
+
+    quiet.commands.on_sync_run = once
+    assert quiet.fire() == 0
+    assert quiet.commands.kinds().count("sync_run") == 2
+    assert quiet.commands.kinds().count("status") >= 4
+    first_sleep = quiet.commands.kinds().index("sleep")
+    assert quiet.commands.kinds()[first_sleep + 1] == "status"
+
+
+def test_runs_refused_in_a_row_wake_a_person_across_the_return_to_the_top(
+    quiet: Bench,
+) -> None:
+    _Refusing(quiet)
+    assert quiet.fire() == 1
+    assert quiet.commands.kinds().count("sync_run") == 3
+    note = quiet.note()
+    assert note is not None
+    assert note.read == "docs/the-bot.md#the-lock-stays-held"
+
+
+def test_a_registry_copy_that_fails_leaves_a_good_build_unmarked(bench: Bench) -> None:
+    copies = bench.settings.registry_copies
+    copies.mkdir()
+    (copies / f"id_registry_{TODAY}.db").write_text("made up")
+    assert bench.fire() == 1
+    note = bench.note()
+    assert note is not None
+    assert note.read == "docs/the-bot.md#the-registrys-copy-could-not-be-made"
+    assert "good" in note.reason
+    folder = bench.settings.builds / TODAY
+    assert not (folder / "NOT_TO_BE_USED.txt").exists()
+    assert bench.memory().unfinished_build is None
+    memory.resume(bench.folder)
+    bench.commands.clock += DAY
+    assert bench.fire() == 0
+    assert not (folder / "NOT_TO_BE_USED.txt").exists()
+
+
+def test_a_version_that_cannot_be_staged_is_a_person_and_sets_no_pending_upload(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*arguments: Any) -> Any:
+        raise upload.UploadError("made up: no staging")
+
+    monkeypatch.setattr(upload, "stage", refuse)
+    assert bench.fire() == 1
+    note = bench.note()
+    assert note is not None
+    assert note.read == "docs/the-bot.md#the-version-could-not-be-staged"
+    assert bench.memory().not_yet_up is None
+    assert bench.rclone_calls() == 0

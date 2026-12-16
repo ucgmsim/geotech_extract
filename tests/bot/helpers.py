@@ -201,6 +201,8 @@ class Fired(InProcess):
         Called with each status read, which it may change.
     on_sync_run : Callable or None
         Called when a sync run is given, before it begins.
+    on_sleep : Callable or None
+        Called when the bot sleeps, before the clock moves.
     """
 
     the_site: site.Site | None = None
@@ -212,6 +214,7 @@ class Fired(InProcess):
     free_for: dict[Path, int] = field(default_factory=dict)
     edit_status: Callable[[dict[str, Any]], None] | None = None
     on_sync_run: Callable[[], None] | None = None
+    on_sleep: Callable[[], None] | None = None
     _rclone_calls: int = 0
 
     def _call(self, *call: str) -> None:
@@ -287,6 +290,8 @@ class Fired(InProcess):
 
     def sleep(self, seconds: float) -> None:
         self._call("sleep", str(seconds))
+        if self.on_sleep is not None:
+            self.on_sleep()
         self.clock += seconds
         self._after()
 
