@@ -69,6 +69,8 @@ def _copy(source: Path, target: Path, excluded: list[str]) -> int:
         if Path(path).name == name:
             data = _damaged(data)
         (target / path).parent.mkdir(parents=True, exist_ok=True)
+        if (target / path).is_file() and (target / path).read_bytes() == data:
+            continue
         (target / path).write_bytes(data)
     target.mkdir(parents=True, exist_ok=True)
     return 0

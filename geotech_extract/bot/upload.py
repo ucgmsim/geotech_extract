@@ -19,6 +19,7 @@ place that builds the place where the bot writes.
 
 import os
 import re
+import shutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,9 @@ from geotech_extract.fileio import sha256_file, writing_text
 
 LATEST = "latest"
 """The name of the folder that is equal to the newest version."""
+
+NAME_FORM = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}_gex-[0-9]+(\.[0-9]+)*")
+"""The one form of the name of a version, as :func:`name_of` builds it."""
 
 NOTE = "README.txt"
 SUMS = "SHA256SUMS.txt"
@@ -83,11 +87,31 @@ def name_of(built_on: str, version: str) -> str:
     ValueError
         If the date or the release has another form.
     """
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", built_on):
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", built_on):
         raise ValueError(f"The date {built_on!r} is not of the form YYYY-MM-DD.")
-    if not re.fullmatch(r"\d+(\.\d+)*", version):
+    if not re.fullmatch(r"[0-9]+(\.[0-9]+)*", version):
         raise ValueError(f"The release {version!r} is not digits and dots.")
-    return f"{built_on}_gex-{version}"
+    name = f"{built_on}_gex-{version}"
+    _check_name(name)
+    return name
+
+
+def _check_name(name: str) -> None:
+    """Refuse a name that is not of the form of a version's name.
+
+    Parameters
+    ----------
+    name : str
+        The name to check.
+
+    Raises
+    ------
+    ValueError
+        If the name does not match ``NAME_FORM`` exactly. The name
+        ``latest`` has another form too: no caller's string can stand for it.
+    """
+    if not NAME_FORM.fullmatch(name):
+        raise ValueError(f"The name {name!r} is not of the form 2027-01-09_gex-1.0.0.")
 
 
 def stage(workspace: Path, name: str, files: Sequence[str]) -> Path:
@@ -112,6 +136,7 @@ def stage(workspace: Path, name: str, files: Sequence[str]) -> Path:
     UploadError
         If a name may not go up, a file is missing, or the folder is there.
     """
+    _check_name(name)
     for file in files:
         if file not in ALLOWED_FILES:
             raise UploadError(f"The file {file} may not be uploaded.")
@@ -124,8 +149,14 @@ def stage(workspace: Path, name: str, files: Sequence[str]) -> Path:
         raise UploadError(
             f"The folder to upload for {name} is there already."
         ) from None
-    for file in files:
-        os.link(workspace / "databases" / file, folder / file)
+    try:
+        for file in files:
+            os.link(workspace / "databases" / file, folder / file)
+    except OSError:
+        shutil.rmtree(folder)
+        raise UploadError(
+            f"A file of the version {name} could not be linked; the staged folder was removed."
+        ) from None
     return folder
 
 
@@ -194,15 +225,19 @@ def _note_text(name: str, facts: Mapping[str, Any], present: Sequence[str]) -> s
     if facts["compared_with"] is None:
         compared = ["There is no earlier version, so there is nothing to compare."]
     else:
-        compared = [
-            f"Compared with the version before, {facts['compared_with']}:",
-            *[f"- {line}" for line in facts["compare_lines"]],
-        ]
+        before = f"Compared with the version before, {facts['compared_with']}:"
+        if facts["compare_lines"]:
+            compared = [before, *[f"- {line}" for line in facts["compare_lines"]]]
+        else:
+            compared = [f"{before} nothing differs in the comparison's counts."]
     lines = [
-        f"Version {name}",
-        "",
-        "This folder is one version of the databases of the geotechnical tests",
-        "of NZGD. It is never changed after it is put here.",
+        f"This is version {name} of the databases of the geotechnical tests of NZGD.",
+        "A folder named by a date is never changed once it is whole.",
+        (
+            "The folder `latest` holds a copy of the newest version, and it changes "
+            "when a newer version comes: if you read this in `latest`, this note "
+            "still names the version that the files are."
+        ),
         "",
         "The files here:",
         *[f"- {file}: {FILE_WORDS[file]}" for file in present],
@@ -221,6 +256,8 @@ def _note_text(name: str, facts: Mapping[str, Any], present: Sequence[str]) -> s
         "It needs Python 3.12 or newer, and git.",
         "",
         INSTALL_LINE.format(version=facts["version"]),
+        "",
+        "The package and its README: https://github.com/ucgmsim/geotech_extract",
         "",
         (
             "Then read the part 'Reading the databases' of the package's README: "
@@ -241,15 +278,33 @@ def _note_text(name: str, facts: Mapping[str, Any], present: Sequence[str]) -> s
     return "\n".join(lines)
 
 
+def _join(storage: Storage, folder: str) -> str:
+    """Join the folder of the versions and one folder name with one ``/``.
+
+    Parameters
+    ----------
+    storage : Storage
+        The storage.
+    folder : str
+        A name that the caller has already checked.
+
+    Returns
+    -------
+    str
+        ``<versions>/<folder>``.
+    """
+    return f"{storage.versions.rstrip('/')}/{folder}"
+
+
 def _target(storage: Storage, name: str) -> str:
-    """Build the place on the storage where the bot writes. The only builder.
+    """Build the place of a version on the storage. The only builder of it.
 
     Parameters
     ----------
     storage : Storage
         The storage.
     name : str
-        The name of a version, or ``LATEST``.
+        The name of a version.
 
     Returns
     -------
@@ -259,15 +314,30 @@ def _target(storage: Storage, name: str) -> str:
     Raises
     ------
     ValueError
-        If the name is empty or holds ``/``, ``\\``, ``..`` or white space.
+        If the name is not of the form that :func:`name_of` builds.
     """
-    if not name or re.search(r"[/\\\s]|\.\.", name):
-        raise ValueError(f"The name {name!r} may not be the name of a folder.")
-    return f"{storage.versions.rstrip('/')}/{name}"
+    _check_name(name)
+    return _join(storage, name)
+
+
+def _latest_target(storage: Storage) -> str:
+    """Build the place of ``latest``: no string of a caller can stand for it.
+
+    Parameters
+    ----------
+    storage : Storage
+        The storage.
+
+    Returns
+    -------
+    str
+        ``<versions>/latest``.
+    """
+    return _join(storage, LATEST)
 
 
 def _rclone(
-    storage: Storage, commands: Commands, step: str, *arguments: str
+    storage: Storage, commands: Commands, step: str, *arguments: str, after: str = ""
 ) -> tuple[int, str]:
     """Start ``rclone`` and raise if it does not end well.
 
@@ -281,6 +351,8 @@ def _rclone(
         What the call does, in words, for the message.
     *arguments : str
         The command of ``rclone`` and its arguments.
+    after : str
+        Words that end the message of a failure, after a semicolon.
 
     Returns
     -------
@@ -295,37 +367,73 @@ def _rclone(
     config = ["--config", str(storage.rclone_config)] if storage.rclone_config else []
     status, output = commands.outside(storage.rclone, *config, *arguments)
     if status != 0:
-        raise UploadError(
-            f"The step '{step}' failed: rclone ended with status {status}."
-        )
+        words = f"The step '{step}' failed: rclone ended with status {status}"
+        raise UploadError(f"{words}; {after}." if after else f"{words}.")
     return status, output
 
 
-def put_up(staged: Path, name: str, storage: Storage, commands: Commands) -> None:
-    """Copy a staged folder into a new dated folder, and check it.
+def _check_staged(staged: Path) -> None:
+    """Refuse a staged folder that holds more or less than it should.
+
+    Parameters
+    ----------
+    staged : Path
+        The folder to upload.
+
+    Raises
+    ------
+    UploadError
+        If it holds anything but files of ``ALLOWED_FILES``, the note and
+        the sums, or if the note or the sums are not there.
+    """
+    if not staged.is_dir():
+        raise UploadError("The folder to upload is not there.")
+    entries = list(staged.iterdir())
+    allowed = {*ALLOWED_FILES, NOTE, SUMS}
+    if any(e.name not in allowed or not e.is_file() for e in entries):
+        raise UploadError("The folder to upload holds something that may not go up.")
+    if not {NOTE, SUMS} <= {e.name for e in entries}:
+        raise UploadError("The folder to upload lacks its note or its sums.")
+
+
+def put_up(
+    staged: Path,
+    name: str,
+    storage: Storage,
+    commands: Commands,
+    *,
+    resume: bool = False,
+) -> None:
+    """Copy a staged folder into a dated folder, and check it.
+
+    A dated folder is written until its first whole check, and never after.
+    ``resume`` is for the one version that the memory of the bot holds as
+    not yet up: the folder that is there is then filled and checked again.
 
     Parameters
     ----------
     staged : Path
         The folder to upload. Nothing else goes up.
     name : str
-        The name of the version. It may not be ``latest``.
+        The name of the version, of the form that :func:`name_of` builds.
     storage : Storage
         The storage.
     commands : Commands
         How the bot starts ``rclone``.
+    resume : bool
+        If True, a dated folder that is there already is not refused.
 
     Raises
     ------
     ValueError
-        If the name is not a name for a version.
+        If the name is not of the form of a version's name.
     UploadError
-        If the versions cannot be listed, the version is there already, or
-        the copy or the check fails. Nothing later is then called.
+        If the staged folder is wrong, the versions cannot be listed, the
+        folder is there and ``resume`` is False, or the copy or the check
+        fails. Nothing later is then called.
     """
-    if name == LATEST:
-        raise ValueError("A version may not be named latest.")
     target = _target(storage, name)
+    _check_staged(staged)
     _, listed = _rclone(
         storage,
         commands,
@@ -335,10 +443,25 @@ def put_up(staged: Path, name: str, storage: Storage, commands: Commands) -> Non
         "1",
         storage.versions.rstrip("/") + "/",
     )
-    if f"{name}/" in listed.splitlines():
-        raise UploadError(f"The version {name} is there already; nothing was written.")
-    _rclone(storage, commands, "copy the version", "copy", str(staged), target)
-    _rclone(storage, commands, "check the version", "check", str(staged), target)
+    if f"{name}/" in listed.splitlines() and not resume:
+        raise UploadError(
+            f"The version {name} is there already on the storage, maybe half "
+            "copied by an earlier run that failed; nothing was written. "
+            "A person must look at that folder."
+        )
+    stays = "the dated folder stays on the storage as it is, and the next try can go on with it"
+    _rclone(
+        storage, commands, "copy the version", "copy", str(staged), target, after=stays
+    )
+    _rclone(
+        storage,
+        commands,
+        "check the version",
+        "check",
+        str(staged),
+        target,
+        after=stays,
+    )
 
 
 def bring_latest(name: str, storage: Storage, commands: Commands) -> None:
@@ -365,10 +488,8 @@ def bring_latest(name: str, storage: Storage, commands: Commands) -> None:
     UploadError
         If a step fails. The steps after it are not called.
     """
-    if name == LATEST:
-        raise ValueError("A version may not be named latest.")
     source = _target(storage, name)
-    latest = _target(storage, LATEST)
+    latest = _latest_target(storage)
     _rclone(
         storage,
         commands,
