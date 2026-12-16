@@ -881,9 +881,9 @@ def copy_what_runs_moved(
     read, and it is removed when the calls end, also when one fails or
     raises. A list that an earlier firing left (a kill can leave one) is
     removed first. The names of the files go into no error. When both calls
-    have passed, every place is looked at once more: a file that a person
-    moved meanwhile is an error, so that the next copy takes it at its new
-    place.
+    have passed, every place is looked at once more: a file that changed
+    place while the copy ran is an error. The copy counts as failed, and the
+    next firing tries it again.
 
     Parameters
     ----------
@@ -942,7 +942,7 @@ def copy_what_runs_moved(
         )
         if not all((sync_folder / place).is_file() for place in places):
             raise UploadError(
-                "A file moved while the copy ran. The next copy takes it."
+                "A file changed place while the copy ran. The copy is tried again."
             )
     except OSError as error:
         raise UploadError(

@@ -25,8 +25,9 @@ from geotech_extract import locks
 from geotech_extract.bot import decide, firing, memory, upload
 from geotech_extract.bot.memory import Firing, Memory, Note, Pending, Version
 from geotech_extract.bot.settings import BotSettings
-from geotech_extract.sync import apply_run
+from geotech_extract.sync import apply_run, model
 from geotech_extract.sync.layout import source_layout
+from geotech_extract.sync.store import Store
 from geotech_extract.times import utc_text
 from tests.bot import site
 from tests.bot.helpers import (
@@ -328,6 +329,7 @@ def test_a_failed_upload_is_taken_up_by_the_next_firing(bench: Bench) -> None:
     assert bench.fire() == 0
     kept = bench.memory()
     assert kept.not_yet_up is None and kept.latest_behind is None
+    assert kept.upload_target is None
     assert kept.last_version is not None and kept.last_version.name == NAME
     dated, latest = bench.versions() / NAME, bench.versions() / "latest"
     assert written_files(dated) == written_files(latest)
@@ -1463,6 +1465,85 @@ def test_missing_manifest_keeps_the_previous_copy_mark(bench: Bench) -> None:
     assert bench.fire() == 0
     assert bench.memory().storage_copy_through is None
     assert bench.memory().storage_copy_tries == 1
+
+
+def test_the_copy_holds_the_sync_lock_shared_under_its_own_name(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = the_runs(bench)[0]
+    with_a_copy(bench, first)
+    layout = source_layout(bench.site.sync, bench.site.config)
+    seen: list[Any] = []
+    real = upload.runs_to_copy
+
+    def spy(*args: Any, **kwargs: Any) -> list[str]:
+        holders = locks.noted_holders(layout.lock)
+        seen.append((locks.held_alone(layout.lock), holders))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(upload, "runs_to_copy", spy)
+    assert bench.fire() == 0
+    assert len(seen) == 1
+    alone, holders = seen[0]
+    # Granted to the spy at once: nobody holds the lock alone, but a reader does.
+    assert alone is None
+    assert holders is not None and [h.holder for h in holders] == ["gex bot copy"]
+
+
+def test_another_holder_alone_at_the_start_of_the_copy_is_a_counted_try(
+    bench: Bench,
+) -> None:
+    with_a_copy(bench, the_runs(bench)[0])
+    layout = source_layout(bench.site.sync, bench.site.config)
+    real = locks.hold
+
+    @contextlib.contextmanager
+    def other_first(path: Path, *, shared: bool, holder: str) -> Any:
+        if holder != "gex bot copy":
+            with real(path, shared=shared, holder=holder):
+                yield
+            return
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(real(path, shared=False, holder="a made-up command"))
+            stack.enter_context(real(path, shared=shared, holder=holder))
+            yield
+
+    with unittest.mock.patch.object(firing.locks, "hold", other_first):
+        assert bench.fire() == 0
+    kept = bench.memory()
+    assert kept.storage_copy_tries == 1 and kept.storage_copy_through is None
+    assert "The sync is busy or needs attention." in last_firing(bench).did
+    assert bench.note() is None
+    assert not [c for c in bench.commands.calls if is_a_copy_call(c)]
+    assert layout.lock.exists()
+
+
+def test_a_run_unfinished_at_its_apply_is_a_counted_try_of_the_copy(
+    bench: Bench,
+) -> None:
+    with_a_copy(bench, the_runs(bench)[0])
+    layout = source_layout(bench.site.sync, bench.site.config)
+    real = firing.refuse_half_applied
+
+    def leave_one_half_applied_then_look(found: Any) -> None:
+        # The sync's own runs are over by now: only the copy looks from here.
+        with Store(layout.store) as store:
+            half = store.begin_run(
+                model.KIND_RUN, "1.0.0", "2026-12-30T01:00:00Z", types=("BH",)
+            )
+            store.set_phase(half.run_id, model.APPLY)
+        real(found)
+
+    with unittest.mock.patch.object(
+        firing, "refuse_half_applied", leave_one_half_applied_then_look
+    ):
+        # A later step of the firing meets the unfinished run too, so the
+        # status is not the point here: the copy is.
+        bench.fire()
+    kept = bench.memory()
+    assert kept.storage_copy_tries == 1 and kept.storage_copy_through is None
+    assert "The sync is busy or needs attention." in last_firing(bench).did
+    assert not [c for c in bench.commands.calls if is_a_copy_call(c)]
 
 
 def test_reader_without_a_note_gets_the_usual_wait(quiet: Bench) -> None:

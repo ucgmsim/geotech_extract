@@ -1689,7 +1689,15 @@ and not write in it, such as a researcher's beside the account that owns
 the folder and runs the sync, holds the lock shared all the same: the lock
 file is opened to read only, and no note is written. A `gex sync run` is
 refused while it holds it, as beside any reader; its refusal then names a
-process that left no note. Where the lock file is not there and this
+process that left no note. The bot of the sync (`gex bot`) holds
+the sync's lock shared too, under the holder's name "gex bot copy", while it
+copies files of the mirror and the archive to the storage: other readers can
+work, and a `gex sync run` that you give by hand is refused until the copy
+ends. Before it gives a run, the bot also tries the lock alone for an instant
+(the function `in_use` of the package's lock module), because a reader that cannot write a note is not listed by
+`gex sync status`; a command that asks for the lock in that very instant is
+refused, and its refusal then names a process that left no note. Where the
+lock file is not there and this
 account cannot make it, the step is refused in one line: the account that
 owns the folder makes it with any `gex index` or `gex sync run` there
 (where the folder is on a file system mounted to be read only, the line

@@ -44,6 +44,7 @@ files = ["curated.db", "site_context.db", "vs30_estimates.db"]
 # not be the folder of the versions, nor inside it.
 # mirror_copy = "<remote>:<folder of the copy>"
 # The name of the last run of the sync whose moves are already in that copy on
-# the day of the set-up: a folder of <data folder>/nzgd/state/runs/. Find it
-# with gex sync status.
+# the day of the set-up. It must be a run that ended as done: the key
+# last_done.name of gex sync status --json. The bot refuses any other name at
+# each firing.
 # mirror_copy_through = "<name of a run>"

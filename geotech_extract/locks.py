@@ -15,8 +15,12 @@ Where it sits in a run: ``gex sync run`` and ``gex sync verify``, with
 ``cli.py::_holding_the_catalogs_read``; both use
 ``sync/reading.py::hold_for_reading``). ``gex build-db`` and
 ``gex restore-registry`` hold the lock of the registry of ids alone
-(``registry_place.holding_the_registry``). ``gex sync status`` only looks,
-with :func:`held_alone` and :func:`noted_holders`. This file calls the
+(``registry_place.holding_the_registry``). The bot holds the sync's lock
+shared, under the name ``gex bot copy``, while it copies files to the storage
+(``bot/firing.py``); other readers can work, and a ``gex sync run`` given by
+hand is refused until the copy ends. ``gex sync status`` only looks, with
+:func:`held_alone` and :func:`noted_holders`. The bot also asks :func:`in_use`
+before it gives a run: see there. This file calls the
 standard library, ``fileio.atomic_path`` and ``times.utc_text``.
 
 When you would change it: rarely. A new command that reads a sync's mirror
@@ -211,8 +215,13 @@ def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None
 def in_use(path: Path) -> bool:
     """Check for a holder, including a reader unable to leave a note.
 
-    The bot tries the lock alone for an instant. It releases it before
-    asking the sync to run. The sync still takes its own lock.
+    Try the lock alone, without waiting, and let it go at once. The bot uses
+    this where ``gex sync status`` lists no reader: a reader that cannot
+    write a note (an account with no right to write there) is then still
+    found. The sync takes its own lock when it runs.
+
+    A command that asks for the lock in that very instant is refused, and
+    the words of its refusal then say ``a process that left no note``.
 
     Parameters
     ----------

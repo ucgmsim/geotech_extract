@@ -830,6 +830,39 @@ def test_a_move_held_back_was_never_made(tmp_path: Path) -> None:
     assert upload.what_runs_moved(tmp_path, [run]) == []
 
 
+def _make_files(folder: Path, *places: str) -> None:
+    for place in places:
+        (folder / place).parent.mkdir(parents=True, exist_ok=True)
+        (folder / place).write_text("made up")
+
+
+def test_a_swap_in_one_run_keeps_both_places(tmp_path: Path) -> None:
+    run = record_run(
+        tmp_path,
+        1,
+        [
+            model.Action(model.RENAME, 1, "f1", "mirror/1/a", "mirror/1/b", "swap"),
+            model.Action(model.RENAME, 1, "f2", "mirror/1/b", "mirror/1/a", "swap"),
+        ],
+    )
+    _make_files(tmp_path, "mirror/1/a", "mirror/1/b")
+    assert upload.what_runs_moved(tmp_path, [run]) == ["mirror/1/a", "mirror/1/b"]
+
+
+@pytest.mark.parametrize("fetch_first", [True, False])
+def test_an_archive_and_a_fetch_of_one_place_in_one_run_keep_the_new_file(
+    tmp_path: Path, fetch_first: bool
+) -> None:
+    fetch = model.Action(model.FETCH, 1, "f1", None, "mirror/1/x", "changed")
+    archive = model.Action(model.ARCHIVE, 1, "f1", "mirror/1/x", None, "changed")
+    run = record_run(tmp_path, 1, [fetch, archive] if fetch_first else [archive, fetch])
+    kept = f"archive/{run}/1/x"
+    _make_files(tmp_path, "mirror/1/x", kept, f"archive/{run}/{MANIFEST}")
+    assert upload.what_runs_moved(tmp_path, [run]) == sorted(
+        ["mirror/1/x", kept, f"archive/{run}/{MANIFEST}"]
+    )
+
+
 def test_a_file_that_a_later_run_renamed_is_listed_at_its_new_place_only(
     tmp_path: Path,
 ) -> None:
@@ -1006,7 +1039,8 @@ def test_a_file_that_moved_while_the_copy_ran_is_an_error_and_names_no_file(
             MovesAfterCheck(),
         )
     words = str(caught.value)
-    assert "moved while the copy ran" in words and "secret" not in words
+    assert "changed place while the copy ran" in words
+    assert "tried again" in words and "secret" not in words
     assert list((tmp_path / "bot").iterdir()) == []
 
 

@@ -16,7 +16,13 @@ The order of one firing, as :func:`fire` does it:
    line on standard error and end with status 1. Nothing is written.
 3. If the note is there, count the firing, write the memory and end with
    status 1. No command is given, not even the status.
-4. The sync (:meth:`_Firing._sync`). Read the status; keep the wait that NZGD
+4. Where a version or ``latest`` is not yet up, check that the settings of
+   the storage give the hash that the memory saved when that work began
+   (``upload_target``). If they do not, or no storage is set, ask for a
+   person at once. Nothing is read or written on the storage.
+   The sync (:meth:`_Firing._sync`). Read the status; where it lists no
+   reader and no writer, try the sync's lock for an instant, so that a
+   reader that left no note is found (it counts as a holder); keep the wait that NZGD
    asked for in the memory; ask ``decide.before_a_run``. A holder of the
    sync's lock: sleep and ask again, up to ``tries_for_a_holder`` times.
    A run is given, the status read again, and ``decide.after_a_run`` asked.
