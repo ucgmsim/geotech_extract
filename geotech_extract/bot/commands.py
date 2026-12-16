@@ -1,0 +1,544 @@
+"""The commands the bot gives, and the one rule about the API key.
+
+Every command that the bot gives to the world goes through this module: a
+``gex`` command, ``rclone``, ``git``, the clock, the free disk and the
+sleep. The bot's logic asks :class:`Commands`; only :class:`RealCommands`
+starts child processes. A test gives the logic another form of it.
+
+The rule: only the sync run gets the API key of NZGD. The steps of a build
+read files that anyone can upload to NZGD, with libraries for PDF and
+spreadsheets. If one of them were made to run code, that code must not find
+the key. So every child has an environment without it, and only
+:meth:`RealCommands.sync_run` adds it. The steps cannot be given the
+options in ``REFUSED_OPTIONS``: a person gives those, never the bot.
+
+When you would change it: a new step of a build is a name in ``STEPS``.
+A new kind of command is a new method of :class:`Commands` and of
+:class:`RealCommands`. Do not let any other method add the key.
+"""
+
+import contextlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Generator, MutableMapping, Sequence
+from pathlib import Path
+from types import FrameType
+from typing import Any, Protocol
+
+from geotech_extract.bot.settings import BotSettings
+from geotech_extract.sync.common import KEY_VARIABLE
+from geotech_extract.times import utc_text
+
+STEPS = (
+    "init",
+    "index",
+    "extract",
+    "build-db",
+    "curate",
+    "summary",
+    "vs30",
+    "combine",
+)
+"""The ``gex`` commands that the bot may give as a step of a build."""
+
+REFUSED_OPTIONS = (
+    "--allow-large-plan",
+    "--abandon",
+    "--first-build",
+    "--allow-mass-retirement",
+)
+"""Options that only a person may give. :meth:`RealCommands.step` refuses them."""
+
+_NOT_THERE = 127
+_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+
+def take_the_key(environ: MutableMapping[str, str]) -> str | None:
+    """Remove the API key from a mapping of the environment, and give it.
+
+    ``gex bot run`` calls this on ``os.environ`` as its first act, so that
+    no later child can inherit the key by chance.
+
+    Parameters
+    ----------
+    environ : MutableMapping[str, str]
+        The environment. It loses the variable of the key.
+
+    Returns
+    -------
+    str or None
+        The key, or None if it was not set.
+    """
+    return environ.pop(KEY_VARIABLE, None)
+
+
+class Commands(Protocol):
+    """What the bot's logic may ask of the world."""
+
+    @property
+    def told_to_stop(self) -> bool:
+        """Whether the bot was told to stop (SIGTERM, SIGINT or SIGHUP).
+
+        Returns
+        -------
+        bool
+            True once told.
+        """
+        ...
+
+    def status(self) -> dict[str, Any]:
+        """Give the status of the sync, as ``gex sync status --json`` prints it.
+
+        Returns
+        -------
+        dict[str, Any]
+            The JSON object.
+        """
+        ...
+
+    def sync_run(self) -> int:
+        """Run ``gex sync run``, the only command that gets the key.
+
+        Returns
+        -------
+        int
+            The exit status.
+        """
+        ...
+
+    def step(self, name: str, workspace: Path, *options: str) -> int:
+        """Run one step of a build.
+
+        Parameters
+        ----------
+        name : str
+            A name in ``STEPS``.
+        workspace : Path
+            The workspace of the build.
+        *options : str
+            Options for the step.
+
+        Returns
+        -------
+        int
+            The exit status.
+        """
+        ...
+
+    def output(self, name: str, *arguments: str) -> tuple[int, str]:
+        """Run a ``gex`` command.
+
+        Parameters
+        ----------
+        name : str
+            The command, for example ``compare``.
+        *arguments : str
+            Its arguments.
+
+        Returns
+        -------
+        tuple[int, str]
+            The exit status and the standard output.
+        """
+        ...
+
+    def outside(self, program: str, *arguments: str) -> tuple[int, str]:
+        """Run another program.
+
+        Parameters
+        ----------
+        program : str
+            The program, for example ``rclone``.
+        *arguments : str
+            Its arguments.
+
+        Returns
+        -------
+        tuple[int, str]
+            The exit status and the standard output.
+        """
+        ...
+
+    def free_bytes(self, folder: Path) -> int:
+        """Give the free bytes of the disk that holds a folder.
+
+        Parameters
+        ----------
+        folder : Path
+            A folder on the disk.
+
+        Returns
+        -------
+        int
+            The free bytes.
+        """
+        ...
+
+    def now(self) -> float:
+        """Give the time, in seconds since the epoch.
+
+        Returns
+        -------
+        float
+            The time.
+        """
+        ...
+
+    def sleep(self, seconds: float) -> None:
+        """Wait; return early if the bot is told to stop.
+
+        Parameters
+        ----------
+        seconds : float
+            How long to wait.
+        """
+        ...
+
+
+class RealCommands:
+    """The commands, started as child processes with no shell.
+
+    Parameters
+    ----------
+    settings : BotSettings
+        The settings of the bot; the workspace of the sync is read from it.
+    key : str or None
+        The API key. Only :meth:`sync_run` gives it to a child.
+    log : Path
+        The log file of the firing. Its folder must exist.
+    gex : Sequence[str] or None
+        The start of every ``gex`` command line. None means this Python
+        with ``-m geotech_extract``. A test gives its own script.
+    """
+
+    def __init__(
+        self,
+        settings: BotSettings,
+        *,
+        key: str | None,
+        log: Path,
+        gex: Sequence[str] | None = None,
+    ) -> None:
+        """Keep the settings, the key, the log and the start of a gex line.
+
+        Parameters
+        ----------
+        settings : BotSettings
+            The settings of the bot; the workspace of the sync is read from it.
+        key : str or None
+            The API key. Only :meth:`sync_run` gives it to a child.
+        log : Path
+            The log file of the firing. Its folder must exist. Each child adds
+            its lines to it.
+        gex : Sequence[str] or None
+            The start of every ``gex`` command line. None means this Python
+            with ``-m geotech_extract``. A test gives its own script.
+        """
+        self._settings = settings
+        self._key = key
+        self._log = log
+        self._gex = (
+            list(gex) if gex is not None else [sys.executable, "-m", "geotech_extract"]
+        )
+        self._lock = threading.RLock()
+        self._child: subprocess.Popen[str] | None = None
+        self._stop = threading.Event()
+
+    def __repr__(self) -> str:
+        """Show the class and the log; never the key.
+
+        Returns
+        -------
+        str
+            The text.
+        """
+        return f"RealCommands(log={str(self._log)!r})"
+
+    @property
+    def told_to_stop(self) -> bool:
+        """Whether :meth:`stop` was called.
+
+        Returns
+        -------
+        bool
+            True once told.
+        """
+        return self._stop.is_set()
+
+    def stop(self, signum: int) -> None:
+        """Note that the bot is told to stop, and pass the signal to the child.
+
+        A waiting call goes on waiting for its child and gives its exit
+        status as usual: the bot never leaves a child behind.
+
+        Parameters
+        ----------
+        signum : int
+            The signal that came.
+        """
+        with self._lock:
+            self._stop.set()
+            child = self._child
+            if child is not None and child.poll() is None:
+                with contextlib.suppress(ProcessLookupError):
+                    child.send_signal(signum)
+
+    def status(self) -> dict[str, Any]:
+        """Give the status of the sync, read by a child without the key.
+
+        Returns
+        -------
+        dict[str, Any]
+            The JSON object that ``gex sync status --json`` prints, also
+            when it exits with 1 (the object then holds ``error``). If the
+            output is not one JSON object: an object whose ``error`` has
+            the kind ``not_json``.
+        """
+        argv = [
+            *self._gex,
+            "sync",
+            "status",
+            str(self._settings.sync_workspace),
+            "--json",
+        ]
+        _, text = self._start(argv, with_key=False, capture=True)
+        try:
+            found = json.loads(text)
+        except ValueError:
+            words = "The output of gex sync status was not JSON."
+        else:
+            if isinstance(found, dict):
+                return found
+            words = "The output of gex sync status was JSON, but not one object."
+        return {"format": None, "error": {"kind": "not_json", "words": words}}
+
+    def sync_run(self) -> int:
+        """Run ``gex sync run`` on the sync's workspace, with the key.
+
+        Returns
+        -------
+        int
+            The exit status.
+        """
+        argv = [*self._gex, "sync", "run", str(self._settings.sync_workspace)]
+        return self._start(argv, with_key=True, capture=False)[0]
+
+    def step(self, name: str, workspace: Path, *options: str) -> int:
+        """Run one step of a build, with no key.
+
+        Parameters
+        ----------
+        name : str
+            A name in ``STEPS``.
+        workspace : Path
+            The workspace of the build.
+        *options : str
+            Options for the step.
+
+        Returns
+        -------
+        int
+            The exit status.
+
+        Raises
+        ------
+        ValueError
+            If ``name`` is not in ``STEPS``, or an option is one of
+            ``REFUSED_OPTIONS`` (also as ``option=value``). Nothing is
+            started then.
+        """
+        if name not in STEPS:
+            raise ValueError(f"The bot may not give the step {name!r}.")
+        for option in options:
+            if option.split("=", 1)[0] in REFUSED_OPTIONS:
+                raise ValueError(f"The bot may not give the option {option!r}.")
+        argv = [*self._gex, name, str(workspace), *options]
+        return self._start(argv, with_key=False, capture=False)[0]
+
+    def output(self, name: str, *arguments: str) -> tuple[int, str]:
+        """Run a ``gex`` command with no key, and give its standard output.
+
+        Parameters
+        ----------
+        name : str
+            The command, for example ``compare`` or ``--version``.
+        *arguments : str
+            Its arguments.
+
+        Returns
+        -------
+        tuple[int, str]
+            The exit status and the standard output.
+        """
+        argv = [*self._gex, name, *arguments]
+        return self._start(argv, with_key=False, capture=True)
+
+    def outside(self, program: str, *arguments: str) -> tuple[int, str]:
+        """Run another program, found on ``PATH``, with no key.
+
+        Parameters
+        ----------
+        program : str
+            The program, for example ``rclone``.
+        *arguments : str
+            Its arguments.
+
+        Returns
+        -------
+        tuple[int, str]
+            The exit status and the standard output. A program that is not
+            there gives 127 and an empty text.
+        """
+        return self._start([program, *arguments], with_key=False, capture=True)
+
+    def free_bytes(self, folder: Path) -> int:
+        """Give the free bytes of the disk that holds a folder.
+
+        Parameters
+        ----------
+        folder : Path
+            A folder on the disk.
+
+        Returns
+        -------
+        int
+            The free bytes.
+        """
+        return shutil.disk_usage(folder).free
+
+    def now(self) -> float:
+        """Give the time, in seconds since the epoch.
+
+        Returns
+        -------
+        float
+            The time.
+        """
+        return time.time()
+
+    def sleep(self, seconds: float) -> None:
+        """Wait ``seconds``; return at once, or early, if told to stop.
+
+        Parameters
+        ----------
+        seconds : float
+            How long to wait.
+        """
+        self._stop.wait(seconds)
+
+    def _environment(self, with_key: bool) -> dict[str, str]:
+        """Copy the environment without any API key, and add it if asked.
+
+        Parameters
+        ----------
+        with_key : bool
+            Add the key (if there is one).
+
+        Returns
+        -------
+        dict[str, str]
+            The environment for one child.
+        """
+        env = {
+            name: value
+            for name, value in os.environ.items()
+            if name.upper() != KEY_VARIABLE
+        }
+        if with_key and self._key is not None:
+            env[KEY_VARIABLE] = self._key
+        return env
+
+    def _start(
+        self, argv: list[str], *, with_key: bool, capture: bool
+    ) -> tuple[int, str]:
+        """Start a child, wait for it and log it.
+
+        Parameters
+        ----------
+        argv : list[str]
+            The command line.
+        with_key : bool
+            Give the child the key.
+        capture : bool
+            Keep the standard output. If not, it goes to the log only.
+
+        Returns
+        -------
+        tuple[int, str]
+            The exit status and the standard output (empty if not kept).
+        """
+        env = self._environment(with_key)
+        with self._log.open("a") as log:
+            log.write(f"--- {utc_text(self.now())} {' '.join(argv)} ---\n")
+            log.flush()
+            with self._lock:
+                try:
+                    child = subprocess.Popen(
+                        argv,
+                        env=env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE if capture else log,
+                        stderr=log,
+                        text=True,
+                    )
+                except FileNotFoundError:
+                    log.write(f"The program {argv[0]!r} is not there.\n")
+                    return _NOT_THERE, ""
+                self._child = child
+            try:
+                text, _ = child.communicate()
+            finally:
+                with self._lock:
+                    self._child = None
+            text = text or ""
+            if capture:
+                log.write(text)
+        return child.returncode, text
+
+
+@contextlib.contextmanager
+def handling_signals(commands: RealCommands) -> Generator[None]:
+    """Make SIGTERM, SIGINT and SIGHUP call ``commands.stop``.
+
+    A signal that was ignored when the block began stays ignored. On
+    leaving, the handlers that were there before are put back. Call it in
+    the main thread: Python sets handlers there only.
+
+    Parameters
+    ----------
+    commands : RealCommands
+        The commands to tell.
+
+    Yields
+    ------
+    None
+        Nothing; the handlers are in place inside the block.
+    """
+
+    def handler(signum: int, frame: FrameType | None) -> None:
+        """Tell the commands which signal came.
+
+        Parameters
+        ----------
+        signum : int
+            The signal.
+        frame : FrameType or None
+            Not used.
+        """
+        commands.stop(signum)
+
+    before = {number: signal.getsignal(number) for number in _SIGNALS}
+    try:
+        for number, old in before.items():
+            if old != signal.SIG_IGN:
+                signal.signal(number, handler)
+        yield
+    finally:
+        for number, old in before.items():
+            signal.signal(number, old)
