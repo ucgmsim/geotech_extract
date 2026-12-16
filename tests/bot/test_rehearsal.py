@@ -181,3 +181,28 @@ def test_the_rehearsal_has_one_clock_the_real_one(folder: Path) -> None:
     the_site = rehearsal.site.Site(folder, *rehearsal.site.made_up_nzgd(folder))
     commands, _ = rehearsal.commands_for(_loaded(folder), the_site, folder / "x.log")
     assert abs(commands.now() - time.time()) < 5
+
+
+def test_the_rehearsal_refuses_a_bot_toml_that_names_another_rclone(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = folder / "bot" / "bot.toml"
+    text = path.read_text(encoding="utf-8")
+    program = str(folder / "bot" / "fake-rclone")
+    assert program in text
+    path.write_text(text.replace(program, "/usr/bin/rclone"), encoding="utf-8")
+    assert rehearsal.main(["run", str(path)]) == 2
+    assert "never runs on real data" in capsys.readouterr().err
+
+
+def test_the_rehearsal_refuses_a_bot_toml_whose_versions_are_not_the_made_up_ones(
+    folder: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = folder / "bot" / "bot.toml"
+    text = path.read_text(encoding="utf-8")
+    assert '"made-up:versions"' in text
+    path.write_text(
+        text.replace('"made-up:versions"', '"some:place"'), encoding="utf-8"
+    )
+    assert rehearsal.main(["run", str(path)]) == 2
+    assert "never runs on real data" in capsys.readouterr().err

@@ -76,6 +76,8 @@ MARKER_TEXT = (
 )
 CHANGED = "practice-nzgd-changed.txt"
 """The file that says that the made-up NZGD was changed by an earlier ``run``."""
+VERSIONS = "made-up:versions"
+"""The remote of the made-up storage, in ``[storage]``."""
 PROGRAM = "fake-rclone"
 """The made-up ``rclone``, in the bot's folder."""
 
@@ -185,7 +187,7 @@ def _bot_toml(folder: Path, program: Path) -> str:
             "[storage]",
             "# The made-up rclone: a folder of this computer stands for the storage.",
             f"rclone = {text(program)}",
-            'versions = "made-up:versions"',
+            f"versions = {text(VERSIONS)}",
             "",
         ]
     )
@@ -237,7 +239,8 @@ def made_here(bot_toml: Path) -> Path | None:
     The folder is one when the folder of ``bot.toml`` holds the marker that
     ``make`` wrote (a file itself, not a link, with the words of
     :data:`MARKER_TEXT`), and the sync of ``bot.toml`` is the practice sync
-    of that rehearsal (``tests/sync/practice.py::made_here``). So this
+    of that rehearsal (``tests/sync/practice.py::made_here``), and its ``[storage]`` names the
+    made-up ``rclone`` that ``make`` wrote and the made-up remote. So this
     command never runs on real data.
 
     Parameters
@@ -263,6 +266,12 @@ def made_here(bot_toml: Path) -> Path | None:
     except (OSError, UnicodeDecodeError, ConfigError):
         return None
     if loaded.sync_workspace.resolve() != (folder / "workspace").resolve():
+        return None
+    # The storage must be the made-up one that ``make`` wrote: never a real rclone.
+    storage = loaded.storage
+    if storage is None or storage.versions != VERSIONS:
+        return None
+    if Path(storage.rclone) != folder / "bot" / PROGRAM:
         return None
     return folder
 

@@ -2160,9 +2160,10 @@ bot's own folder. They take no other option, but `--json` of `gex bot status`.
   firing takes it up). Exit status 1: a person is needed (the note is there, or the
   firing wrote it), or `bot.toml` or the memory cannot be read, with one line
   `Error: ...` in the last two cases. Exit status 1 is also what an error that
-  the bot does not know gives: the log then holds a traceback, no note is
-  written, and the next firing runs again; look in `log/` to find out why the
-  bot stopped. Exit status 143: the bot was told to
+  the bot does not know gives: no note is written, and the next firing runs
+  again. The traceback of a step (a child that the bot started) is in the log
+  of the firing, in `log/`; the traceback of the bot itself is in the journal of
+  its service (`journalctl -u gex-bot.service`). Exit status 143: the bot was told to
   stop (SIGTERM, SIGINT or SIGHUP); the firing ended after the child that
   runs, and wrote no note.
 - `gex bot status` says how the bot stands: whether it waits for a person,
