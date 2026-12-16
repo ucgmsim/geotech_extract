@@ -534,8 +534,9 @@ section).
 ### The version is on the storage already
 
 **What the bot saw.** The bot built a version, and a folder of that version's
-name was on the storage before the bot wrote anything there. The bot wrote
-nothing into it. The build's folder is marked with the file
+name was on the storage before the bot wrote anything there. A name that
+differs only in capitals counts as the same name, also on a storage that
+tells the two apart. The bot wrote nothing into it. The build's folder is marked with the file
 `NOT_TO_BE_USED.txt`.
 
 **What it means.** The bot never writes into a dated folder that it did not

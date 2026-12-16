@@ -493,7 +493,8 @@ def check_dated(staged: Path, name: str, storage: Storage, commands: Commands) -
 def refuse_if_there(name: str, storage: Storage, commands: Commands) -> None:
     """Refuse a version whose dated folder is on the storage already.
 
-    This is the one look "is the folder there". It writes nothing.
+    This is the one look "is the folder there". It writes nothing. A name that
+    differs only in capitals counts as the same folder.
 
     Parameters
     ----------
@@ -523,7 +524,8 @@ def refuse_if_there(name: str, storage: Storage, commands: Commands) -> None:
         "1",
         storage.versions.rstrip("/") + "/",
     )
-    if f"{name}/" in listed.splitlines():
+    # Some storages show a name with its capitals but treat both spellings as one.
+    if f"{name}/".casefold() in listed.casefold().splitlines():
         raise VersionIsThereError(
             f"The version {name} is there already on the storage, maybe half "
             "copied by an earlier run that failed; nothing was written. "

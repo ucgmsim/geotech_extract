@@ -54,7 +54,8 @@ numbers of a version say what a release means for you:
   the tests on the made-up NZGD (`tests/sync/test_status.py`, `tests/sync/test_verify.py`).
 - The bot, as it is built for the first release, in short. It asks for a person, with a page of
   `docs/the-bot.md` to read, in two more cases: a folder of the version's name was on the storage
-  before the bot wrote anything there (it writes nothing into it, marks the build, and a person
+  before the bot wrote anything there (a name that differs only in capitals counts as the same;
+  it writes nothing into it, marks the build, and a person
   looks), and an error that the program does not expect (the note names the error's class only, and
   the same error goes on to the journal of the service). The first upload of a version and the
   take-up of one that is not yet up are one method: the bot looks first, saves that it began, and

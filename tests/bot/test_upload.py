@@ -585,6 +585,16 @@ def test_refuse_if_there_refuses_a_folder_that_is_there_with_its_own_error(
     assert lsf_calls(world) == ["lsf"]
 
 
+def test_a_dated_folder_with_different_capitals_stops_the_first_upload(
+    tmp_path: Path, world: Path, storage: Storage
+) -> None:
+    """On some storage the two names can point to the same folder."""
+    (world / "versions" / NAME.upper()).mkdir()
+    with pytest.raises(upload.VersionIsThereError):
+        put(storage, staged_folder(tmp_path), NAME)
+    assert lsf_calls(world) == ["lsf"]
+
+
 def test_refuse_if_there_with_a_listing_that_fails_is_a_plain_upload_error(
     world: Path, storage: Storage
 ) -> None:
