@@ -1,0 +1,87 @@
+"""What the bot may say to people: the words of ``gex`` that are safe to show.
+
+When the bot stops for a person, it writes a note with the words that ``gex``
+gave. Those words can name a file of the mirror, and the file names of the
+mirror can hold names and addresses of people. The note can be read by more
+people than the mirror. So a line that names a file under the mirror, the
+archive or staging is kept back, and the note says only that a line was kept
+back. The log, which fewer people read, keeps the whole text.
+
+The check is on the text alone. No file is read, and no path is checked.
+A line that names only the sync's own folders (``state``, the lock, the
+``report.txt`` of a run, or the mirror folder itself) is kept: a person needs
+those words to find the trouble.
+
+When you would change it: a new folder of the sync that holds files of NZGD
+is a new name in ``_PATH_OF_THE_MIRROR``.
+"""
+
+import re
+
+from geotech_extract.bot.decide import Decision
+from geotech_extract.credentials import redact
+
+KEPT_BACK = "(a line that names a file of the mirror is kept back: see the log)"
+"""The one line that stands in the place of lines that name files."""
+
+MAX_LINES = 20
+"""The most lines of a text, the line about left-out lines included."""
+
+MAX_CHARS = 300
+"""The most characters of a line."""
+
+# It matches a path under a folder of the sync that holds files of NZGD: the
+# name `mirror`, `archive` or `staging` as a whole name (not the end of
+# another name, such as `my_archive`), then `/`, then at least one more
+# character that is not a space. The path may be relative or full.
+_PATH_OF_THE_MIRROR = re.compile(r"(?<![\w.-])(?:mirror|archive|staging)/\S")
+
+
+def safe(text: str) -> str:
+    """Give the words of ``gex`` in a form that people may read.
+
+    Parameters
+    ----------
+    text : str
+        The words that ``gex`` gave. They may name files, or hold a secret.
+
+    Returns
+    -------
+    str
+        The text where each line that names a file under the mirror, the
+        archive or staging is replaced by `KEPT_BACK` (once for lines in a
+        row), where secrets are removed, and that has at most `MAX_LINES`
+        lines of at most `MAX_CHARS` characters. If lines are left out, the
+        last line says how many.
+    """
+    lines: list[str] = []
+    for line in text.splitlines():
+        if _PATH_OF_THE_MIRROR.search(line):
+            line = KEPT_BACK
+            if lines and lines[-1] == KEPT_BACK:
+                continue
+        lines.append(line)
+    lines = redact("\n".join(lines)).splitlines()
+    if len(lines) > MAX_LINES:
+        left_out = len(lines) - (MAX_LINES - 1)
+        lines = lines[: MAX_LINES - 1]
+        lines.append(f"... and {left_out} more lines: see the log")
+    return "\n".join(line[:MAX_CHARS] for line in lines)
+
+
+def line_for(decision: Decision) -> str:
+    """Give a decision as one line for people.
+
+    Parameters
+    ----------
+    decision : Decision
+        What the bot decided.
+
+    Returns
+    -------
+    str
+        ``<act>: <why>`` on one line (each run of white space made one
+        space), cut to `MAX_CHARS` characters.
+    """
+    line = " ".join(f"{decision.act.value}: {decision.why}".split())
+    return line[:MAX_CHARS]
