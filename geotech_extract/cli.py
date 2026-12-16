@@ -35,9 +35,12 @@ build is left out on purpose and keeps its traceback: the section on a
 """
 
 import contextlib
+import dataclasses
 import enum
 import functools
+import getpass
 import json
+import os
 import re
 import shlex
 import signal
@@ -46,30 +49,37 @@ import sys
 import time
 import traceback
 from collections.abc import Callable, Generator
+from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType, TracebackType
-from typing import Annotated, NoReturn
+from typing import Annotated, Any, NoReturn
 
 import typer
 
 import geotech_extract
 from geotech_extract import compare_outputs, pipeline, statements
+from geotech_extract.bot import commands as bot_commands
+from geotech_extract.bot import firing as bot_firing
+from geotech_extract.bot import memory as bot_memory
+from geotech_extract.bot import settings as bot_settings
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.errors import PipelineError
 from geotech_extract.fileio import atomic_path
 from geotech_extract.inputs import InputError
-from geotech_extract.locks import LockHeldError
+from geotech_extract.locks import LockHeldError, hold
 from geotech_extract.logs import configure_logging, say
 from geotech_extract.parameters import vs30_parameters
 from geotech_extract.sync import reading
 from geotech_extract.sync import run as sync_run
 from geotech_extract.sync import status as sync_status
 from geotech_extract.sync import verify as sync_verify
+from geotech_extract.sync.common import KEY_VARIABLE
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import made_private
 from geotech_extract.sync.store import StoreError
 from geotech_extract.sync.transport import TransportError
+from geotech_extract.times import utc_text
 from geotech_extract.workspace import Workspace, WorkspaceLockedError
 
 _SUMMARY = "Extract, standardise and curate geotechnical investigation data."
@@ -1114,6 +1124,382 @@ def sync_status_command(
             return
         for line in sync_status.status_lines(status):
             say(line)
+
+
+bot_app = typer.Typer(
+    no_args_is_help=True,
+    add_completion=False,
+    help="The bot: a program that a timer starts once a week. It runs the sync, "
+    "and builds and puts up a new version of the databases when one is due. When "
+    "it cannot go on safely it writes a note and stops until a person gives gex "
+    "bot resume. gex bot run is the bot's one firing, gex bot status says how the "
+    "bot stands, and gex bot resume takes the note away once a person has looked.",
+    pretty_exceptions_enable=False,
+)
+app.add_typer(bot_app, name="bot")
+
+BOT_TOML = "bot.toml"
+"""The name of the bot's settings file."""
+
+BotTomlArgument = Annotated[
+    Path,
+    typer.Argument(
+        help=f"The settings file of the bot, {BOT_TOML}, which lies in the bot's "
+        "own folder."
+    ),
+]
+
+BOT_KEY_FILE = Path("secret") / "nzgd.env"
+"""Where the bot's unit keeps the API key, under the bot's folder."""
+
+
+def _bot_settings(bot_toml: Path) -> bot_settings.BotSettings:
+    """Read ``bot.toml``, or end the command with one line and status 1.
+
+    Parameters
+    ----------
+    bot_toml : Path
+        The settings file.
+
+    Returns
+    -------
+    bot_settings.BotSettings
+        The settings.
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after one line ``Error: ...``, if the file cannot be
+        used.
+    """
+    try:
+        return bot_settings.load(bot_toml)
+    except ConfigError as error:
+        _fail(error)
+
+
+def _bot_memory(
+    settings: bot_settings.BotSettings,
+) -> tuple[bot_memory.Memory, bot_memory.Note | None]:
+    """Read the memory and the note of the bot, or end with one line and status 1.
+
+    Parameters
+    ----------
+    settings : bot_settings.BotSettings
+        The settings of the bot.
+
+    Returns
+    -------
+    tuple[bot_memory.Memory, bot_memory.Note or None]
+        The memory, and the note if there is one.
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after one line ``Error: ...``, if either cannot be read.
+    """
+    try:
+        return (
+            bot_memory.read(settings.folder),
+            bot_memory.needs_a_person(settings.folder),
+        )
+    except bot_memory.BotMemoryError as error:
+        _fail(error)
+
+
+@bot_app.command(
+    "run",
+    short_help="Do one firing of the bot: the sync, and a build when one is due.",
+    help="Do one firing of the bot, as the timer does. It holds the bot's lock "
+    "(a firing that works now makes this one end quietly with status 0), reads "
+    "what the bot remembers, and asks gex sync status. It gives gex sync run when "
+    "the rules say so, and after a run that ended as done, builds and puts up a "
+    "new version of the databases if one is due. It takes the API key from the "
+    "environment variable NZGD_API_KEY before anything else, and gives it to the "
+    "sync run only. It never gives --first-build, --allow-mass-retirement, "
+    "--allow-large-plan or --abandon. When it cannot go on safely it writes the "
+    "note NEEDS_A_PERSON in the bot's folder and ends with status 1; it starts "
+    "nothing again until a person gives gex bot resume. Exit status 0 when the "
+    "firing ended well or quietly, 1 when a person is needed or the settings or "
+    "the memory cannot be read, 143 when the bot was told to stop. The log of the "
+    "firing is log/<its start>.log in the bot's folder.",
+)
+def bot_run_command(bot_toml: BotTomlArgument) -> None:
+    """Do one firing of the bot.
+
+    Parameters
+    ----------
+    bot_toml : Path
+        The settings file of the bot.
+
+    Raises
+    ------
+    typer.Exit
+        With the exit status of the firing: 0, 1 or 143; with status 1 and
+        one line ``Error: ...`` if ``bot.toml`` cannot be used.
+    """
+    # The first act: no child may ever inherit the key by chance.
+    key = bot_commands.take_the_key(os.environ)
+    settings = _bot_settings(bot_toml)
+    log_folder = settings.folder / "log"
+    log_folder.mkdir(exist_ok=True)
+    began = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    real = bot_commands.RealCommands(settings, key=key, log=log_folder / f"{began}.log")
+    with bot_commands.handling_signals(real):
+        status = bot_firing.fire(settings, real)
+    raise typer.Exit(code=status)
+
+
+def _bot_key_file(folder: Path) -> str:
+    """Say whether the key file is there, without opening it.
+
+    Parameters
+    ----------
+    folder : Path
+        The bot's folder.
+
+    Returns
+    -------
+    str
+        ``set`` if the file is there and holds more than the name of the
+        variable and ``=``; ``not set`` if it is not there or holds no more;
+        ``not for you to read`` if this account may not look.
+    """
+    try:
+        size = (folder / BOT_KEY_FILE).stat().st_size
+    except (FileNotFoundError, NotADirectoryError):
+        return "not set"
+    except OSError:
+        return "not for you to read"
+    return "set" if size > len(f"{KEY_VARIABLE}=") else "not set"
+
+
+def _bot_plain(value: Any) -> Any:
+    """Turn a record of the bot's memory into what JSON holds.
+
+    Parameters
+    ----------
+    value : Any
+        A record (a dataclass), or None.
+
+    Returns
+    -------
+    Any
+        None, or a dict where each Path is a text.
+    """
+    if value is None:
+        return None
+    return json.loads(json.dumps(dataclasses.asdict(value), default=str))
+
+
+def _bot_shown(
+    settings: bot_settings.BotSettings,
+    kept: bot_memory.Memory,
+    note: bot_memory.Note | None,
+) -> dict[str, Any]:
+    """Give what ``gex bot status --json`` prints.
+
+    Parameters
+    ----------
+    settings : bot_settings.BotSettings
+        The settings of the bot.
+    kept : bot_memory.Memory
+        What the bot remembers.
+    note : bot_memory.Note or None
+        The note, if there is one.
+
+    Returns
+    -------
+    dict[str, Any]
+        One object with the keys that the README lists. A thing that is not
+        there is None.
+    """
+
+    plain = _bot_plain
+
+    return {
+        "format": 1,
+        "waits_for_a_person": note is not None,
+        "note": plain(note),
+        "last_firing": plain(kept.last_firing),
+        "last_version": plain(kept.last_version),
+        "not_yet_up": plain(kept.not_yet_up),
+        "latest_behind": plain(kept.latest_behind),
+        "wait_until": kept.wait_until,
+        "firings_held": kept.firings_held,
+        "firings_waiting": kept.firings_waiting,
+        "resumed": plain(kept.resumed),
+        "key_file": _bot_key_file(settings.folder),
+    }
+
+
+def _bot_lines(shown: dict[str, Any], toml: Path) -> list[str]:
+    """Write what ``gex bot status`` says, for a person.
+
+    Parameters
+    ----------
+    shown : dict[str, Any]
+        What :func:`_bot_shown` gave.
+    toml : Path
+        The settings file, for the line that says what to give next.
+
+    Returns
+    -------
+    list[str]
+        The lines.
+    """
+    lines = []
+    note = shown["note"]
+    if note is None:
+        lines.append("Waits for a person: no.")
+    else:
+        lines.append(
+            f"Waits for a person: yes, since {note['at']}; "
+            f"{shown['firings_waiting']} firings have passed since."
+        )
+        lines.append(f"  Why: {note['reason']}")
+        lines.append(f"  State of the sync: {note['state'] or 'not read'}")
+        lines.extend(
+            f"  The package said: {line}" for line in note["words"].splitlines()
+        )
+        lines.append(f"  Read: {note['read'] or 'nothing is named'}")
+        lines.append(f"  When you have looked: gex bot resume {toml}")
+    last = shown["last_firing"]
+    if last is None:
+        lines.append("Last firing: none yet.")
+    else:
+        lines.append(
+            f"Last firing: began {last['began']}, ended {last['ended']}, "
+            f"exit status {last['exit_status']}."
+        )
+        lines.append(f"  It did: {last['did']}")
+    up = shown["last_version"]
+    if up is None:
+        lines.append("Last version that is up: none yet.")
+    else:
+        lines.append(
+            f"Last version that is up: {up['name']}, since {up['uploaded_at']}, "
+            f"built in {up['workspace']}."
+        )
+    for key, what in (
+        ("not_yet_up", "A version that is not yet up"),
+        ("latest_behind", "A latest that is behind"),
+    ):
+        owed = shown[key]
+        if owed is not None:
+            lines.append(
+                f"{what}: {owed['name']}, tried {owed['tries']} times and failed."
+            )
+    if shown["wait_until"] is not None:
+        lines.append(f"A wait that NZGD asked for ends: {shown['wait_until']}.")
+    lines.append(
+        f"Firings in a row that another command held the lock: {shown['firings_held']}."
+    )
+    resumed = shown["resumed"]
+    if resumed is not None:
+        lines.append(f"Last gex bot resume: by {resumed['by']}, at {resumed['at']}.")
+    lines.append(f"The key file {BOT_KEY_FILE}: {shown['key_file']}.")
+    return lines
+
+
+@bot_app.command(
+    "status",
+    short_help="Say how the bot stands; writes nothing and needs no key.",
+    help="Say how the bot stands: whether it waits for a person, and why (the "
+    "note's reason, the state of the sync, the words the package said, and the "
+    "page to read); the last firing; the last version that is up; a version that "
+    "is not yet up or a latest that is behind; a wait that NZGD asked for; how "
+    "many firings in a row another command held the lock; who gave the last gex "
+    "bot resume; and whether the key file of the bot is set. It writes nothing, "
+    "starts no child, never opens the key file and never shows the key. With "
+    "--json, one JSON object for a program. Exit status 0 when the settings and "
+    "the memory were read, whatever they say; 1 when they cannot be read.",
+)
+def bot_status_command(
+    bot_toml: BotTomlArgument,
+    as_json: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="Print one JSON object, and nothing else, for a program: the "
+            "README's section on gex bot lists its keys.",
+        ),
+    ] = False,
+) -> None:
+    """Say how the bot stands: no key, no child, nothing written.
+
+    Parameters
+    ----------
+    bot_toml : Path
+        The settings file of the bot.
+    as_json : bool
+        Print the status as one JSON object in place of lines for a person.
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after one line ``Error: ...``, if the settings or the
+        memory cannot be read.
+    """
+    settings = _bot_settings(bot_toml)
+    kept, note = _bot_memory(settings)
+    shown = _bot_shown(settings, kept, note)
+    if as_json:
+        say(json.dumps(shown, indent=1))
+        return
+    for line in _bot_lines(shown, bot_toml):
+        say(line)
+
+
+@bot_app.command(
+    "resume",
+    short_help="Take away the note of the bot, once a person has looked.",
+    help="Take away the note NEEDS_A_PERSON, so that the next firing goes on. "
+    "Give it only after you have read the note, found the cause and mended it: "
+    "the bot never mends anything. It notes who gave it (the account named in "
+    "SUDO_USER, else the account's own name) and when, and sets the counts of "
+    "waiting and held firings to 0. It gives no run and starts no child. It holds "
+    "the bot's lock while it works: while a firing works, it is refused with "
+    "status 1. Where no note is there, it says so and writes nothing.",
+)
+def bot_resume_command(bot_toml: BotTomlArgument) -> None:
+    """Take away the note, and say who did and when.
+
+    Parameters
+    ----------
+    bot_toml : Path
+        The settings file of the bot.
+
+    Raises
+    ------
+    typer.Exit
+        With status 1, after one line ``Error: ...``, if the settings or the
+        memory cannot be read, or a firing holds the bot's lock.
+    """
+    settings = _bot_settings(bot_toml)
+    try:
+        with hold(settings.folder / "lock", shared=False, holder="gex bot resume"):
+            kept, _ = _bot_memory(settings)
+            if not bot_memory.resume(settings.folder):
+                say("There is no note NEEDS_A_PERSON: nothing to take away.")
+                return
+            who = os.environ.get("SUDO_USER") or getpass.getuser()
+            bot_memory.write(
+                settings.folder,
+                dataclasses.replace(
+                    kept,
+                    resumed=bot_memory.Resumed(who, utc_text(time.time())),
+                    firings_waiting=0,
+                    firings_held=0,
+                ),
+            )
+    except LockHeldError as error:
+        _fail(error)
+    say("The note NEEDS_A_PERSON is gone.")
+    say(
+        "The next firing goes on: the timer starts it, or start the bot's "
+        "service by hand with systemctl start."
+    )
 
 
 def _redacting_excepthook(

@@ -2,17 +2,15 @@
 
 Every record is made up (``tests/bot/site.py``). A real build is made once for
 the module (the fixture ``built``); the tests of the checks work on copies of
-its ``databases/`` folder. ``InProcess`` gives the real steps through typer's
-``CliRunner``; a test scripts what ``git``, ``uv`` and ``gex --version`` say,
-and can make a named step fail.
+its ``databases/`` folder. ``InProcess`` (``tests/bot/helpers.py``) gives the real steps.
 """
 
 import json
 import shutil
 import sqlite3
 import stat
-from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,146 +19,27 @@ from typer.testing import CliRunner
 
 from geotech_extract import provenance
 from geotech_extract.bot import build, words
-from geotech_extract.bot.commands import REFUSED_OPTIONS, STEPS, errors_in
-from geotech_extract.bot.settings import BotSettings, Limits
+from geotech_extract.bot.settings import BotSettings
 from geotech_extract.cli import app
 from geotech_extract.db import schema
-from geotech_extract.times import utc_text
 from tests.bot import site
+from tests.bot.helpers import (
+    CLONE,
+    COMMIT,
+    DESCRIBE,
+    FILES,
+    LAST_UPLOAD,
+    LIMITS,
+    STATUS,
+    SYNC_CHECK,
+    TODAY,
+    InProcess,
+    settings_in,
+)
 
 pytestmark = pytest.mark.filterwarnings(
     "ignore:This process .* is multi-threaded:DeprecationWarning"
 )
-
-FILES = (
-    "curated.db",
-    "site_context.db",
-    "vs30_estimates.db",
-    "combined.db",
-    "combined_with_vs30.db",
-)
-TODAY = "2026-12-17"
-CLONE = Path("/made/up/clone")
-STATUS = ("git", "-C", str(CLONE), "status", "--porcelain")
-DESCRIBE = ("git", "-C", str(CLONE), "describe", "--tags", "--exact-match")
-SYNC_CHECK = (
-    "uv",
-    "--directory",
-    str(CLONE),
-    "sync",
-    "--check",
-    "--frozen",
-    "--all-extras",
-    "--dev",
-)
-LAST_UPLOAD = utc_text(site.FIRST_RUN)
-LIMITS = Limits()
-COMMIT = "5" * 40
-"""The commit that the builds of this module say they were made by."""
-
-
-@dataclass
-class InProcess:
-    """The commands of the bot: the real steps, in this process, on a made-up site.
-
-    Attributes
-    ----------
-    dry : bool
-        Record a step and give 0, and run nothing.
-    fail : dict[str, str]
-        Steps that fail, each with the text it printed. They run nothing.
-    outside_answers : dict[tuple[str, ...], tuple[int, str]]
-        What ``outside`` answers to a line. Every line of a good clone is there.
-    version : tuple[int, str]
-        What ``gex --version`` answers.
-    scripted : Callable or None
-        Called first by ``output`` with the name and arguments; an answer
-        (not None) is used instead of running the command.
-    sync_workspace : Path or None
-        The workspace of the made-up sync, for ``status``.
-    """
-
-    dry: bool = False
-    fail: dict[str, str] = field(default_factory=dict)
-    outside_answers: dict[tuple[str, ...], tuple[int, str]] = field(
-        default_factory=lambda: {
-            STATUS: (0, ""),
-            DESCRIBE: (0, "v1.0.0\n"),
-            SYNC_CHECK: (0, ""),
-        }
-    )
-    version: tuple[int, str] = (0, "1.0.0\n")
-    scripted: Callable[..., tuple[int, str] | None] | None = None
-    sync_workspace: Path | None = None
-    steps: list[tuple[str, tuple[str, ...]]] = field(default_factory=list)
-    outside_calls: list[tuple[str, ...]] = field(default_factory=list)
-    _text: str = ""
-    told_to_stop: bool = False
-
-    def status(self) -> dict[str, Any]:
-        assert self.sync_workspace is not None
-        result = CliRunner().invoke(
-            app, ["sync", "status", str(self.sync_workspace), "--json"]
-        )
-        import json
-
-        return json.loads(result.stdout)
-
-    def sync_run(self) -> int:
-        raise AssertionError("no test starts a real sync through the commands")
-
-    def step(self, name: str, workspace: Path, *options: str) -> int:
-        assert name in STEPS
-        assert not set(REFUSED_OPTIONS) & set(options)
-        self.steps.append((name, options))
-        if name in self.fail:
-            self._text = self.fail[name]
-            return 3
-        if self.dry:
-            self._text = ""
-            return 0
-        result = CliRunner().invoke(app, [name, str(workspace), *options])
-        self._text = result.output
-        return result.exit_code
-
-    def output(self, name: str, *arguments: str) -> tuple[int, str]:
-        if name == "--version":
-            return self.version
-        if self.scripted is not None:
-            answer = self.scripted(name, *arguments)
-            if answer is not None:
-                return answer
-        result = CliRunner().invoke(app, [name, *arguments])
-        return result.exit_code, result.stdout
-
-    def outside(self, program: str, *arguments: str) -> tuple[int, str]:
-        line = (program, *arguments)
-        self.outside_calls.append(line)
-        return self.outside_answers.get(line, (127, ""))
-
-    def errors_of_last_child(self) -> tuple[str, ...]:
-        return errors_in(self._text)
-
-    def free_bytes(self, folder: Path) -> int:
-        return 10**12
-
-    def now(self) -> float:
-        return site.DAY_AFTER
-
-    def sleep(self, seconds: float) -> None:
-        pass
-
-
-def settings_in(folder: Path, last: Path, sync: Path | None = None) -> BotSettings:
-    return BotSettings(
-        folder=folder / "bot",
-        sync_workspace=sync or folder / "workspace",
-        builds=folder / "builds",
-        last_build_by_hand=last,
-        registry_copies=folder / "copies",
-        limits=LIMITS,
-        storage=None,
-    )
 
 
 @dataclass

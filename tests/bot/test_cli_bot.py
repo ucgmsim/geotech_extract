@@ -1,0 +1,366 @@
+"""The three commands for people: ``gex bot run``, ``status`` and ``resume``.
+
+A whole firing is tested in ``test_firing.py``. Here ``firing.fire`` and
+``RealCommands`` are made up where a whole firing is not the point, and no
+test starts a child.
+"""
+
+import getpass
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from geotech_extract import locks
+from geotech_extract.bot import commands as bot_commands
+from geotech_extract.bot import firing, memory
+from geotech_extract.bot import settings as bot_settings
+from geotech_extract.bot.memory import Firing, Memory, Note, Pending, Resumed, Version
+from geotech_extract.cli import app
+
+ROOT = Path(__file__).resolve().parents[2]
+SECRET = "made-up-secret-key-1234"
+KEY_LINE = f"NZGD_API_KEY={SECRET}\n"
+runner = CliRunner()
+
+TOML = """\
+sync_workspace = "/made/up/workspace"
+builds = "/made/up/builds"
+last_build_by_hand = "/made/up/last"
+registry_copies = "/made/up/copies"
+"""
+
+NOTE = Note(
+    at="2026-12-17T08:00:00Z",
+    reason="the upload of a version failed 2 times",
+    state="done",
+    words="Error: made-up refusal\nError: a second line",
+    read="docs/the-bot.md#the-upload-failed-twice",
+)
+FULL = Memory(
+    wait_until="2026-12-18T00:00:00Z",
+    firings_held=2,
+    firings_waiting=3,
+    last_version=Version(
+        "2026-12-01_gex-1.0.0", Path("/made/up/b1"), "2026-12-01T10:00:00Z"
+    ),
+    not_yet_up=Pending(Path("/made/up/b2"), "2026-12-17_gex-1.0.0", 1),
+    latest_behind=Pending(Path("/made/up/b1"), "2026-12-01_gex-1.0.0", 1),
+    unfinished_build="/made/up/b3",
+    last_firing=Firing(
+        "2026-12-17T08:00:00Z", "2026-12-17T08:05:00Z", "needs_a_person: x", 1
+    ),
+    resumed=Resumed("an-account", "2026-12-10T09:00:00Z"),
+)
+
+
+class _NoChild:
+    """What a command of people must never start."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        raise AssertionError("this command starts no child and no firing")
+
+
+@pytest.fixture(autouse=True)
+def _no_child(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(subprocess, "Popen", _NoChild)
+    monkeypatch.delenv("SUDO_USER", raising=False)
+
+
+@pytest.fixture
+def toml(tmp_path: Path) -> Path:
+    folder = tmp_path / "bot"
+    folder.mkdir()
+    path = folder / "bot.toml"
+    path.write_text(TOML)
+    return path
+
+
+def with_key_file(toml: Path, text: str = KEY_LINE) -> Path:
+    path = toml.parent / "secret" / "nzgd.env"
+    path.parent.mkdir()
+    path.write_text(text)
+    return path
+
+
+def snapshot(folder: Path) -> dict[str, tuple[int, bytes]]:
+    return {
+        str(p.relative_to(folder)): (p.stat().st_mtime_ns, p.read_bytes())
+        for p in sorted(folder.rglob("*"))
+        if p.is_file() and p.name != "nzgd.env"
+    }
+
+
+# ---- gex bot run -----------------------------------------------------------
+
+
+def test_run_takes_the_key_out_of_the_environment_first(
+    toml: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Any] = {}
+    real_load = bot_settings.load
+
+    def load(path: Path) -> Any:
+        seen["at_load"] = os.environ.get("NZGD_API_KEY")
+        return real_load(path)
+
+    class FakeCommands:
+        def __init__(self, settings: Any, *, key: str | None, log: Path) -> None:
+            seen["key"], seen["log"] = key, log
+
+        def stop(self, signum: int) -> None:
+            pass
+
+    def fire(settings: Any, commands: Any) -> int:
+        seen["at_fire"] = os.environ.get("NZGD_API_KEY", "unset")
+        seen["fired_with"] = commands
+        return 0
+
+    monkeypatch.setattr(bot_settings, "load", load)
+    monkeypatch.setattr(bot_commands, "RealCommands", FakeCommands)
+    monkeypatch.setattr(firing, "fire", fire)
+    result = runner.invoke(app, ["bot", "run", str(toml)], env={"NZGD_API_KEY": SECRET})
+    assert result.exit_code == 0, result.output
+    assert seen["at_load"] is None
+    assert seen["at_fire"] == "unset"
+    assert seen["key"] == SECRET
+    assert isinstance(seen["fired_with"], FakeCommands)
+    assert SECRET not in result.output
+
+
+def test_run_ends_with_the_firings_status(
+    toml: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    logs: list[Path] = []
+
+    class FakeCommands:
+        def __init__(self, settings: Any, *, key: str | None, log: Path) -> None:
+            logs.append(log)
+
+        def stop(self, signum: int) -> None:
+            pass
+
+    monkeypatch.setattr(bot_commands, "RealCommands", FakeCommands)
+    for status in (0, 1, 143):
+        monkeypatch.setattr(firing, "fire", lambda settings, commands, s=status: s)
+        assert runner.invoke(app, ["bot", "run", str(toml)]).exit_code == status
+    folder = toml.parent / "log"
+    assert folder.is_dir()
+    for log in logs:
+        assert log.parent == folder
+        assert re.fullmatch(r"\d{8}T\d{6}Z\.log", log.name)
+
+
+def test_run_takes_no_option() -> None:
+    result = runner.invoke(app, ["bot", "run", "x.toml", "--first-build"])
+    assert result.exit_code == 2
+
+
+# ---- gex bot status --------------------------------------------------------
+
+
+def test_status_writes_nothing_and_shows_no_value_of_the_key(toml: Path) -> None:
+    key_file = with_key_file(toml)
+    memory.write(toml.parent, FULL)
+    memory.ask_for_a_person(toml.parent, NOTE)
+    before = snapshot(toml.parent)
+    key_file.chmod(0)
+    try:
+        plain = runner.invoke(app, ["bot", "status", str(toml)])
+        as_json = runner.invoke(app, ["bot", "status", str(toml), "--json"])
+    finally:
+        key_file.chmod(0o600)
+    assert plain.exit_code == 0 and as_json.exit_code == 0, (
+        plain.output + as_json.output
+    )
+    assert snapshot(toml.parent) == before
+    assert key_file.read_text() == KEY_LINE
+    for result in (plain, as_json):
+        assert SECRET not in result.output and "NZGD_API_KEY=" not in result.output
+    assert "set" in plain.output
+    assert json.loads(as_json.stdout)["key_file"] == "set"
+
+
+def test_status_says_what_it_finds_of_the_key_file(toml: Path) -> None:
+    def key_file() -> str:
+        result = runner.invoke(app, ["bot", "status", str(toml), "--json"])
+        return json.loads(result.stdout)["key_file"]
+
+    assert key_file() == "not set"
+    secret = with_key_file(toml, "NZGD_API_KEY=")
+    assert key_file() == "not set"
+    secret.write_text(KEY_LINE)
+    assert key_file() == "set"
+    if os.geteuid() != 0:
+        toml.parent.joinpath("secret").chmod(0)
+        try:
+            assert key_file() == "not for you to read"
+        finally:
+            toml.parent.joinpath("secret").chmod(0o700)
+
+
+def test_status_for_a_bot_that_waits_for_a_person(toml: Path) -> None:
+    memory.write(toml.parent, FULL)
+    memory.ask_for_a_person(toml.parent, NOTE)
+    out = runner.invoke(app, ["bot", "status", str(toml)]).stdout
+    assert "waits for a person: yes" in out.lower()
+    for text in (
+        NOTE.reason,
+        "done",
+        "Error: made-up refusal",
+        "docs/the-bot.md#the-upload-failed-twice",
+        "2026-12-17T08:05:00Z",
+        "2026-12-01_gex-1.0.0",
+        "2026-12-18T00:00:00Z",
+        "an-account",
+    ):
+        assert text in out, text
+
+
+def test_status_for_a_bot_that_does_not_wait(toml: Path) -> None:
+    out = runner.invoke(app, ["bot", "status", str(toml)]).stdout
+    assert "waits for a person: no" in out.lower()
+    assert "Error" not in out
+
+
+STATUS_KEYS = (
+    "format",
+    "waits_for_a_person",
+    "note",
+    "last_firing",
+    "last_version",
+    "not_yet_up",
+    "latest_behind",
+    "wait_until",
+    "firings_held",
+    "firings_waiting",
+    "resumed",
+    "key_file",
+)
+
+
+def _readme_keys() -> set[str]:
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    start = text.index("### The bot: `gex bot`")
+    section = re.split(r"\n#{2,3} ", text[start + 5 :], maxsplit=1)[0]
+    marker = section.index("The keys of `gex bot status --json`")
+    return set(re.findall(r"^- `([a-z_]+)`", section[marker:], re.MULTILINE))
+
+
+def test_status_json_holds_every_key_the_readme_lists(toml: Path) -> None:
+    empty = json.loads(
+        runner.invoke(app, ["bot", "status", str(toml), "--json"]).stdout
+    )
+    memory.write(toml.parent, FULL)
+    memory.ask_for_a_person(toml.parent, NOTE)
+    full = json.loads(runner.invoke(app, ["bot", "status", str(toml), "--json"]).stdout)
+    assert set(empty) == set(full) == set(STATUS_KEYS) == _readme_keys()
+    assert empty["format"] == 1 and empty["waits_for_a_person"] is False
+    assert empty["note"] is None and empty["last_firing"] is None
+    assert full["waits_for_a_person"] is True
+    assert full["note"]["reason"] == NOTE.reason
+    assert full["last_version"]["name"] == "2026-12-01_gex-1.0.0"
+    assert full["not_yet_up"]["tries"] == 1
+    assert full["firings_held"] == 2 and full["wait_until"] == FULL.wait_until
+
+
+# ---- gex bot resume --------------------------------------------------------
+
+
+def _no_firing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(firing, "fire", _NoChild)
+    monkeypatch.setattr(bot_commands, "RealCommands", _NoChild)
+
+
+def test_resume_removes_the_note_and_gives_no_run(
+    toml: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _no_firing(monkeypatch)
+    with_key_file(toml)
+    memory.write(toml.parent, FULL)
+    memory.ask_for_a_person(toml.parent, NOTE)
+    result = runner.invoke(app, ["bot", "resume", str(toml)])
+    assert result.exit_code == 0, result.output
+    assert memory.needs_a_person(toml.parent) is None
+    kept = memory.read(toml.parent)
+    assert kept.firings_waiting == 0 and kept.firings_held == 0
+    assert (
+        kept.last_firing == FULL.last_firing and kept.last_version == FULL.last_version
+    )
+    assert len(result.stdout.strip().splitlines()) == 2
+    assert "next firing" in result.stdout
+    assert SECRET not in result.output
+
+
+def test_resume_with_no_note_writes_nothing(toml: Path) -> None:
+    memory.write(toml.parent, FULL)
+    before = snapshot(toml.parent)
+    result = runner.invoke(app, ["bot", "resume", str(toml)])
+    assert result.exit_code == 0, result.output
+    assert len(result.stdout.strip().splitlines()) == 1
+    assert "no note" in result.stdout.lower()
+    after = {k: v for k, v in snapshot(toml.parent).items() if not k.startswith("lock")}
+    assert after == {k: v for k, v in before.items() if not k.startswith("lock")}
+
+
+def test_resume_notes_who_and_when(toml: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    memory.ask_for_a_person(toml.parent, NOTE)
+    monkeypatch.setattr(getpass, "getuser", lambda: "the-account")
+    assert runner.invoke(app, ["bot", "resume", str(toml)]).exit_code == 0
+    resumed = memory.read(toml.parent).resumed
+    assert resumed is not None and resumed.by == "the-account"
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", resumed.at)
+    memory.ask_for_a_person(toml.parent, NOTE)
+    result = runner.invoke(
+        app, ["bot", "resume", str(toml)], env={"SUDO_USER": "the-person"}
+    )
+    assert result.exit_code == 0
+    again = memory.read(toml.parent).resumed
+    assert again is not None and again.by == "the-person"
+
+
+def test_resume_is_refused_while_a_firing_works(toml: Path) -> None:
+    memory.ask_for_a_person(toml.parent, NOTE)
+    with locks.hold(toml.parent / "lock", shared=False, holder="a firing"):
+        result = runner.invoke(app, ["bot", "resume", str(toml)])
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Error:") and len(result.stderr.splitlines()) == 1
+    assert memory.needs_a_person(toml.parent) is not None
+
+
+# ---- every command ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("command", ["run", "status", "resume"])
+def test_a_bad_bot_toml_ends_with_one_line_and_status_1(
+    command: str, tmp_path: Path
+) -> None:
+    missing = tmp_path / "bot.toml"
+    result = runner.invoke(app, ["bot", command, str(missing)])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error:") and len(result.stderr.splitlines()) == 1
+    missing.write_text("this is = not [valid")
+    result = runner.invoke(app, ["bot", command, str(missing)])
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Error:") and len(result.stderr.splitlines()) == 1
+    missing.write_text(TOML + "surprise = 1\n")
+    result = runner.invoke(app, ["bot", command, str(missing)])
+    assert result.exit_code == 1 and "surprise" in result.stderr
+
+
+@pytest.mark.parametrize("command", ["status", "resume"])
+def test_a_memory_that_cannot_be_read_ends_with_one_line_and_status_1(
+    command: str, toml: Path
+) -> None:
+    (toml.parent / "state.json").write_text("not json")
+    memory.ask_for_a_person(toml.parent, NOTE)
+    result = runner.invoke(app, ["bot", command, str(toml)])
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Error:") and len(result.stderr.splitlines()) == 1
+    assert memory.needs_a_person(toml.parent) is not None

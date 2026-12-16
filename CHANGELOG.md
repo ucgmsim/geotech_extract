@@ -32,6 +32,20 @@ numbers of a version say what a release means for you:
   stays: every other key and its value, the lines for a person (in the three cases they still
   name no wait), and what a run and a verify do. Nothing that is stored changes. The proof is by
   the tests on the made-up NZGD (`tests/sync/test_status.py`, `tests/sync/test_verify.py`).
+- Three commands for the bot, the program that a timer starts once a week to run the sync and to
+  build and put up a new version of the databases: `gex bot run` does one firing, `gex bot status`
+  (with `--json`) says how the bot stands and writes nothing, and `gex bot resume` takes away the
+  note `NEEDS_A_PERSON` after a person has looked. A firing asks `gex sync status` and gives
+  `gex sync run` by the table of `geotech_extract/bot/decide.py`; after a run that ended as done it
+  takes up a version that is not yet up, brings `latest` up to date, and, if a build is due, checks
+  the code, builds, checks the build, keeps a copy of the registry of ids and puts the version up.
+  When it cannot go on safely it writes the note, ends with status 1 and starts nothing again
+  until `gex bot resume`. It never gives `--first-build`, `--allow-mass-retirement`,
+  `--allow-large-plan` or `--abandon`, and only the sync run gets the API key. The README's new
+  section "The bot: `gex bot`" lists the commands, their exit statuses, the files of the bot's
+  folder and the keys of `gex bot status --json`. Nothing that is stored changes: no existing
+  command, table or file is changed. The proof is by the tests on the made-up NZGD
+  (`tests/bot/test_firing.py`, `tests/bot/test_cli_bot.py`).
 
 ## 1.0.0 (2026-12-16)
 

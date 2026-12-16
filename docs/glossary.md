@@ -71,6 +71,8 @@ names of each value side by side.
   blob](#file-store-and-blob), [API key](#api-key), [no longer
   listed](#no-longer-listed), [lock](#lock), [baseline](#baseline),
   [practice data folder](#practice-data-folder).
+- **The bot:** [the bot](#the-bot), [firing](#firing), [needs a
+  person](#needs-a-person).
 
 
 ## The source and its records
@@ -1397,6 +1399,44 @@ Also written as: practice sync (the folder that the command makes, with
 its workspace and its data folder); `practice` in the output of
 `gex sync status --json`; `geotech_extract/sync/common.py::PRACTICE_MARKER`
 (the file); `tests/sync/practice.py` (the command).
+
+## The bot
+
+### the bot
+
+The program that a timer starts once a week, with no person at the screen.
+It runs the [sync](#sync), and after a run that ended as done it builds a
+new version of the databases when one is due, checks it, and puts it up on
+the team's storage. It never mends anything: when it cannot go on safely it
+stops, and it [needs a person](#needs-a-person).
+
+Also written as: `gex bot` (the commands `gex bot run`, `gex bot status` and
+`gex bot resume`); `bot.toml` (its settings); `geotech_extract/bot/` (its
+code).
+
+### firing
+
+One start of the [bot](#the-bot), from its lock to its end. A firing gives
+the sync the runs that the rules ask for, and, after a run that ended as
+done, a build if one is due. Every firing ends with a line that says what it
+did, and with an exit status: 0 for a firing that ended well or quietly, 1
+where a person is needed, 143 where the bot was told to stop.
+
+Also written as: `gex bot run` (the command); `last_firing` in `gex bot
+status --json`; `firings_held` and `firings_waiting` (the firings counted
+in a row).
+
+### needs a person
+
+The state of the [bot](#the-bot) when it cannot go on safely. It writes the
+note `NEEDS_A_PERSON` in its folder, with the reason, the state of the sync
+and the page to read; ends every firing with status 1; and gives no command
+until a person has read the note, mended the cause and given `gex bot
+resume`.
+
+Also written as: `NEEDS_A_PERSON` (the note); `waits_for_a_person` in `gex
+bot status --json`; `needs_a_person` in `gex sync status --json` is the
+sync's own key: where it is true, the bot needs a person too.
 
 ## One quantity, many names
 

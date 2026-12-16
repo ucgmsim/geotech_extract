@@ -60,6 +60,7 @@ is one supported data source, and a plain folder of files is another.
 - [Keeping a mirror of NZGD](#keeping-a-mirror-of-nzgd): the sync.
   - [How the sync stands: `gex sync status`](#how-the-sync-stands-gex-sync-status)
   - [Checking held files against NZGD's file store](#checking-held-files-against-nzgds-file-store)
+  - [The bot: `gex bot`](#the-bot-gex-bot)
 - [The databases](#the-databases): the files of a build, and which to use.
   - [Ids](#ids)
   - [What curation decides](#what-curation-decides)
@@ -2126,6 +2127,89 @@ A verify holds the source's lock alone, as a run does. It is refused while
 a `gex sync run`, or an adoption begun by an earlier version of the
 package, has not ended, at whatever phase; a run is not held back by a
 verify that has not ended, and the verify goes on after it.
+
+### The bot: `gex bot`
+
+```bash
+gex bot run /srv/geotech_bot/bot.toml      # one firing, as the timer gives it
+gex bot status /srv/geotech_bot/bot.toml   # lines for a person
+gex bot status /srv/geotech_bot/bot.toml --json   # one JSON object, for a program
+gex bot resume /srv/geotech_bot/bot.toml   # after a person has looked
+```
+
+The bot is a program that a timer starts once a week, with no person at the
+screen. One start is a *firing*: the bot runs the sync by the rules of
+[How the sync stands](#how-the-sync-stands-gex-sync-status), and after a run
+that ended as done it builds a new version of the databases, if one is due,
+checks it, and puts it up on the team's storage. When it cannot go on safely
+it writes a note, ends with status 1, and starts nothing again until a person
+gives `gex bot resume`; it never mends anything, never deletes anything, and
+never gives `--first-build`, `--allow-mass-retirement`, `--allow-large-plan`
+or `--abandon`.
+
+The three commands each take the settings file `bot.toml`, which lies in the
+bot's own folder. They take no other option, but `--json` of `gex bot status`.
+
+- `gex bot run` does one firing. Before it reads the settings, it takes the
+  API key out of the environment variable `NZGD_API_KEY`, and gives the key
+  to the sync run only: every other child has an environment without it. It
+  holds the bot's `lock` alone, without waiting. It writes its log to
+  `log/<its start>.log` in the bot's folder. Exit status 0: the firing
+  ended well or quietly (a build was not due, NZGD asked for a wait, another
+  firing holds the lock, or a first upload failed and the next firing takes
+  it up). Exit status 1: a person is needed (the note is there, or the
+  firing wrote it), or `bot.toml` or the memory cannot be read, with one line
+  `Error: ...` in the last two cases. Exit status 143: the bot was told to
+  stop (SIGTERM, SIGINT or SIGHUP); the firing ended after the child that
+  runs, and wrote no note.
+- `gex bot status` says how the bot stands: whether it waits for a person,
+  and why (the note's reason, the state of the sync, the words that the
+  package said, and the page to read); the last firing; the last version that
+  is up; a version that is not yet up, or a `latest` that is behind, with the
+  tries that failed; a wait that NZGD asked for and its end; how many firings
+  in a row another command held the lock; who gave the last `gex bot resume`
+  and when; and whether the key file is `set`, `not set`, or `not for you to
+  read`. It writes nothing, starts no child and needs no key. It never opens
+  the key file: it asks the file system for its size only, and never shows a
+  value of the key. Exit status 0 whatever the bot stands in; 1, with one line
+  `Error: ...`, if `bot.toml` or the memory cannot be read.
+- `gex bot resume` takes away the note `NEEDS_A_PERSON`, after a person has
+  read it and mended its cause. It notes who gave it (the account named in
+  `SUDO_USER`, else the account's own name) and when, sets the counts of
+  waiting and held firings to 0, and says that the next firing goes on. It
+  gives no run and starts no child. It holds the bot's `lock`: while a firing
+  works it is refused, with exit status 1 and one line `Error: ...`. Where
+  no note is there, it says so and writes nothing; exit status 0.
+
+The bot's folder holds these files:
+
+| File | Who writes it |
+| --- | --- |
+| `bot.toml` | A person. The bot reads it and never writes it. |
+| `state.json` | The bot, at the end of each firing: what it remembers. `gex bot resume` writes it too. |
+| `NEEDS_A_PERSON` | The bot, when a person is needed. `gex bot resume` takes it away. |
+| `lock` | `gex bot run` and `gex bot resume`, while they work. |
+| `log/` | `gex bot run`: the log of each firing, `<its start>.log`. |
+| `secret/nzgd.env` | A person: the line `NZGD_API_KEY=...`. The bot's service reads it into the environment. `gex bot status` never opens it. |
+
+The keys of `gex bot status --json`. The object always holds every key; what is
+not there is `null`:
+
+- `format`: 1.
+- `waits_for_a_person`: `true` if the note is there.
+- `note`: the note, or `null`. It holds `at`, `reason`, `state`, `words` and `read`.
+- `last_firing`: the last firing, or `null`. It holds `began`, `ended`, `did` and `exit_status`.
+- `last_version`: the last version that is up, or `null`. It holds `name`, `workspace` and `uploaded_at`.
+- `not_yet_up`: a version that is built and not yet up, or `null`. It holds `workspace`, `name` and `tries`.
+- `latest_behind`: a version that is up while `latest` is not yet equal to it, or `null`. It holds `workspace`, `name` and `tries`.
+- `wait_until`: the end of a wait that NZGD asked for, in UTC, or `null`.
+- `firings_held`: firings in a row that another command held the lock.
+- `firings_waiting`: firings since the note was written.
+- `resumed`: who gave the last `gex bot resume`, or `null`. It holds `by` and `at`.
+- `key_file`: `set`, `not set` or `not for you to read`.
+
+The page for the person who looks after the bot is a page on the bot, which
+the next change adds.
 
 ## The databases
 
