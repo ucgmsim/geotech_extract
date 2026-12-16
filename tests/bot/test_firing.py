@@ -527,28 +527,13 @@ def test_a_memory_that_cannot_be_read_gives_no_command(
 
 def test_every_read_is_a_known_slug() -> None:
     source = Path(firing.__file__).read_text()
-    slugs = set(re.findall(r'_read\("([a-z0-9-]+)"\)', source))
-    assert slugs
+    asked = set(re.findall(r'_person\(\s*"([a-z0-9-]+)"', source))
+    assert asked
     known = {*decide.READS, *firing.READS}
-    for slug in slugs:
-        assert f"docs/the-bot.md#{slug}" in known
-    assert set(firing.READS) >= {
-        f"docs/the-bot.md#{slug}"
-        for slug in (
-            "another-command-holds-the-lock-each-week",
-            "the-upload-failed-twice",
-            "latest-could-not-be-brought-up",
-            "the-last-build-cannot-be-read",
-            "the-disk-is-nearly-full",
-            "the-bots-code-is-not-a-release",
-            "the-new-workspace-is-not-right",
-            "a-step-of-the-build-failed",
-            "the-build-failed-a-check",
-            "the-registrys-copy-could-not-be-made",
-            "the-firing-gave-too-many-runs",
-            "the-version-could-not-be-staged",
-        )
-    }
+    for slug in asked:
+        assert f"docs/the-bot.md#{slug}" in known, slug
+    # Every slug of READS is asked for somewhere, and no address is written out.
+    assert {a.removeprefix("docs/the-bot.md#") for a in firing.READS} == asked
 
 
 def test_no_line_of_a_firing_holds_free_text_of_the_status(
@@ -679,3 +664,159 @@ def test_a_version_that_cannot_be_staged_is_a_person_and_sets_no_pending_upload(
     assert note.read == "docs/the-bot.md#the-version-could-not-be-staged"
     assert bench.memory().not_yet_up is None
     assert bench.rclone_calls() == 0
+
+
+def _no_marks(bench: Bench) -> None:
+    assert not list(bench.settings.builds.rglob("NOT_TO_BE_USED.txt"))
+
+
+def _stopped_cleanly(bench: Bench) -> None:
+    assert bench.note() is None
+    assert last_firing(bench).exit_status == 143
+    _no_marks(bench)
+
+
+KILLED = {
+    "status": lambda call: call == ("status",),
+    "check_the_code": lambda call: call[:2] == ("outside", "uv"),
+    "new_workspace": lambda call: call[:2] == ("step", "init"),
+    "check_the_build": lambda call: (
+        call[:2] == ("output", "compare") and "--ids-only" not in call
+    ),
+}
+
+
+@pytest.mark.parametrize("place", sorted(KILLED))
+def test_a_stop_during_a_call_of_the_build_is_no_failure(
+    bench: Bench, place: str
+) -> None:
+    bench.commands.kill_when = KILLED[place]
+    assert bench.fire() == 143
+    _stopped_cleanly(bench)
+    kept = bench.memory()
+    assert kept.not_yet_up is None and kept.latest_behind is None
+    assert kept.last_version is None
+    assert bench.rclone_calls() == 0
+
+
+def _is_rclone(call: tuple[str, ...], word: str) -> bool:
+    return call[0] == "outside" and call[2:3] == (word,) and "--exclude" not in call
+
+
+def test_a_stop_during_the_upload_of_a_version_taken_up_again_counts_no_try(
+    bench: Bench,
+) -> None:
+    bench.fail_rclone_call(1)
+    assert bench.fire() == 0
+    owed = Pending(bench.settings.builds / TODAY, NAME, 1)
+    assert bench.memory().not_yet_up == owed
+    bench.commands.kill_when = lambda call: _is_rclone(call, "copy")
+    bench.commands.clock += DAY
+    assert bench.fire() == 143
+    _stopped_cleanly(bench)
+    assert bench.memory().not_yet_up == owed
+
+
+def test_a_stop_while_latest_is_brought_up_counts_no_try(bench: Bench) -> None:
+    bench.fail_rclone_call(4)
+    assert bench.fire() == 0
+    owed = Pending(bench.settings.builds / TODAY, NAME, 1)
+    assert bench.memory().latest_behind == owed
+    bench.commands.kill_when = lambda call: call[0] == "outside" and "--exclude" in call
+    bench.commands.clock += DAY
+    assert bench.fire() == 143
+    _stopped_cleanly(bench)
+    kept = bench.memory()
+    assert kept.latest_behind == owed
+    assert kept.last_version is not None and kept.last_version.name == NAME
+
+
+def test_a_first_upload_never_writes_into_a_dated_folder_that_is_there(
+    bench: Bench,
+) -> None:
+    dated = bench.versions() / NAME
+    dated.mkdir(parents=True)
+    (dated / "curated.db").write_bytes(b"other bytes")
+    (dated / "other.txt").write_bytes(b"more")
+    before = {p.name: p.read_bytes() for p in dated.iterdir()}
+    assert bench.fire() == 0
+    assert {p.name: p.read_bytes() for p in dated.iterdir()} == before
+    assert bench.memory().not_yet_up == Pending(bench.settings.builds / TODAY, NAME, 1)
+
+
+def test_an_upload_cut_off_at_its_copy_is_finished_by_the_next_firing(
+    bench: Bench,
+) -> None:
+    bench.commands.stop_after_rclone = 2
+    assert bench.fire() == 143
+    assert bench.memory().not_yet_up == Pending(bench.settings.builds / TODAY, NAME, 0)
+    bench.commands.stop_after_rclone = None
+    bench.commands.told_to_stop = False
+    bench.commands.clock += DAY
+    assert bench.fire() == 0
+    kept = bench.memory()
+    assert kept.last_version is not None and kept.last_version.name == NAME
+    assert kept.not_yet_up is None and kept.latest_behind is None
+    dated, latest = bench.versions() / NAME, bench.versions() / "latest"
+    assert written_files(dated) == written_files(latest)
+
+
+def test_the_firing_gives_at_most_four_runs_and_then_needs_a_person(
+    quiet: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    again = decide.Decision(decide.Act.GIVE_A_RUN, "made up: again")
+    monkeypatch.setattr(decide, "after_a_run", lambda *a, **k: again)
+    assert quiet.fire() == 1
+    assert quiet.commands.kinds().count("sync_run") == 4
+    note = quiet.note()
+    assert note is not None
+    assert note.read == "docs/the-bot.md#the-firing-gave-too-many-runs"
+
+
+def test_a_folder_of_the_builds_that_is_not_there_is_a_person(bench: Bench) -> None:
+    bench.settings = dataclasses.replace(
+        bench.settings, builds=bench.site.folder / "no-builds"
+    )
+    assert bench.fire() == 1
+    note = bench.note()
+    assert note is not None
+    assert note.read == "docs/the-bot.md#the-folder-of-the-builds-is-not-there"
+    assert bench.commands.steps == []
+    assert not (bench.site.folder / "no-builds").exists()
+
+
+def test_a_refused_new_workspace_is_marked_not_to_be_used(
+    bench: Bench, tmp_path: Path
+) -> None:
+    last = tmp_path / "other_last"
+    shutil.copytree(bench.site.last_build.root, last)
+    config = last / "config.toml"
+    config.write_text(
+        config.read_text().replace('root = "../../data"', 'root = "../elsewhere"')
+    )
+    bench.settings = dataclasses.replace(bench.settings, last_build_by_hand=last)
+    bench.commands.dry = True
+    assert bench.fire() == 1
+    assert (bench.settings.builds / TODAY / "NOT_TO_BE_USED.txt").is_file()
+
+
+def test_a_new_workspace_that_failed_at_init_is_marked(bench: Bench) -> None:
+    bench.commands.fail = {"init": "Error: made up\n"}
+    assert bench.fire() == 1
+    assert (bench.settings.builds / TODAY / "NOT_TO_BE_USED.txt").is_file()
+
+
+def test_a_refusal_before_any_folder_is_made_marks_nothing(
+    bench: Bench, tmp_path: Path
+) -> None:
+    last = tmp_path / "empty_last"
+    last.mkdir()
+    (last / "results" / "statements").mkdir(parents=True)
+    shutil.copy(
+        bench.site.last_build.root / "results" / "statements" / "index.json",
+        last / "results" / "statements" / "index.json",
+    )
+    bench.settings = dataclasses.replace(bench.settings, last_build_by_hand=last)
+    before = sorted(p.name for p in bench.settings.builds.iterdir())
+    assert bench.fire() == 1
+    assert sorted(p.name for p in bench.settings.builds.iterdir()) == before

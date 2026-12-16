@@ -1261,17 +1261,23 @@ def _bot_key_file(folder: Path) -> str:
     Returns
     -------
     str
-        ``set`` if the file is there and holds more than the name of the
-        variable and ``=``; ``not set`` if it is not there or holds no more;
-        ``not for you to read`` if this account may not look.
+        ``not for you to read`` if this account may not look at the file or
+        read it; ``not set`` if it is not there or is no larger than the name
+        of the variable, ``=`` and one line end; else ``set``. The file is
+        never opened.
     """
+    path = folder / BOT_KEY_FILE
     try:
-        size = (folder / BOT_KEY_FILE).stat().st_size
+        size = path.stat().st_size
     except (FileNotFoundError, NotADirectoryError):
         return "not set"
     except OSError:
         return "not for you to read"
-    return "set" if size > len(f"{KEY_VARIABLE}=") else "not set"
+    if not os.access(path, os.R_OK):
+        return "not for you to read"
+    # The name of the variable, "=" and one line end: a file with no more
+    # holds no key.
+    return "set" if size > len(f"{KEY_VARIABLE}=") + 1 else "not set"
 
 
 def _bot_plain(value: Any) -> Any:
@@ -1479,11 +1485,14 @@ def bot_resume_command(bot_toml: BotTomlArgument) -> None:
     settings = _bot_settings(bot_toml)
     try:
         with hold(settings.folder / "lock", shared=False, holder="gex bot resume"):
-            kept, _ = _bot_memory(settings)
-            if not bot_memory.resume(settings.folder):
+            kept, note = _bot_memory(settings)
+            if note is None:
                 say("There is no note NEEDS_A_PERSON: nothing to take away.")
                 return
             who = os.environ.get("SUDO_USER") or getpass.getuser()
+            # The memory first, the note second: a failure or a kill between
+            # the two leaves the note in place, and a person can give this
+            # command again.
             bot_memory.write(
                 settings.folder,
                 dataclasses.replace(
@@ -1493,6 +1502,7 @@ def bot_resume_command(bot_toml: BotTomlArgument) -> None:
                     firings_held=0,
                 ),
             )
+            bot_memory.resume(settings.folder)
     except LockHeldError as error:
         _fail(error)
     say("The note NEEDS_A_PERSON is gone.")

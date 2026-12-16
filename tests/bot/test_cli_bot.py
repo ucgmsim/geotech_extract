@@ -10,6 +10,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -57,6 +58,18 @@ FULL = Memory(
     ),
     resumed=Resumed("an-account", "2026-12-10T09:00:00Z"),
 )
+
+
+WATCHED: list[str] = []
+"""Paths that no test may open: the audit hook below refuses any ``open`` of them."""
+
+
+def _audit(event: str, arguments: tuple[Any, ...]) -> None:
+    if event == "open" and WATCHED and str(arguments[0]) in WATCHED:
+        raise AssertionError(f"the file {arguments[0]} was opened, and must not be")
+
+
+sys.addaudithook(_audit)
 
 
 class _NoChild:
@@ -169,15 +182,16 @@ def test_status_writes_nothing_and_shows_no_value_of_the_key(toml: Path) -> None
     memory.write(toml.parent, FULL)
     memory.ask_for_a_person(toml.parent, NOTE)
     before = snapshot(toml.parent)
-    key_file.chmod(0)
+    WATCHED.append(str(key_file))
     try:
         plain = runner.invoke(app, ["bot", "status", str(toml)])
         as_json = runner.invoke(app, ["bot", "status", str(toml), "--json"])
     finally:
-        key_file.chmod(0o600)
+        WATCHED.clear()
     assert plain.exit_code == 0 and as_json.exit_code == 0, (
         plain.output + as_json.output
     )
+    assert plain.exception is None and as_json.exception is None
     assert snapshot(toml.parent) == before
     assert key_file.read_text() == KEY_LINE
     for result in (plain, as_json):
@@ -194,14 +208,35 @@ def test_status_says_what_it_finds_of_the_key_file(toml: Path) -> None:
     assert key_file() == "not set"
     secret = with_key_file(toml, "NZGD_API_KEY=")
     assert key_file() == "not set"
+    secret.write_text("NZGD_API_KEY=\n")
+    assert key_file() == "not set"
     secret.write_text(KEY_LINE)
     assert key_file() == "set"
-    if os.geteuid() != 0:
-        toml.parent.joinpath("secret").chmod(0)
-        try:
-            assert key_file() == "not for you to read"
-        finally:
-            toml.parent.joinpath("secret").chmod(0o700)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read any file")
+def test_status_says_a_file_of_mode_000_is_not_for_you_to_read(toml: Path) -> None:
+    secret = with_key_file(toml)
+    secret.chmod(0)
+    try:
+        result = runner.invoke(app, ["bot", "status", str(toml), "--json"])
+    finally:
+        secret.chmod(0o600)
+    assert json.loads(result.stdout)["key_file"] == "not for you to read"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may look into any folder")
+def test_status_says_a_folder_that_cannot_be_looked_into_is_not_for_you_to_read(
+    toml: Path,
+) -> None:
+    with_key_file(toml)
+    folder = toml.parent / "secret"
+    folder.chmod(0)
+    try:
+        result = runner.invoke(app, ["bot", "status", str(toml), "--json"])
+    finally:
+        folder.chmod(0o700)
+    assert json.loads(result.stdout)["key_file"] == "not for you to read"
 
 
 def test_status_for_a_bot_that_waits_for_a_person(toml: Path) -> None:
@@ -295,6 +330,21 @@ def test_resume_removes_the_note_and_gives_no_run(
     assert len(result.stdout.strip().splitlines()) == 2
     assert "next firing" in result.stdout
     assert SECRET not in result.output
+
+
+def test_resume_writes_the_memory_before_it_takes_the_note_away(
+    toml: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory.write(toml.parent, FULL)
+    memory.ask_for_a_person(toml.parent, NOTE)
+
+    def broken(folder: Path, kept: Memory) -> None:
+        raise OSError("made up: the disk is full")
+
+    monkeypatch.setattr(memory, "write", broken)
+    result = runner.invoke(app, ["bot", "resume", str(toml)])
+    assert result.exit_code != 0
+    assert memory.needs_a_person(toml.parent) is not None
 
 
 def test_resume_with_no_note_writes_nothing(toml: Path) -> None:

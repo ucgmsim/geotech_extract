@@ -71,7 +71,7 @@ names of each value side by side.
   blob](#file-store-and-blob), [API key](#api-key), [no longer
   listed](#no-longer-listed), [lock](#lock), [baseline](#baseline),
   [practice data folder](#practice-data-folder).
-- **The bot:** [the bot](#the-bot), [firing](#firing), [needs a
+- **The bot:** [bot](#bot), [firing](#firing), [needs a
   person](#needs-a-person).
 
 
@@ -1402,7 +1402,7 @@ its workspace and its data folder); `practice` in the output of
 
 ## The bot
 
-### the bot
+### bot
 
 The program that a timer starts once a week, with no person at the screen.
 It runs the [sync](#sync), and after a run that ended as done it builds a
@@ -1416,7 +1416,7 @@ code).
 
 ### firing
 
-One start of the [bot](#the-bot), from its lock to its end. A firing gives
+One start of the [bot](#bot), from its lock to its end. A firing gives
 the sync the runs that the rules ask for, and, after a run that ended as
 done, a build if one is due. Every firing ends with a line that says what it
 did, and with an exit status: 0 for a firing that ended well or quietly, 1
@@ -1428,7 +1428,7 @@ in a row).
 
 ### needs a person
 
-The state of the [bot](#the-bot) when it cannot go on safely. It writes the
+The state of the [bot](#bot) when it cannot go on safely. It writes the
 note `NEEDS_A_PERSON` in its folder, with the reason, the state of the sync
 and the page to read; ends every firing with status 1; and gives no command
 until a person has read the note, mended the cause and given `gex bot

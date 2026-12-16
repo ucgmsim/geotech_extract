@@ -50,7 +50,7 @@ The pages are in :data:`READS`.
 
 When you would change it: a new reason to ask for a person is a new heading
 of ``docs/the-bot.md`` and a new slug in :data:`READS`, given through
-``_read``; the test ``test_every_read_is_a_known_slug`` checks that. A new
+``_person``; the test ``test_every_read_is_a_known_slug`` checks that. A new
 step of a firing is a new method here and a new line in the list above.
 """
 
@@ -99,23 +99,22 @@ TRIES_OF_AN_UPLOAD = 2
 
 _PAGE = "docs/the-bot.md#"
 
-READS = tuple(
-    _PAGE + slug
-    for slug in (
-        "another-command-holds-the-lock-each-week",
-        "the-upload-failed-twice",
-        "latest-could-not-be-brought-up",
-        "the-last-build-cannot-be-read",
-        "the-disk-is-nearly-full",
-        "the-bots-code-is-not-a-release",
-        "the-new-workspace-is-not-right",
-        "a-step-of-the-build-failed",
-        "the-build-failed-a-check",
-        "the-registrys-copy-could-not-be-made",
-        "the-firing-gave-too-many-runs",
-        "the-version-could-not-be-staged",
-    )
+_SLUGS = (
+    "another-command-holds-the-lock-each-week",
+    "the-upload-failed-twice",
+    "latest-could-not-be-brought-up",
+    "the-last-build-cannot-be-read",
+    "the-disk-is-nearly-full",
+    "the-bots-code-is-not-a-release",
+    "the-new-workspace-is-not-right",
+    "a-step-of-the-build-failed",
+    "the-build-failed-a-check",
+    "the-registrys-copy-could-not-be-made",
+    "the-firing-gave-too-many-runs",
+    "the-version-could-not-be-staged",
+    "the-folder-of-the-builds-is-not-there",
 )
+READS = tuple(_PAGE + slug for slug in _SLUGS)
 """Every ``read`` that the firing itself gives: the page and a heading of it."""
 
 _COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -123,20 +122,35 @@ _VERSION = re.compile(r"[0-9]+(\.[0-9]+)*")
 _TOLD = "the bot was told to stop, so the firing ended early"
 
 
-def _read(slug: str) -> str:
-    """Give the address of a heading of the page for the person who looks after the bot.
+def _person(slug: str, why: str, said: str = "") -> "_NeedsAPersonError":
+    """Make the error that asks for a person, with a page of ``READS`` to read.
+
+    Every place of the firing that asks for a person (but those that pass a
+    decision of ``decide.py`` on) comes here, so that no page is named that
+    ``READS`` does not hold.
 
     Parameters
     ----------
     slug : str
-        The heading, as ``READS`` lists it.
+        The heading, one of ``_SLUGS``.
+    why : str
+        One plain sentence.
+    said : str
+        What the package said, already made safe.
 
     Returns
     -------
-    str
-        ``docs/the-bot.md#<slug>``.
+    _NeedsAPersonError
+        The error to raise.
+
+    Raises
+    ------
+    ValueError
+        If the slug is not one of ``_SLUGS``.
     """
-    return _PAGE + slug
+    if slug not in _SLUGS:
+        raise ValueError(f"{slug!r} is not a page of the bot that READS holds")
+    return _NeedsAPersonError(Decision(Act.NEEDS_A_PERSON, why, _PAGE + slug), said)
 
 
 def _sentence(text: str) -> str:
@@ -281,7 +295,7 @@ class _Firing:
     # ---- the order of a firing -------------------------------------------
 
     def run(self) -> int:
-        """Run the firing, from the memory to the end (rulings 2 to 5).
+        """Run the firing, from the memory to the end (steps 1 to 4 of the list above).
 
         Returns
         -------
@@ -416,7 +430,7 @@ class _Firing:
         self.memory = dataclasses.replace(self.memory, **changes)
         memory.write(self.settings.folder, self.memory)
 
-    # ---- the sync (ruling 5) ---------------------------------------------
+    # ---- the sync (step 4 of the list above) -----------------------------
 
     def _read_status(self) -> None:
         """Read the status, and keep the wait that it or the memory holds.
@@ -517,16 +531,15 @@ class _Firing:
             If this would be the fifth run of the firing.
         """
         if loop.runs >= MAX_RUNS:
-            raise _NeedsAPersonError(
-                Decision(
-                    Act.NEEDS_A_PERSON,
-                    f"The firing gave {MAX_RUNS} runs of the sync and the table "
-                    "still asks for one.",
-                    _read("the-firing-gave-too-many-runs"),
-                ),
+            raise _person(
+                "the-firing-gave-too-many-runs",
+                f"The firing gave {MAX_RUNS} runs of the sync and the table "
+                "still asks for one.",
                 words.safe("\n".join(self.said)),
             )
         loop.runs += 1
+        # Changed in memory only; it reaches the disk when the status after
+        # the run is read (``_read_status`` writes the memory).
         self.memory = dataclasses.replace(self.memory, firings_held=0)
         before = self.status
         code = self.commands.sync_run()
@@ -566,15 +579,13 @@ class _Firing:
         loop.tries += 1
         if loop.tries >= limits.tries_for_a_holder:
             held = self.memory.firings_held + 1
+            # Changed in memory only; ``_end`` writes it with the firing's line.
             self.memory = dataclasses.replace(self.memory, firings_held=held)
             if held >= limits.firings_held:
-                raise _NeedsAPersonError(
-                    Decision(
-                        Act.NEEDS_A_PERSON,
-                        f"Another command held the lock at each of the last {held} "
-                        "firings.",
-                        _read("another-command-holds-the-lock-each-week"),
-                    ),
+                raise _person(
+                    "another-command-holds-the-lock-each-week",
+                    f"Another command held the lock at each of the last {held} "
+                    "firings.",
                     words.safe("\n".join(self.said)),
                 )
             raise _EndedError(
@@ -584,10 +595,10 @@ class _Firing:
         self.commands.sleep(limits.minutes_between_tries * 60)
         self._look()
 
-    # ---- after a done run (ruling 6) -------------------------------------
+    # ---- after a done run (step 5 of the list above) ---------------------
 
     def _after_a_done_run(self) -> str:
-        """Do the steps a to k of ruling 6.
+        """Do the steps a to k of step 5 of the module's list.
 
         Returns
         -------
@@ -653,7 +664,7 @@ class _Firing:
         self._save(unfinished_build=None)
 
     def _upload_failed(
-        self, what: str, tries: int, slug: str, error: Exception
+        self, what: str, tries: int, error: Exception, *, latest: bool = False
     ) -> NoReturn:
         """Count a failed try of an upload; ask for a person at the second.
 
@@ -663,10 +674,10 @@ class _Firing:
             Words for the line: what failed.
         tries : int
             The tries that failed, this one counted.
-        slug : str
-            The heading to read if a person is needed.
         error : Exception
             The error of the upload; its words are the package's own.
+        latest : bool
+            True if it was ``latest`` that failed, not a version.
 
         Raises
         ------
@@ -676,13 +687,10 @@ class _Firing:
             Otherwise.
         """
         if tries >= TRIES_OF_AN_UPLOAD:
-            raise _NeedsAPersonError(
-                Decision(
-                    Act.NEEDS_A_PERSON,
-                    f"{what} failed {tries} times: {_sentence(str(error))}",
-                    _read(slug),
-                )
-            )
+            why = f"{what} failed {tries} times: {_sentence(str(error))}"
+            if latest:
+                raise _person("latest-could-not-be-brought-up", why)
+            raise _person("the-upload-failed-twice", why)
         raise _EndedError(
             f"{what} failed: {_sentence(str(error))} The next firing tries again."
         )
@@ -723,9 +731,7 @@ class _Firing:
         except UploadError as error:
             tries = pending.tries + 1
             self._save(not_yet_up=dataclasses.replace(pending, tries=tries))
-            self._upload_failed(
-                "the upload of a version", tries, "the-upload-failed-twice", error
-            )
+            self._upload_failed("the upload of a version", tries, error)
         else:
             self._version_is_up(pending.workspace, pending.name)
 
@@ -749,12 +755,7 @@ class _Firing:
         except UploadError as error:
             tries = behind.tries + 1
             self._save(latest_behind=dataclasses.replace(behind, tries=tries))
-            self._upload_failed(
-                "bringing latest up to date",
-                tries,
-                "latest-could-not-be-brought-up",
-                error,
-            )
+            self._upload_failed("bringing latest up to date", tries, error, latest=True)
         else:
             self._save(latest_behind=None)
 
@@ -797,12 +798,8 @@ class _Firing:
                 now=self.commands.now(),
             )
         except BuildError as error:
-            raise _NeedsAPersonError(
-                Decision(
-                    Act.NEEDS_A_PERSON,
-                    _sentence(str(error)),
-                    _read("the-last-build-cannot-be-read"),
-                )
+            raise _person(
+                "the-last-build-cannot-be-read", _sentence(str(error))
             ) from None
         return None if due else why
 
@@ -814,14 +811,16 @@ class _Firing:
         _NeedsAPersonError
             If it is below the limit.
         """
+        if not self.settings.builds.is_dir():
+            raise _person(
+                "the-folder-of-the-builds-is-not-there",
+                "The folder of the builds named in bot.toml is not there.",
+            )
         need = self.settings.limits.free_gb_before_a_build
         if self.commands.free_bytes(self.settings.builds) < need * decide.GB:
-            raise _NeedsAPersonError(
-                Decision(
-                    Act.NEEDS_A_PERSON,
-                    f"The free disk of the builds folder is below {need} GB.",
-                    _read("the-disk-is-nearly-full"),
-                )
+            raise _person(
+                "the-disk-is-nearly-full",
+                f"The free disk of the builds folder is below {need} GB.",
             )
 
     def _the_code(self) -> tuple[str, str]:
@@ -870,13 +869,7 @@ class _Firing:
         _NeedsAPersonError
             The error to raise.
         """
-        return _NeedsAPersonError(
-            Decision(
-                Act.NEEDS_A_PERSON,
-                _sentence(why),
-                _read("the-bots-code-is-not-a-release"),
-            )
-        )
+        return _person("the-bots-code-is-not-a-release", _sentence(why))
 
     def _new_workspace(self, last: Path) -> Path:
         """Make the new workspace, and note it as unfinished (g).
@@ -896,21 +889,42 @@ class _Firing:
         _NeedsAPersonError
             If it cannot be made.
         """
+        builds = self.settings.builds
+        seen = {p.name for p in builds.iterdir()} if builds.is_dir() else set()
         try:
             with self._watched():
                 workspace = build.new_workspace(
                     self.settings, last, self.commands, today=self.today
                 )
         except BuildError as error:
-            raise _NeedsAPersonError(
-                Decision(
-                    Act.NEEDS_A_PERSON,
-                    _sentence(str(error)),
-                    _read("the-new-workspace-is-not-right"),
-                )
+            self._mark_a_refused_workspace(seen)
+            raise _person(
+                "the-new-workspace-is-not-right", _sentence(str(error))
             ) from None
         self._save(unfinished_build=str(workspace))
         return workspace
+
+    def _mark_a_refused_workspace(self, seen: set[str]) -> None:
+        """Mark the folder that a refused new workspace left, if it can be told.
+
+        ``build.new_workspace`` does not give the folder back when it raises,
+        so it is found as the one folder of the builds that begins with
+        today's date and was not there before the call. If it cannot be told
+        which one it is (none, or more than one), nothing is marked.
+
+        Parameters
+        ----------
+        seen : set[str]
+            The names in the builds folder before the call.
+        """
+        builds = self.settings.builds
+        new = [
+            p
+            for p in (builds.iterdir() if builds.is_dir() else ())
+            if p.is_dir() and p.name not in seen and p.name.startswith(self.today)
+        ]
+        if len(new) == 1:
+            self._mark(new[0], "a new workspace was refused here")
 
     def _steps(self, workspace: Path, files: tuple[str, ...]) -> None:
         """Give the steps of the build (h).
@@ -934,10 +948,7 @@ class _Firing:
         self._mark(workspace, "a step of the build failed")
         self._save(unfinished_build=None)
         first, _, rest = failed.partition("\n")
-        raise _NeedsAPersonError(
-            Decision(Act.NEEDS_A_PERSON, first, _read("a-step-of-the-build-failed")),
-            rest,
-        )
+        raise _person("a-step-of-the-build-failed", first, rest)
 
     def _check(
         self, workspace: Path, last: Path, commit: str, files: tuple[str, ...]
@@ -974,9 +985,7 @@ class _Firing:
         why = _sentence(checked.why or "a check of the build failed")
         self._mark(workspace, f"a check of the build failed: {why}")
         self._save(unfinished_build=None)
-        raise _NeedsAPersonError(
-            Decision(Act.NEEDS_A_PERSON, why, _read("the-build-failed-a-check"))
-        )
+        raise _person("the-build-failed-a-check", why)
 
     def _keep_the_registry(self, workspace: Path) -> None:
         """Keep a dated copy of the registry of ids (j).
@@ -998,13 +1007,10 @@ class _Firing:
                 self.settings, build.registry_of(self.settings), today=workspace.name
             )
         except BuildError as error:
-            raise _NeedsAPersonError(
-                Decision(
-                    Act.NEEDS_A_PERSON,
-                    f"The build in {workspace.name} is good; only the copy of the "
-                    f"registry of ids could not be made: {_sentence(str(error))}",
-                    _read("the-registrys-copy-could-not-be-made"),
-                )
+            raise _person(
+                "the-registrys-copy-could-not-be-made",
+                f"The build in {workspace.name} is good; only the copy of the "
+                f"registry of ids could not be made: {_sentence(str(error))}",
             ) from None
 
     def _put_up(
@@ -1059,9 +1065,7 @@ class _Firing:
                 upload.put_up(staged, name, storage, self.commands)
         except UploadError as error:
             self._save(not_yet_up=Pending(workspace, name, 1))
-            self._upload_failed(
-                "the upload of a version", 1, "the-upload-failed-twice", error
-            )
+            self._upload_failed("the upload of a version", 1, error)
         self._version_is_up(workspace, name)
         self._bring_latest()
         return f"the version {name} was built, checked and put up, and latest is equal"
@@ -1118,11 +1122,8 @@ class _Firing:
             staged = upload.stage(workspace, name, files)
             upload.write_the_note(staged, name=name, facts=facts)
         except UploadError as error:
-            raise _NeedsAPersonError(
-                Decision(
-                    Act.NEEDS_A_PERSON,
-                    f"The version could not be staged: {_sentence(str(error))}",
-                    _read("the-version-could-not-be-staged"),
-                )
+            raise _person(
+                "the-version-could-not-be-staged",
+                f"The version could not be staged: {_sentence(str(error))}",
             ) from None
         return staged

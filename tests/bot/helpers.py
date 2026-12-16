@@ -195,6 +195,11 @@ class Fired(InProcess):
         After this step of a build the bot is told to stop.
     stop_after_rclone : int or None
         After this call of the made-up ``rclone`` (from 1) the bot is told to stop.
+    kill_when : Callable or None
+        Called with each call as it begins. Where it says True, the bot is told
+        to stop during that call: the call does not run and gives what a child
+        that a signal ended gives (status 143, or the error object of
+        ``RealCommands.status``). Every later call gives it too.
     free_for : dict[Path, int]
         The free bytes of the disk of a folder; a folder that is not here has plenty.
     edit_status : Callable or None
@@ -211,6 +216,7 @@ class Fired(InProcess):
     stop_at: int | None = None
     stop_after_step: str | None = None
     stop_after_rclone: int | None = None
+    kill_when: Callable[[tuple[str, ...]], bool] | None = None
     free_for: dict[Path, int] = field(default_factory=dict)
     edit_status: Callable[[dict[str, Any]], None] | None = None
     on_sync_run: Callable[[], None] | None = None
@@ -219,6 +225,8 @@ class Fired(InProcess):
 
     def _call(self, *call: str) -> None:
         self.calls.append(call)
+        if self.kill_when is not None and self.kill_when(call):
+            self.told_to_stop = True
 
     def _after(self) -> None:
         if self.stop_at is not None and len(self.calls) >= self.stop_at:
@@ -232,6 +240,14 @@ class Fired(InProcess):
         assert self.the_site is not None
         self._call("status")
         self._text = ""
+        if self.told_to_stop:
+            return {
+                "format": None,
+                "error": {
+                    "kind": "told_to_stop",
+                    "words": "The bot was told to stop, so it did not ask.",
+                },
+            }
         found = status_or_error(
             self.the_site.sync, self.the_site.config, now=self.clock
         )
@@ -263,12 +279,16 @@ class Fired(InProcess):
 
     def output(self, name: str, *arguments: str) -> tuple[int, str]:
         self._call("output", name, *arguments)
+        if self.told_to_stop:
+            return 128 + 15, ""
         answer = super().output(name, *arguments)
         self._after()
         return answer
 
     def outside(self, program: str, *arguments: str) -> tuple[int, str]:
         self._call("outside", program, *arguments)
+        if self.told_to_stop:
+            return 128 + 15, ""
         if program in ("git", "uv"):
             answer = super().outside(program, *arguments)
         else:

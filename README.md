@@ -2155,11 +2155,14 @@ bot's own folder. They take no other option, but `--json` of `gex bot status`.
   to the sync run only: every other child has an environment without it. It
   holds the bot's `lock` alone, without waiting. It writes its log to
   `log/<its start>.log` in the bot's folder. Exit status 0: the firing
-  ended well or quietly (a build was not due, NZGD asked for a wait, another
-  firing holds the lock, or a first upload failed and the next firing takes
-  it up). Exit status 1: a person is needed (the note is there, or the
+  ended well or quietly (for example a build was not due, NZGD asked for a
+  wait, another firing holds the lock, or a first upload failed and the next
+  firing takes it up). Exit status 1: a person is needed (the note is there, or the
   firing wrote it), or `bot.toml` or the memory cannot be read, with one line
-  `Error: ...` in the last two cases. Exit status 143: the bot was told to
+  `Error: ...` in the last two cases. Exit status 1 is also what an error that
+  the bot does not know gives: the log then holds a traceback, no note is
+  written, and the next firing runs again; look in `log/` to find out why the
+  bot stopped. Exit status 143: the bot was told to
   stop (SIGTERM, SIGINT or SIGHUP); the firing ended after the child that
   runs, and wrote no note.
 - `gex bot status` says how the bot stands: whether it waits for a person,
@@ -2186,9 +2189,9 @@ The bot's folder holds these files:
 | File | Who writes it |
 | --- | --- |
 | `bot.toml` | A person. The bot reads it and never writes it. |
-| `state.json` | The bot, at the end of each firing: what it remembers. `gex bot resume` writes it too. |
+| `state.json` | The bot: what it remembers. It is written during a firing too (after each status read, and before the first step of a build), not only at the end. `gex bot resume` writes it too. |
 | `NEEDS_A_PERSON` | The bot, when a person is needed. `gex bot resume` takes it away. |
-| `lock` | `gex bot run` and `gex bot resume`, while they work. |
+| `lock`, `lock.holders/` | `gex bot run` and `gex bot resume`, while they work: the lock, and beside it a note of who holds it. |
 | `log/` | `gex bot run`: the log of each firing, `<its start>.log`. |
 | `secret/nzgd.env` | A person: the line `NZGD_API_KEY=...`. The bot's service reads it into the environment. `gex bot status` never opens it. |
 
