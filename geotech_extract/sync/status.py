@@ -958,6 +958,8 @@ def _nzgd_wait(
             "stop_words": _first_sentence(said),
             "stopped_at": at,
         }
+        # verify=None also for a verify's stop: only the end of its wait is
+        # kept here, and the name that _Wait keeps is not read.
         wait = _asked_at(stop, verify=None)
         if wait is None:
             continue

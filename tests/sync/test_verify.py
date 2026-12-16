@@ -48,7 +48,7 @@ from geotech_extract.sync.layout import SourceLayout
 from geotech_extract.sync.model import KnownFile
 from geotech_extract.sync.store import Store, StoreError
 from geotech_extract.sync.transport import Response, Transport
-from geotech_extract.times import utc_text
+from geotech_extract.times import utc_seconds, utc_text
 from geotech_extract.workspace import Workspace
 from tests.sync import test_run
 from tests.sync.breaking import Breaking
@@ -2080,3 +2080,56 @@ def test_a_verify_ended_by_hand_after_a_long_wait_hides_the_wait(
     report = _flat(site.report(1))
     assert f"{utc_text(stopped)} stopped: in phase fetch, SyncStop:" in report
     assert "the API asks this client to wait 7200 s, more than" in report
+
+
+# The key nzgd_wait_until of status, for a program, keeps a verify's wait:
+# before any run, and after the verify has ended. Only a run of kind run
+# that ended as done clears it (tests/sync/test_status.py tests the rest).
+
+
+def test_a_verifys_wait_before_any_run_is_given_in_the_state_no_run_yet(
+    tmp_path: Path,
+) -> None:
+    # The store is there, but no run of kind run has begun: the state is
+    # no_run_yet, and status reads the store all the same.
+    site = _site(tmp_path)
+    _, stopped = _stopped_by_a_long_wait(site)
+
+    found = status.read_status(site.workspace, site.config, now=stopped + 3601)
+
+    assert [kind for _, kind, _, _ in site.runs()] == [model.KIND_VERIFY]
+    assert found["state"] == "no_run_yet"
+    assert (found["nzgd_wait_until"], found["nzgd_wait_unknown"]) == (
+        utc_text(stopped + 7200),
+        False,
+    )
+
+
+def test_a_verify_that_ended_does_not_clear_the_wait(tmp_path: Path) -> None:
+    # A run ends as done. An hour later NZGD asks a verify to wait 7200 s.
+    site = _site(tmp_path)
+    breaking = _eight(site)
+    site.run()
+    site.time.now += 3600
+    breaking.down = "429 7200"
+    with pytest.raises(SyncStop, match="to wait 7200 s"):
+        site.verify()
+    stopped = site.time.now
+    # NZGD answers again, and the verify, taken up after the wait, ends as
+    # done.
+    breaking.down = ""
+    site.time.now = stopped + 7201
+    site.verify()
+
+    found = status.read_status(site.workspace, site.config, now=site.time.now)
+
+    assert [(kind, phase) for _, kind, phase, _ in site.runs()] == [
+        (model.KIND_RUN, model.DONE),
+        (model.KIND_VERIFY, model.DONE),
+    ]
+    assert utc_seconds(found["last_done"]["ended_at"]) < stopped
+    # Only a run of kind run that ended as done clears the wait.
+    assert (found["nzgd_wait_until"], found["nzgd_wait_unknown"]) == (
+        utc_text(stopped + 7200),
+        False,
+    )

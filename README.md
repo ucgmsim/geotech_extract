@@ -1890,8 +1890,8 @@ one is added.
 | `unfinished_verify.stopped_by` | The class of the stop that ended its last call, as `run.stopped_by`; `null` if that call noted no stop (a verify given `--records` waits between two calls with none). |
 | `unfinished_verify.stop_words` | The first sentence of that stop's words, as `run.stop_words`; the verify's report gives them whole. |
 | `unfinished_verify.stopped_at` | When it stopped, in UTC. |
-| `nzgd_wait_until` | The latest end, in UTC, of a wait of more than an hour that NZGD asked for: each wait counted from its stop (`the API asks this client to wait <n> s`), over every stop of a run or a verify since the last run that ended as done (`last_done.ended_at`), ended or not; over every stop, if no run ended as done. The stops before that run are left out: it asked NZGD and was answered. No `gex sync run` and no `gex sync verify` should be given before it. Status reads no clock: the key gives the end also once it has passed, and a program compares it with its own clock. `null` if no stop asked for such a wait, or no clock can show the end of any; and while the state is `working` or `no_run_yet` (the store is not read then). |
-| `nzgd_wait_unknown` | `true` if no clock can show the end of one of those waits, of the stops since the last run that ended as done: NZGD asked for more seconds than a clock can count. Else false, also while the state is `working` or `no_run_yet`. |
+| `nzgd_wait_until` | The latest end, in UTC, of a wait of more than an hour that NZGD asked for: each wait counted from its stop (`the API asks this client to wait <n> s`), over every stop of a run or a verify since the last run that ended as done (`last_done.ended_at`), ended or not; over every stop, if no run ended as done. The stops before that run are left out: it asked NZGD and was answered. No `gex sync run` and no `gex sync verify` should be given before it. Status reads no clock: the key gives the end also once it has passed, and a program compares it with its own clock. `null` if no stop asked for such a wait, or no clock can show the end of any; and while the state is `working`, or `no_run_yet` with no store yet (the store is not read then). |
+| `nzgd_wait_unknown` | `true` if no clock can show the end of one of those waits, of the stops since the last run that ended as done: NZGD asked for more seconds than a clock can count. Else false, also while the state is `working`, or `no_run_yet` with no store yet. |
 | `mirror` | What a build would read now; its keys are `null` while the state is `working` or `no_run_yet` (the store is not read then). |
 | `mirror.last_run_that_moved` | The last run of the sync that archived, renamed or fetched a file of the mirror, as `gex index` would state it now: an object of its `run_id`, `kind`, `started_at` and `ended_at`; `null` if none. |
 | `mirror.catalog_sha256` | The SHA-256 of the catalog the sync keeps, `state/investigation_catalog.csv.gz`; `null` if there is none. |
@@ -1968,9 +1968,10 @@ Status reads what the runs noted in the store, and `config.toml`. So:
   - The lines leave a verify's wait out once a run has begun after the
     verify stopped (`run.started_at` is later than
     `unfinished_verify.stopped_at`), whether that run asked NZGD or
-    stopped before its first request. The keys still give the verify's
-    stop. So a program that keeps to the rule below waits a little longer
-    than it must where the run did ask NZGD but did not end as done.
+    stopped before its first request. `nzgd_wait_until` still gives the
+    verify's wait until a run ends as done. So a program that keeps to the
+    rule below waits a little longer than it must where the run did ask
+    NZGD but did not end as done.
   - A command given before the wait has passed, and cut off (Ctrl-C, a
     closed terminal, a kill) while it holds back, has asked NZGD nothing.
     But it is then the last call of its run or verify, and it left no

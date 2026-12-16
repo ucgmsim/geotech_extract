@@ -26,12 +26,12 @@ numbers of a version say what a release means for you:
   key gives the end also once it has passed, and a program compares it with its own clock.
   `nzgd_wait_unknown` is `true` where no clock can show the end of one such wait; a person then
   finds out from NZGD what is wrong and gives a run, and once a run has ended as done the key is
-  false again. While the state is `working` or `no_run_yet`, `nzgd_wait_until` is `null` and
-  `nzgd_wait_unknown` is false. The rules for a program that runs the sync now read these keys.
-  `format` stays 1, since a key added does not change it. What stays: every other key and its
-  value, the lines for a person (in the three cases they still name no wait), and what a run and
-  a verify do. Nothing that is stored changes. The proof is by the tests on the made-up NZGD
-  (`tests/sync/test_status.py`).
+  false again. While the state is `working`, or `no_run_yet` with no store yet,
+  `nzgd_wait_until` is `null` and `nzgd_wait_unknown` is false. The rules for a program that runs
+  the sync now read these keys. `format` stays 1, since a key added does not change it. What
+  stays: every other key and its value, the lines for a person (in the three cases they still
+  name no wait), and what a run and a verify do. Nothing that is stored changes. The proof is by
+  the tests on the made-up NZGD (`tests/sync/test_status.py`, `tests/sync/test_verify.py`).
 
 ## 1.0.0 (2026-12-16)
 
