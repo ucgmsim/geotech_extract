@@ -194,7 +194,7 @@ class Memory:
     upload_target: str | None = None
 
 
-def _plain(value: Any) -> Any:
+def plain(value: Any) -> Any:
     """Turn a record into what JSON holds.
 
     Parameters
@@ -210,7 +210,7 @@ def _plain(value: Any) -> Any:
     if isinstance(value, Path):
         return str(value)
     if hasattr(value, "__dataclass_fields__"):
-        return {f.name: _plain(getattr(value, f.name)) for f in fields(value)}
+        return {f.name: plain(getattr(value, f.name)) for f in fields(value)}
     return value
 
 
@@ -364,7 +364,7 @@ def write(folder: Path, memory: Memory) -> None:
     memory : Memory
         What to keep.
     """
-    _dump(folder / MEMORY_FILE, _plain(memory))
+    _dump(folder / MEMORY_FILE, plain(memory))
 
 
 def needs_a_person(folder: Path) -> Note | None:
@@ -412,7 +412,7 @@ def ask_for_a_person(folder: Path, note: Note) -> None:
     path = folder / NOTE_FILE
     if path.exists():
         raise BotMemoryError(f"{path} is there already, and is left as it is")
-    _dump(path, _plain(note))
+    _dump(path, plain(note))
 
 
 def resume(folder: Path) -> bool:

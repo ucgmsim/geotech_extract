@@ -1281,24 +1281,6 @@ def _bot_key_file(folder: Path) -> str:
     return "set" if size > len(f"{KEY_VARIABLE}=") + 1 else "not set"
 
 
-def _bot_plain(value: Any) -> Any:
-    """Turn a record of the bot's memory into what JSON holds.
-
-    Parameters
-    ----------
-    value : Any
-        A record (a dataclass), or None.
-
-    Returns
-    -------
-    Any
-        None, or a dict where each Path is a text.
-    """
-    if value is None:
-        return None
-    return json.loads(json.dumps(dataclasses.asdict(value), default=str))
-
-
 def _bot_shown(
     settings: bot_settings.BotSettings,
     kept: bot_memory.Memory,
@@ -1322,7 +1304,7 @@ def _bot_shown(
         there is None.
     """
 
-    plain = _bot_plain
+    plain = bot_memory.plain
 
     return {
         "format": 1,

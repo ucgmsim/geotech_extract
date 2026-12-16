@@ -206,3 +206,13 @@ def test_memory_refuses_ambiguous_switches(tmp_path: Path, field: str) -> None:
     (tmp_path / "state.json").write_text(json.dumps(data))
     with pytest.raises(memory.BotMemoryError):
         memory.read(tmp_path)
+
+
+def test_plain_gives_the_same_records_for_status_and_saved_memory(
+    tmp_path: Path,
+) -> None:
+    memory.write(tmp_path, FULL)
+    shown = memory.plain(FULL)
+    assert shown == json.loads((tmp_path / "state.json").read_text())
+    assert shown["not_yet_up"]["workspace"] == "/b/2"
+    assert memory.plain(None) is None
