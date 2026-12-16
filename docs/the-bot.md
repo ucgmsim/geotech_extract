@@ -601,11 +601,22 @@ useradd --system --gid <readers> --home-dir "<bot folder>" --no-create-home --sh
 Add every person who may read the data to `<readers>`. A new person later:
 `usermod -aG <readers> <account>`, as root.
 
-**The folders, and who owns them.**
+**The folders, and who owns them.** As root, make them with their owner, group
+and mode in one command each (`install -d` does all three at once):
 
-1. `<data folder>` belongs to `<bot>`, group `<readers>`, mode 3775. The readers may make a folder of their own beside `nzgd`. Only the owner of an entry can rename or remove it.
-2. `<data folder>/nzgd` is the bot's alone to write. The sync writes it with folders 750 and files 640. It refuses a sync folder that another account owns, or that others may write: an account that can write there could have the sync write or delete files elsewhere. The readers may write in `<data folder>` because it holds only `nzgd` and their own folders. The sticky bit (the 1 of 3775) lets only the owner of an entry rename or remove it, so the readers cannot touch `nzgd`.
-3. `<bot folder>` belongs to `<bot>`, group `<readers>`, nothing for others. The folder `secret` in it has mode 700.
+```bash
+install -d -o <bot> -g <readers> -m 3775 "<data folder>"
+install -d -o <bot> -g <readers> -m 2750 "<bot folder>"
+for name in tools code inputs sync builds log; do
+  install -d -o <bot> -g <readers> -m 2750 "<bot folder>/$name"
+done
+install -d -o <bot> -g <readers> -m 700 "<bot folder>/secret"
+```
+
+1. `<data folder>` belongs to `<bot>`, group `<readers>`, mode 3775. The readers may make a folder of their own beside `nzgd`. The sticky bit (the 1 of 3775) lets only the owner of an entry rename or remove it, so the readers cannot touch `nzgd`.
+2. `<bot folder>` has mode 2750: the bot writes, the readers read, others have nothing, and what the bot makes in it keeps the group `<readers>` (the 2). The folder `secret` has mode 700: the bot alone.
+3. `<data folder>/nzgd` is the bot's alone to write. Do NOT make it by hand. Where the set-up is new, the sync's first run makes it, with folders 750 and files 640. Where a sync folder that exists is copied in, follow [Move the bot to another machine](#move-the-bot-to-another-machine).
+4. The sync refuses a sync folder that another account owns, or that others may write: an account that can write there could have the sync write or delete files elsewhere. The readers may write in `<data folder>` itself because the sync does not look at the folder above its own.
 
 **What goes where in `<bot folder>`.**
 
@@ -621,8 +632,12 @@ Add every person who may read the data to `<readers>`. A new person later:
 
 **The program and the code.** All as the bot.
 
-4. Put the program uv into the folder tools. It is one program file: take it from uv's own installation page (find the page in uv's documentation), and make the file mode 755. Never run a command that pipes a download into a shell.
-5. Make the clone over https from the package's public repository, at the address that the install line of the [README](../README.md) names, and check out a release's tag:
+5. Put the program uv into the folder tools. It is one program file named uv, from a release of uv for this kind of machine, found on uv's own page of releases. A person downloads it and looks at it, and the bot installs it. Never run a command that pipes a download into a shell:
+
+```bash
+install -m 750 uv "<bot folder>/tools/uv"
+```
+6. Make the clone over https from the package's public repository, at the address that the install line of the [README](../README.md) names, and check out a release's tag:
 
 ```bash
 git clone https://github.com/ucgmsim/geotech_extract "<bot folder>/code/geotech_extract"
@@ -630,45 +645,49 @@ cd "<bot folder>/code/geotech_extract"
 git checkout v<version>
 ```
 
-6. In the clone, make its environment from the lock file, with `UV_CACHE_DIR` set as the unit sets it:
+7. In the clone, make its environment from the lock file, with `UV_CACHE_DIR` set as the unit sets it:
 
 ```bash
 export UV_CACHE_DIR="<bot folder>/tools/uv-cache"
 "<bot folder>/tools/uv" sync --frozen --all-extras --dev
 ```
 
-7. `"<clone>/.venv/bin/gex" --version` must print that version alone.
+8. `"<clone>/.venv/bin/gex" --version` must print that version alone.
 
 **The three secrets.**
 
-8. `secret/nzgd.env`: one line, the name `NZGD_API_KEY`, `=` and the key. Mode 600. It is the one file that holds the key. A service that no one watches has no other way to get it. Never open it, never print it.
-9. `secret/rclone.conf`: the section for the storage, copied whole from a person's own rclone configuration. Mode 600, and the bot's, because rclone writes its renewed token back into it. That token reaches all of that person's storage, so give it knowingly.
-10. `bot.toml`: copy `geotech_extract/resources/bot/bot.toml` to `<bot folder>/bot.toml` and fill in every word in angle brackets.
+9. `secret/nzgd.env`: one line, the name `NZGD_API_KEY`, `=` and the key. Mode 600. It is the one file that holds the key. A service that no one watches has no other way to get it. Never open it, never print it.
+10. `secret/rclone.conf`: the section for the storage, copied whole from a person's own rclone configuration. Mode 600, and the bot's, because rclone writes its renewed token back into it. That token reaches all of that person's storage, so give it knowingly.
+11. `bot.toml`: copy `geotech_extract/resources/bot/bot.toml` to `<bot folder>/bot.toml` and fill in every word in angle brackets.
 
 **The last build by hand.**
 
-11. Make the last build by hand, as [Run a sync and a build](tasks/run-a-sync-and-a-build.md) says. Its `config.toml` must name this machine's `root` and input files. It must set none of `files_dir`, `investigation_catalog` and `id_registry`, or the bot's first build stops and asks for a person.
+12. Make the last build by hand, as [Run a sync and a build](tasks/run-a-sync-and-a-build.md) says. Its `config.toml` must name this machine's `root` and input files. It must set none of `files_dir`, `investigation_catalog` and `id_registry`, or the bot's first build stops and asks for a person.
 
 **The storage.**
 
-12. A person makes the folder of the versions on the storage, once.
-13. After the first version is up, a person whose account stays makes ONE share link to `latest`, once.
+13. A person makes the folder of the versions on the storage, once.
+14. After the first version is up, a person whose account stays makes ONE share link to `latest`, once.
 
 **The units.**
 
-14. Copy `geotech_extract/resources/bot/gex-bot.service` and `geotech_extract/resources/bot/gex-bot.timer` to `/etc/systemd/system/`. Fill in every word in angle brackets. Then, as root, give systemctl daemon-reload. Do NOT enable the timer yet.
+15. Copy `geotech_extract/resources/bot/gex-bot.service` and `geotech_extract/resources/bot/gex-bot.timer` to `/etc/systemd/system/`. Fill in every word in angle brackets. Then, as root, give systemctl daemon-reload. Do NOT enable the timer yet.
 
 **The checks of the set-up.**
 
-15. Give `namei -l` on the path of the sync's folder. It lists the owner and mode of each folder above it. Each must belong to the bot or to root, and none may be writable by an account other than its owner, but for `<data folder>`, which the readers may write.
-16. As the bot, `id -gn` must print the group `<readers>`. `getent group <readers>` lists its members.
-17. Give a firing of [the rehearsal](#practise-first).
-18. Give a plan that you read, as the run recipe says: `gex sync run "<bot folder>/sync" --plan-only`, as the bot, with the key.
-19. Give the first real firing by hand, with a person present: `systemctl start gex-bot.service`, as root. When it has ended, give `gex bot status "<bot folder>/bot.toml"` and read it.
+16. Give `namei -l` on the path of the sync's folder. It lists the owner and mode of each folder above it. Each must belong to the bot or to root, and none may be writable by an account other than its owner, but for `<data folder>`, which the readers may write.
+17. As the bot, `id -gn` must print the group `<readers>`. `getent group <readers>` lists its members.
+18. Give a firing of [the rehearsal](#practise-first).
+19. Give a plan that you read, as the run recipe says, as the bot, with the key. This is the whole command, with the option in its place:
+
+```bash
+nohup bash -c 'set -a; . "$1/secret/nzgd.env"; set +a; gex sync run "$2" --plan-only; echo "ended with status $?"' _ "<bot folder>" "<bot folder>/sync" > "<bot folder>/log/sync-by-hand.log" 2>&1 &
+```
+20. Give the first real firing by hand, with a person present: `systemctl start gex-bot.service`, as root. When it has ended, give `gex bot status "<bot folder>/bot.toml"` and read it.
 
 **The timer, last.**
 
-20. Only now, as root: `systemctl enable --now gex-bot.timer`. Until then a Saturday cannot start an unattended first firing.
+21. Only now, as root: `systemctl enable --now gex-bot.timer`. Until then a Saturday cannot start an unattended first firing.
 
 ## Act as the bot
 
@@ -773,15 +792,23 @@ On the OLD machine:
 
 On the NEW machine:
 
-6. Make the accounts and the group, as in [Set the bot up on a machine](#set-the-bot-up-on-a-machine). Give the copied folders to the bot and its group (`chown -R`), and set the modes as there.
-7. Mend `root` and the input paths in the sync workspace's `config.toml`, in the last build's `config.toml`, and in `bot.toml`. Make the clone and its environment again there (steps 4 to 7 of the set-up).
+6. Make the accounts and the group, as in [Set the bot up on a machine](#set-the-bot-up-on-a-machine). Give the copied folders to the bot and its group, and set the modes as there:
+
+```bash
+chown -R <bot>:<readers> "<data folder>/nzgd" "<bot folder>"
+chown <bot>:<readers> "<data folder>"
+chmod 3775 "<data folder>"
+```
+
+`<data folder>` is given WITHOUT `-R`: the other folders in it belong to the people who made them.
+7. Mend `root` and the input paths in the sync workspace's `config.toml`, in the last build's `config.toml`, and in `bot.toml`. Make the clone and its environment again there (steps 5 to 8 of the set-up).
 8. `gex sync status` there must give the same state and run. The registry's hash must be unchanged.
 9. Do the last steps of the set-up: the units, the checks, the first firing by hand, and last the timer.
 
 After the new machine's first firing has ended well, on the OLD machine:
 
 10. The people who own the secrets empty the folder `secret` there: the key file and the rclone token must not stay.
-11. Mark the old sync folder as an old copy that is never synced again: a file in it with one sentence is enough.
+11. Mark the old sync folder as an old copy that is never synced again. Put one file with one sentence BESIDE it, in the old `<data folder>`, never inside `nzgd`: nothing is added to a sync's folder by hand (rule 4 of [AGENTS.md](../AGENTS.md)).
 
 ## Stop the bot for good
 
