@@ -45,6 +45,20 @@ INSTALL_LINE = 'pip install "git+https://github.com/ucgmsim/geotech_extract@v{ve
 """The line of the README of the package for people who only read a database."""
 
 
+FILE_WORDS = {
+    "curated.db": "the data to use: one row for each physical test. "
+    "Use it together with site_context.db.",
+    "site_context.db": "the place names and the model values of each record. "
+    "Use it together with curated.db.",
+    "combined.db": "curated.db and site_context.db in one file.",
+    "combined_with_vs30.db": "curated.db, site_context.db and the Vs30 estimates "
+    "in one file.",
+    "vs30_estimates.db": "Vs30 estimates of the group, made from the tests. "
+    "They are NOT part of the published database.",
+}
+"""What the note says of each file. Its keys are the names of ``ALLOWED_FILES``."""
+
+
 class UploadError(Exception):
     """A step of the upload failed. The words say which step and the status."""
 
@@ -145,8 +159,9 @@ def write_the_note(folder: Path, *, name: str, facts: Mapping[str, Any]) -> list
         unknown = sorted(set(facts) - set(FACT_KEYS))
         raise ValueError(f"The facts miss {missing} and have unknown {unknown}.")
     note = folder / NOTE
+    present = [file for file in FILE_WORDS if (folder / file).is_file()]
     with writing_text(note) as handle:
-        handle.write(_note_text(name, facts))
+        handle.write(_note_text(name, facts, present))
     sums = folder / SUMS
     lines = [
         f"{sha256_file(path)}  {path.name}"
@@ -158,7 +173,7 @@ def write_the_note(folder: Path, *, name: str, facts: Mapping[str, Any]) -> list
     return [note, sums]
 
 
-def _note_text(name: str, facts: Mapping[str, Any]) -> str:
+def _note_text(name: str, facts: Mapping[str, Any], present: Sequence[str]) -> str:
     """Make the text of ``README.txt`` from the facts.
 
     Parameters
@@ -167,6 +182,8 @@ def _note_text(name: str, facts: Mapping[str, Any]) -> str:
         The name of the version.
     facts : Mapping[str, Any]
         The facts, as in :func:`write_the_note`.
+    present : Sequence[str]
+        The databases that are in the folder, in the order of the note.
 
     Returns
     -------
@@ -187,6 +204,9 @@ def _note_text(name: str, facts: Mapping[str, Any]) -> str:
         "This folder is one version of the databases of the geotechnical tests",
         "of NZGD. It is never changed after it is put here.",
         "",
+        "The files here:",
+        *[f"- {file}: {FILE_WORDS[file]}" for file in present],
+        "",
         f"Built on: {facts['built_on']}",
         f"Release of the package geotech_extract: {facts['version']}",
         f"Commit: {facts['commit']}",
@@ -202,7 +222,14 @@ def _note_text(name: str, facts: Mapping[str, Any]) -> str:
         "",
         INSTALL_LINE.format(version=facts["version"]),
         "",
-        "The Vs30 estimates are not part of the published database.",
+        (
+            "Then read the part 'Reading the databases' of the package's README: "
+            "it shows how to open the databases and what each function gives."
+        ),
+        (
+            "Each database describes itself in its tables data_dictionary, "
+            "vocabulary and build_info."
+        ),
         "",
         f"The file {SUMS} holds the SHA-256 of each other file here.",
         "Check them with: sha256sum --check SHA256SUMS.txt",

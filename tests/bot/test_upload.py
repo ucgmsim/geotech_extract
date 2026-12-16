@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from geotech_extract.bot import commands, upload
-from geotech_extract.bot.settings import BotSettings, Limits, Storage
+from geotech_extract.bot.settings import ALLOWED_FILES, BotSettings, Limits, Storage
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = ("curated.db", "site_context.db")
@@ -157,7 +157,6 @@ def test_the_note_names_the_version_and_tells_how_to_cite(tmp_path: Path) -> Non
         "2026-12-09_gex-1.0.0",
         "3 tests are new",
         'pip install "git+https://github.com/ucgmsim/geotech_extract@v1.0.0"',
-        "Vs30",
         "When you write up work, name this version, never `latest`.",
     ):
         assert needed in text
@@ -386,3 +385,47 @@ def test_the_same_on_the_real_rclone(tmp_path: Path) -> None:
     assert listing(versions / "latest") == listing(second)
     with pytest.raises(upload.UploadError):
         put(storage, second, "n2")
+
+
+def test_every_allowed_file_has_its_line_in_the_note() -> None:
+    assert set(upload.FILE_WORDS) == set(ALLOWED_FILES)
+
+
+def make_folder(tmp_path: Path, files: tuple[str, ...]) -> str:
+    folder = tmp_path / "g"
+    folder.mkdir()
+    for file in files:
+        (folder / file).write_text(file)
+    upload.write_the_note(folder, name="n", facts=FACTS)
+    return (folder / "README.txt").read_text()
+
+
+def test_the_note_says_what_each_file_is_and_only_for_files_there(
+    tmp_path: Path,
+) -> None:
+    text = make_folder(tmp_path, ("site_context.db", "curated.db"))
+    assert "The files here:" in text
+    assert text.index("- curated.db: ") < text.index("- site_context.db: ")
+    assert "one row for each physical test" in text
+    assert "combined.db" not in text
+    assert "vs30_estimates.db" not in text
+
+
+def test_the_note_has_the_word_vs30_only_where_such_a_file_is(tmp_path: Path) -> None:
+    assert "Vs30" not in make_folder(tmp_path, ("curated.db", "site_context.db"))
+    other = tmp_path / "other"
+    other.mkdir()
+    text = make_folder(other, ("curated.db", "vs30_estimates.db"))
+    assert "They are NOT part of the published database." in text
+
+
+def test_the_note_sends_the_reader_on(tmp_path: Path) -> None:
+    text = make_folder(tmp_path, ("curated.db",))
+    assert (
+        "Then read the part 'Reading the databases' of the package's README: "
+        "it shows how to open the databases and what each function gives." in text
+    )
+    assert (
+        "Each database describes itself in its tables data_dictionary, "
+        "vocabulary and build_info." in text
+    )
