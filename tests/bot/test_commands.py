@@ -3,10 +3,12 @@
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -144,7 +146,8 @@ def test_the_key_is_not_in_the_repr(
 ) -> None:
     bot = make(settings, fake, tmp_path)
     assert KEY not in repr(bot)
-    assert KEY not in str(vars(bot).get("settings", ""))
+    assert bot._key == KEY
+    assert KEY not in "".join(str(v) for v in vars(bot).values() if v is not bot._key)
 
 
 def test_take_the_key_leaves_none_in_the_environment() -> None:
@@ -311,6 +314,130 @@ def test_handling_signals_keeps_an_ignored_signal_ignored(
         assert signal.getsignal(signal.SIGTERM) == old_term
     finally:
         signal.signal(signal.SIGHUP, old_hup)
+
+
+def test_a_call_after_a_stop_starts_no_child(
+    settings: BotSettings, fake: Path, tmp_path: Path, record: Path
+) -> None:
+    bot = make(settings, fake, tmp_path)
+    bot.stop(signal.SIGTERM)
+    code = 128 + int(signal.SIGTERM)
+    assert bot.sync_run() == code
+    assert bot.step("index", tmp_path) == code
+    assert bot.output("compare", "a") == (code, "")
+    assert bot.outside(sys.executable, "-c", "pass") == (code, "")
+    got = bot.status()
+    assert got["format"] is None
+    assert got["error"]["kind"] == "told_to_stop"
+    assert not record.exists()
+    assert (tmp_path / "logs" / "firing.log").read_text().count("told to stop") == 5
+
+
+def test_a_stop_while_a_child_is_being_started_reaches_the_child(
+    settings: BotSettings,
+    fake: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot = make(settings, fake, tmp_path)
+    real = subprocess.Popen
+    made: list[subprocess.Popen] = []
+
+    def popen_then_stop(*args: Any, **kwargs: Any) -> subprocess.Popen:
+        child = real(*args, **kwargs)
+        made.append(child)
+        bot.stop(signal.SIGTERM)  # the child is not yet stored by the bot
+        return child
+
+    monkeypatch.setattr(commands.subprocess, "Popen", popen_then_stop)
+    seen = tmp_path / "seen"
+    started = tmp_path / "started"
+    try:
+        result = bot.output("slow", str(seen), str(started))
+    finally:
+        for child in made:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+    # The child may get the signal before it sets its handler: then SIGTERM
+    # ends it (-15). Either way it did not run to the end (30 seconds).
+    assert result[0] in (7, -int(signal.SIGTERM))
+    if result[0] == 7:
+        assert seen.read_text() == str(int(signal.SIGTERM))
+
+
+def test_a_child_is_killed_and_waited_for_when_the_wait_is_interrupted(
+    settings: BotSettings,
+    fake: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bot = make(settings, fake, tmp_path)
+    made: list[subprocess.Popen] = []
+
+    class Interrupted(subprocess.Popen):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+        def communicate(self, *args: Any, **kwargs: Any) -> Any:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(commands.subprocess, "Popen", Interrupted)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            bot.output("slow", str(tmp_path / "s"), str(tmp_path / "t"))
+        assert made[0].returncode is not None
+    finally:
+        for child in made:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
+
+
+def test_output_refuses_each_dangerous_option_and_each_step_name(
+    settings: BotSettings, fake: Path, tmp_path: Path, record: Path
+) -> None:
+    bot = make(settings, fake, tmp_path)
+    for option in commands.REFUSED_OPTIONS:
+        for given in (option, option + "=1"):
+            with pytest.raises(ValueError):
+                bot.output("compare", "a", given)
+    for name in commands.STEPS:
+        with pytest.raises(ValueError):
+            bot.output(name, str(tmp_path))
+    assert not record.exists()
+    assert bot.outside(sys.executable, "-c", "pass", commands.REFUSED_OPTIONS[0]) == (
+        0,
+        "",
+    )
+
+
+def test_sleep_ends_within_a_slice_of_a_stop(
+    settings: BotSettings, fake: Path, tmp_path: Path
+) -> None:
+    bot = make(settings, fake, tmp_path)
+    bot.stop(signal.SIGTERM)
+    start = time.monotonic()
+    bot.sleep(5)
+    assert time.monotonic() - start < 0.3
+    other = make(settings, fake, tmp_path)
+    timer = threading.Timer(0.3, other.stop, args=(signal.SIGTERM,))
+    timer.start()
+    start = time.monotonic()
+    other.sleep(5)
+    timer.join()
+    assert time.monotonic() - start < 0.3 + 0.5
+
+
+def test_the_handlers_are_put_back_when_the_block_raises(
+    settings: BotSettings, fake: Path, tmp_path: Path
+) -> None:
+    bot = make(settings, fake, tmp_path)
+    before = {n: signal.getsignal(n) for n in commands._SIGNALS}
+    with pytest.raises(RuntimeError), commands.handling_signals(bot):
+        raise RuntimeError
+    assert {n: signal.getsignal(n) for n in commands._SIGNALS} == before
 
 
 def test_the_bots_code_names_no_dangerous_option() -> None:

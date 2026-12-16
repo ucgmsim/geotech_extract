@@ -24,7 +24,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import threading
 import time
 from collections.abc import Generator, MutableMapping, Sequence
 from pathlib import Path
@@ -56,6 +55,8 @@ REFUSED_OPTIONS = (
 """Options that only a person may give. :meth:`RealCommands.step` refuses them."""
 
 _NOT_THERE = 127
+_SLICE = 0.2
+"""The longest wait, in seconds, between two looks at the flag of a stop."""
 _SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 
@@ -246,9 +247,12 @@ class RealCommands:
         self._gex = (
             list(gex) if gex is not None else [sys.executable, "-m", "geotech_extract"]
         )
-        self._lock = threading.RLock()
+        # No lock and no Event: ``stop`` runs inside a signal handler, in the
+        # main thread, and a lock that the interrupted code holds would never
+        # be freed. Plain attributes are set and read in one step each.
         self._child: subprocess.Popen[str] | None = None
-        self._stop = threading.Event()
+        self._told = False
+        self._signum = 0
 
     def __repr__(self) -> str:
         """Show the class and the log; never the key.
@@ -269,7 +273,7 @@ class RealCommands:
         bool
             True once told.
         """
-        return self._stop.is_set()
+        return self._told
 
     def stop(self, signum: int) -> None:
         """Note that the bot is told to stop, and pass the signal to the child.
@@ -282,12 +286,19 @@ class RealCommands:
         signum : int
             The signal that came.
         """
-        with self._lock:
-            self._stop.set()
-            child = self._child
-            if child is not None and child.poll() is None:
-                with contextlib.suppress(ProcessLookupError):
-                    child.send_signal(signum)
+        # This may run inside a signal handler. Each line is safe there:
+        # it takes no lock and waits for nothing. Setting an attribute is one
+        # step. ``send_signal`` only does a non-blocking poll and one
+        # ``kill`` call; a child that has ended gives ProcessLookupError.
+        # Order matters: first the number, then the flag, then the child is
+        # read. ``_start`` stores the child and then reads the flag, so one
+        # of the two always sees the other.
+        self._signum = signum
+        self._told = True
+        child = self._child
+        if child is not None:
+            with contextlib.suppress(ProcessLookupError):
+                child.send_signal(signum)
 
     def status(self) -> dict[str, Any]:
         """Give the status of the sync, read by a child without the key.
@@ -300,14 +311,18 @@ class RealCommands:
             output is not one JSON object: an object whose ``error`` has
             the kind ``not_json``.
         """
-        argv = [
-            *self._gex,
-            "sync",
-            "status",
-            str(self._settings.sync_workspace),
-            "--json",
-        ]
-        _, text = self._start(argv, with_key=False, capture=True)
+        argv = self._gex_line(
+            "sync", "status", str(self._settings.sync_workspace), "--json"
+        )
+        code, text = self._start(argv, with_key=False, capture=True)
+        if self._told and code == 128 + self._signum and not text:
+            return {
+                "format": None,
+                "error": {
+                    "kind": "told_to_stop",
+                    "words": "The bot was told to stop, so it did not ask.",
+                },
+            }
         try:
             found = json.loads(text)
         except ValueError:
@@ -326,7 +341,7 @@ class RealCommands:
         int
             The exit status.
         """
-        argv = [*self._gex, "sync", "run", str(self._settings.sync_workspace)]
+        argv = self._gex_line("sync", "run", str(self._settings.sync_workspace))
         return self._start(argv, with_key=True, capture=False)[0]
 
     def step(self, name: str, workspace: Path, *options: str) -> int:
@@ -355,10 +370,7 @@ class RealCommands:
         """
         if name not in STEPS:
             raise ValueError(f"The bot may not give the step {name!r}.")
-        for option in options:
-            if option.split("=", 1)[0] in REFUSED_OPTIONS:
-                raise ValueError(f"The bot may not give the option {option!r}.")
-        argv = [*self._gex, name, str(workspace), *options]
+        argv = self._gex_line(name, str(workspace), *options)
         return self._start(argv, with_key=False, capture=False)[0]
 
     def output(self, name: str, *arguments: str) -> tuple[int, str]:
@@ -376,7 +388,9 @@ class RealCommands:
         tuple[int, str]
             The exit status and the standard output.
         """
-        argv = [*self._gex, name, *arguments]
+        if name in STEPS:
+            raise ValueError(f"A step is given through step(), not output(): {name!r}.")
+        argv = self._gex_line(name, *arguments)
         return self._start(argv, with_key=False, capture=True)
 
     def outside(self, program: str, *arguments: str) -> tuple[int, str]:
@@ -430,7 +444,36 @@ class RealCommands:
         seconds : float
             How long to wait.
         """
-        self._stop.wait(seconds)
+        end = time.monotonic() + seconds
+        while not self._told:
+            left = end - time.monotonic()
+            if left <= 0:
+                return
+            time.sleep(min(left, _SLICE))
+
+    def _gex_line(self, *arguments: str) -> list[str]:
+        """Make a ``gex`` command line; every one passes here.
+
+        Parameters
+        ----------
+        *arguments : str
+            What follows the start of the line.
+
+        Returns
+        -------
+        list[str]
+            The command line.
+
+        Raises
+        ------
+        ValueError
+            If an argument is one of ``REFUSED_OPTIONS``, also as
+            ``option=value``. No door lets such an option reach ``gex``.
+        """
+        for argument in arguments:
+            if argument.split("=", 1)[0] in REFUSED_OPTIONS:
+                raise ValueError(f"The bot may not give the option {argument!r}.")
+        return [*self._gex, *arguments]
 
     def _environment(self, with_key: bool) -> dict[str, str]:
         """Copy the environment without any API key, and add it if asked.
@@ -474,28 +517,40 @@ class RealCommands:
             The exit status and the standard output (empty if not kept).
         """
         env = self._environment(with_key)
-        with self._log.open("a") as log:
+        with self._log.open("a", encoding="utf-8") as log:
             log.write(f"--- {utc_text(self.now())} {' '.join(argv)} ---\n")
             log.flush()
-            with self._lock:
-                try:
-                    child = subprocess.Popen(
-                        argv,
-                        env=env,
-                        stdin=subprocess.DEVNULL,
-                        stdout=subprocess.PIPE if capture else log,
-                        stderr=log,
-                        text=True,
-                    )
-                except FileNotFoundError:
-                    log.write(f"The program {argv[0]!r} is not there.\n")
-                    return _NOT_THERE, ""
-                self._child = child
+            if self._told:
+                log.write("The bot is told to stop: no command is started.\n")
+                return 128 + self._signum, ""
             try:
+                child = subprocess.Popen(
+                    argv,
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE if capture else log,
+                    stderr=log,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+            except FileNotFoundError:
+                log.write(f"The program {argv[0]!r} is not there.\n")
+                return _NOT_THERE, ""
+            self._child = child
+            try:
+                # A stop that came before the child was stored did not reach
+                # it. Look at the flag once more, now that it is stored.
+                if self._told:
+                    with contextlib.suppress(ProcessLookupError):
+                        child.send_signal(self._signum)
                 text, _ = child.communicate()
+            except BaseException:
+                child.kill()
+                child.wait()
+                raise
             finally:
-                with self._lock:
-                    self._child = None
+                self._child = None
             text = text or ""
             if capture:
                 log.write(text)
