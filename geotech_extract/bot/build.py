@@ -38,7 +38,7 @@ from geotech_extract.bot.commands import Commands
 from geotech_extract.bot.settings import BotSettings, Limits
 from geotech_extract.config import ConfigError, RunConfig, load_config
 from geotech_extract.db import schema
-from geotech_extract.source_places import id_registry
+from geotech_extract.sql import read_only_uri
 from geotech_extract.sync.layout import source_layout
 from geotech_extract.times import utc_seconds
 from geotech_extract.workspace import Workspace
@@ -328,13 +328,16 @@ def new_workspace(
     return workspace
 
 
-def _load(workspace: Path) -> tuple[Workspace, RunConfig]:
+def _load(workspace: Path, *, new: bool) -> tuple[Workspace, RunConfig]:
     """Read the configuration of a workspace with the package's own loader.
 
     Parameters
     ----------
     workspace : Path
         The workspace.
+    new : bool
+        True for the new workspace: a configuration that cannot be read is
+        then the last build's, and the sentence says a person must mend it.
 
     Returns
     -------
@@ -350,7 +353,14 @@ def _load(workspace: Path) -> tuple[Workspace, RunConfig]:
     try:
         return place, load_config(place.config_path)
     except ConfigError as error:
-        raise BuildError(f"a configuration cannot be read ({error}): {_MEND}") from None
+        if new:
+            raise BuildError(
+                f"the configuration of the new workspace cannot be read ({error}):"
+                f" {_MEND}"
+            ) from None
+        raise BuildError(
+            f"the configuration of the sync's workspace cannot be read ({error})"
+        ) from None
 
 
 def _check_the_configuration(settings: BotSettings, workspace: Path) -> None:
@@ -358,7 +368,9 @@ def _check_the_configuration(settings: BotSettings, workspace: Path) -> None:
 
     The bot numbers with the registry of the sync's folder and with no
     other, so the new workspace must have the sync's source name and root,
-    and must not set ``id_registry``. A copy of the shared registry would
+    and must not set ``id_registry``, ``files_dir`` or
+    ``investigation_catalog``; the sync's own configuration must not set
+    ``id_registry``. A copy of the shared registry would
     keep every old id, and check 4 could not see it.
 
     Parameters
@@ -372,11 +384,17 @@ def _check_the_configuration(settings: BotSettings, workspace: Path) -> None:
     ------
     BuildError
         If the two source names differ, or the two roots are not the same
-        folder, or the new configuration sets ``id_registry``. The new
-        folder stays as it is.
+        folder, or the new configuration sets one of the three settings, or the
+        sync's configuration sets ``id_registry``. The new folder stays as it
+        is.
     """
-    new_place, new = _load(workspace)
-    sync_place, sync = _load(settings.sync_workspace)
+    new_place, new = _load(workspace, new=True)
+    sync_place, sync = _load(settings.sync_workspace, new=False)
+    if "id_registry" in sync.source_options:
+        raise BuildError(
+            "the sync's own configuration sets source.id_registry: the bot builds"
+            " from the sync's folder, so a person must look at it"
+        )
     if new.source != sync.source:
         raise BuildError(
             f"source.name of the new configuration differs from the sync's: {_MEND}"
@@ -391,18 +409,20 @@ def _check_the_configuration(settings: BotSettings, workspace: Path) -> None:
             "source.root of the new workspace leads to another folder than the"
             f" sync's, as a relative path is read from the new workspace: {_MEND}"
         )
-    if "id_registry" in new.source_options:
-        raise BuildError(
-            "the new configuration sets source.id_registry, but the bot numbers"
-            f" with the registry of the sync's folder only: {_MEND}"
-        )
+    for setting in ("id_registry", "files_dir", "investigation_catalog"):
+        if setting in new.source_options:
+            raise BuildError(
+                f"the new configuration sets source.{setting}, but the bot builds"
+                f" from the sync's own folder only: {_MEND}"
+            )
 
 
 def registry_of(settings: BotSettings) -> Path:
     """Find the registry of ids of the sync's folder.
 
-    It is found by the package's own rule, the one that ``gex build-db``
-    uses. Nothing is read: the registry need not exist.
+    It is found by the layout of that folder (``source_layout``), never by a
+    setting of the configuration. Nothing is read: the registry need not
+    exist.
 
     Parameters
     ----------
@@ -419,9 +439,9 @@ def registry_of(settings: BotSettings) -> Path:
     BuildError
         If the sync's configuration cannot be read or its root is no folder.
     """
-    place, config = _load(settings.sync_workspace)
+    place, config = _load(settings.sync_workspace, new=False)
     try:
-        return id_registry(place, config)
+        return source_layout(place, config).id_registry
     except ConfigError as error:
         raise BuildError(f"the registry of the sync cannot be found: {error}") from None
 
@@ -517,7 +537,7 @@ def _quick_check(path: Path) -> list[Any]:
     list[Any]
         The rows that SQLite answered.
     """
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = sqlite3.connect(read_only_uri(path), uri=True)
     with contextlib.closing(connection):
         return connection.execute("PRAGMA quick_check").fetchall()
 
@@ -670,7 +690,7 @@ def keep_a_copy_of_the_registry(
     partial = target.with_name(target.name + ".part")
     partial.unlink(missing_ok=True)
     try:
-        source = sqlite3.connect(f"file:{registry}?mode=ro", uri=True)
+        source = sqlite3.connect(read_only_uri(registry), uri=True)
         with contextlib.closing(source):
             copy = sqlite3.connect(partial)
             with contextlib.closing(copy):

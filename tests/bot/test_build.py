@@ -542,6 +542,17 @@ def _last_with(copied: site.Site, tmp_path: Path, old: str, new: str) -> Path:
             'name = "nzgd"\nid_registry = "../../copy_of_registry.db"',
             "source.id_registry",
         ),
+        (
+            'name = "nzgd"',
+            'name = "nzgd"\nfiles_dir = "../../data/nzgd/mirror"',
+            "source.files_dir",
+        ),
+        (
+            'name = "nzgd"',
+            'name = "nzgd"\ninvestigation_catalog = "../../catalog.csv.gz"',
+            "source.investigation_catalog",
+        ),
+        ('name = "nzgd"', "name = ", "configuration of the new workspace"),
     ],
 )
 def test_a_last_build_whose_configuration_leads_elsewhere_is_refused(
@@ -560,6 +571,46 @@ def test_a_last_build_whose_configuration_leads_elsewhere_is_refused(
     assert setting in str(found.value)
     # The bot deletes nothing: the new folder stays as it is.
     assert (copied_site.folder / "builds" / TODAY).is_dir()
+
+
+def test_a_sync_that_sets_its_own_registry_is_refused(
+    copied_site: site.Site,
+) -> None:
+    config = copied_site.sync.config_path
+    config.write_text(
+        config.read_text().replace(
+            'name = "nzgd"', 'name = "nzgd"\nid_registry = "../elsewhere.db"'
+        )
+    )
+    with pytest.raises(build.BuildError, match="source.id_registry") as found:
+        build.new_workspace(
+            _settings_of(copied_site),
+            copied_site.last_build.root,
+            InProcess(dry=True),
+            today=TODAY,
+        )
+    assert "sync" in str(found.value)
+    assert "mend the configuration of the last build" not in str(found.value)
+    # The registry of the sync's folder is found by its layout, never by a setting.
+    assert (
+        build.registry_of(_settings_of(copied_site)).resolve()
+        == (copied_site.root / "nzgd" / "state" / "id_registry.db").resolve()
+    )
+
+
+def test_a_configuration_of_the_sync_that_cannot_be_read_does_not_blame_the_last(
+    copied_site: site.Site,
+) -> None:
+    copied_site.sync.config_path.write_text("not [valid")
+    with pytest.raises(build.BuildError) as found:
+        build.new_workspace(
+            _settings_of(copied_site),
+            copied_site.last_build.root,
+            InProcess(dry=True),
+            today=TODAY,
+        )
+    assert "configuration of the sync's workspace" in str(found.value)
+    assert "mend the configuration of the last build" not in str(found.value)
 
 
 def test_a_root_that_names_no_folder_is_refused(
@@ -1021,3 +1072,15 @@ def test_a_link_that_fails_for_another_reason_is_a_plain_sentence(
     with pytest.raises(build.BuildError, match="cannot be kept"):
         build.keep_a_copy_of_the_registry(settings, registry, today=TODAY)
     assert list((tmp_path / "copies").iterdir()) == []
+
+
+def test_a_registry_whose_path_holds_odd_characters_is_copied(tmp_path: Path) -> None:
+    folder = tmp_path / "a?b#c%20d"
+    folder.mkdir()
+    registry = _registry(folder / "id_registry.db")
+    kept = build.keep_a_copy_of_the_registry(
+        settings_in(tmp_path, tmp_path), registry, today=TODAY
+    )
+    connection = sqlite3.connect(f"file:{kept}?mode=ro", uri=True)
+    assert connection.execute("SELECT count(*) FROM id_registry").fetchone() == (2,)
+    connection.close()

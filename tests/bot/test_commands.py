@@ -523,7 +523,7 @@ def test_a_traceback_with_no_class_line_is_given_without_a_class(
     assert bot.errors_of_last_child() == ("a Traceback: see the log",)
 
 
-def _said(tmp_path: Path, text: str) -> tuple[str, ...]:
+def _said(text: str) -> tuple[str, ...]:
     return commands.errors_in(text)
 
 
@@ -536,6 +536,13 @@ def _said(tmp_path: Path, text: str) -> tuple[str, ...]:
             '  File "x.py", line 1\n'
             "ValueError: could not read\n"
             "CPT_4.xlsx\n"
+        ),
+        # A continuation line of the message, with a capital letter and a class's ending.
+        (
+            "Traceback (most recent call last):\n"
+            '  File "x.py", line 1\n'
+            "ValueError: could not read\n"
+            "SampleError\n"
         ),
         # A note line after a traceback that has no class line of its own.
         (
@@ -554,7 +561,7 @@ def _said(tmp_path: Path, text: str) -> tuple[str, ...]:
 def test_a_file_name_is_never_the_class_of_a_traceback(
     tmp_path: Path, text: str
 ) -> None:
-    (said,) = _said(tmp_path, text)
+    (said,) = _said(text)
     assert "CPT_4" not in said
     assert "cpt" not in said
     assert said in (
@@ -570,6 +577,19 @@ def test_a_file_name_is_never_the_class_of_a_traceback(
         ("geotech_extract.config.ConfigError: x", "geotech_extract.config.ConfigError"),
         ("sqlite3.OperationalError: x", "sqlite3.OperationalError"),
         ("KeyboardInterrupt", "KeyboardInterrupt"),
+        (
+            "geotech_extract.errors.PipelineError: x",
+            "geotech_extract.errors.PipelineError",
+        ),
+        ("SystemExit: 1", "SystemExit"),
+        (
+            "geotech_extract.sync.errors.SyncStop: x",
+            "geotech_extract.sync.errors.SyncStop",
+        ),
+        ("RuntimeWarning: x", "RuntimeWarning"),
+        ("Sample", None),
+        ("SAMPLE.PDF", None),
+        ("Sample.Report", None),
         ("CPT_4.xlsx: x", None),
         ("some words here", None),
     ],
@@ -577,5 +597,5 @@ def test_a_file_name_is_never_the_class_of_a_traceback(
 def test_the_class_is_read_from_the_first_line_in_column_0(
     tmp_path: Path, line: str, name: str | None
 ) -> None:
-    (said,) = _said(tmp_path, f"Traceback (most recent call last):\n  File x\n{line}\n")
+    (said,) = _said(f"Traceback (most recent call last):\n  File x\n{line}\n")
     assert said == "a Traceback: see the log" + (f" ({name})" if name else "")

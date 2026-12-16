@@ -57,6 +57,12 @@ REFUSED_OPTIONS = (
 
 _NOT_THERE = 127
 _TRACEBACK = "Traceback (most recent call last):"
+# The name of a source file must never be taken for a class, and a file has
+# the form of a dotted name (``CPT_4.xlsx``, ``Sample``). So a class is
+# accepted only if its last part ends as the names of Python's exceptions do.
+_ENDS_AS_AN_EXCEPTION = re.compile(
+    r"[A-Z][A-Za-z0-9_]*(?:Error|Exception|Interrupt|Exit|Stop|Warning)"
+)
 _CLASS_LINE = re.compile(
     r"([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)(?::|$)"
 )
@@ -102,8 +108,9 @@ def errors_in(text: str) -> tuple[str, ...]:
         ``Traceback (most recent call last):``, one more item, ``a
         Traceback: see the log (<class>)``, where ``<class>`` is the name
         before the first ``:`` of the first line in column 0 after the last
-        header, if that is a dotted Python name whose last part begins with
-        a capital letter (``ValueError``). Otherwise the item is ``a
+        header, if that is a dotted Python name whose last part ends with
+        ``Error``, ``Exception``, ``Interrupt``, ``Exit``, ``Stop`` or
+        ``Warning`` (``ValueError``). Otherwise the item is ``a
         Traceback: see the log``, with no class.
     """
     lines = text.splitlines()
@@ -119,7 +126,9 @@ def errors_in(text: str) -> tuple[str, ...]:
             if line[:1] in ("", " ", "\t"):
                 continue
             match = _CLASS_LINE.match(line)
-            if match and match.group(1).rsplit(".", 1)[-1][:1].isupper():
+            if match and _ENDS_AS_AN_EXCEPTION.fullmatch(
+                match.group(1).rsplit(".", 1)[-1]
+            ):
                 name = match.group(1)
             break
         found.append(
