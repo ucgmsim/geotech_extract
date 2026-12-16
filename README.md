@@ -1897,7 +1897,7 @@ one is added.
 | `unfinished_verify.stopped_at` | When it stopped, in UTC. |
 | `nzgd_wait_until` | The latest end, in UTC, of a wait of more than an hour that NZGD asked for: each wait counted from its stop (`the API asks this client to wait <n> s`), over every stop of a run or a verify since the last run that ended as done (`last_done.ended_at`), ended or not; over every stop, if no run ended as done. The stops before that run are left out: it asked NZGD and was answered. No `gex sync run` and no `gex sync verify` should be given before it. Status reads no clock: the key gives the end also once it has passed, and a program compares it with its own clock. `null` if no stop asked for such a wait, or no clock can show the end of any; and while the state is `working`, or `no_run_yet` with no store yet (the store is not read then). |
 | `nzgd_wait_unknown` | `true` if no clock can show the end of one of those waits, of the stops since the last run that ended as done: NZGD asked for more seconds than a clock can count. Else false, also while the state is `working`, or `no_run_yet` with no store yet. |
-| `mirror` | What a build would read now; its keys are `null` while the state is `working` or `no_run_yet` (the store is not read then). |
+| `mirror` | What a build would read now; its keys are `null` while the state is `working`, or `no_run_yet` with no store yet (the store is not read then). |
 | `mirror.last_run_that_moved` | The last run of the sync that archived, renamed or fetched a file of the mirror, as `gex index` would state it now: an object of its `run_id`, `kind`, `started_at` and `ended_at`; `null` if none. |
 | `mirror.catalog_sha256` | The SHA-256 of the catalog the sync keeps, `state/investigation_catalog.csv.gz`; `null` if there is none. |
 
@@ -2135,10 +2135,10 @@ verify that has not ended, and the verify goes on after it.
 ### The bot: `gex bot`
 
 ```bash
-gex bot run /srv/geotech_bot/bot.toml      # one firing, as the timer gives it
-gex bot status /srv/geotech_bot/bot.toml   # lines for a person
-gex bot status /srv/geotech_bot/bot.toml --json   # one JSON object, for a program
-gex bot resume /srv/geotech_bot/bot.toml   # after a person has looked
+gex bot run "<bot folder>/bot.toml"      # one firing, as the timer gives it
+gex bot status "<bot folder>/bot.toml"   # lines for a person
+gex bot status "<bot folder>/bot.toml" --json   # one JSON object, for a program
+gex bot resume "<bot folder>/bot.toml"   # after a person has looked
 ```
 
 The bot is a program that a timer starts once a week, with no person at the
@@ -2147,17 +2147,22 @@ screen. One start is a *firing*: the bot runs the sync by the rules of
 that ended as done it builds a new version of the databases, if one is due,
 checks it, and puts it up on the team's storage. When it cannot go on safely
 it writes a note, ends with status 1, and starts nothing again until a person
-gives `gex bot resume`; it never mends anything, never deletes anything, and
-never gives `--first-build`, `--allow-mass-retirement`, `--allow-large-plan`
-or `--abandon`.
+gives `gex bot resume`; it never mends anything, removes nothing on the storage
+(on the machine only its own temporary files: the list of a copy, a staged
+folder that failed, and a file that ends in `.part`), and never gives
+`--first-build`, `--allow-mass-retirement`, `--allow-large-plan` or
+`--abandon`.
 
 The three commands each take the settings file `bot.toml`, which lies in the
 bot's own folder. They take no other option, but `--json` of `gex bot status`.
 
 - `gex bot run` does one firing. Before it reads the settings, it takes the
   API key out of the environment variable `NZGD_API_KEY`, and gives the key
-  to the sync run only: every other child has an environment without it. It
-  holds the bot's `lock` alone, without waiting. It writes its log to
+  to the sync run only: every other child has an environment without it. This
+  guards against a leak by chance (a step that logs its environment, a crash
+  report); it is not a wall against code that a harmful source file might make
+  a step run, because such code runs as the bot's account, which can read the
+  key file. It holds the bot's `lock` alone, without waiting. It writes its log to
   `log/<its start>.log` in the bot's folder. Exit status 0: the firing
   ended well or quietly (for example a build was not due, NZGD asked for a
   wait, another firing holds the lock, or a first upload failed and the next
