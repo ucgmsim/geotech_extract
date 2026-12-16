@@ -14,9 +14,10 @@ import pytest
 
 from geotech_extract.bot import commands, upload
 from geotech_extract.bot.settings import ALLOWED_FILES, BotSettings, Limits, Storage
-from geotech_extract.sync import model, plan
+from geotech_extract.sync import model
 from geotech_extract.sync.apply import MANIFEST
 from geotech_extract.sync.layout import source_layout
+from geotech_extract.sync.store import Store
 from tests.bot import site
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -274,7 +275,7 @@ def test_latest_becomes_equal_to_the_version(
     names = [c[0] for c in calls(world)]
     copyto = [c for c in calls(world) if c[0] == "copyto"]
     assert names[-3:] == ["copy", "copyto", "check"]
-    assert copyto[0][1].endswith(f"{N1}/README.txt")
+    assert copyto[0][-2].endswith(f"{N1}/README.txt")
 
 
 def test_latest_is_written_over_by_the_next_version(
@@ -700,34 +701,75 @@ def copying(storage: Storage) -> Storage:
     )
 
 
-def make_runs(folder: Path, names: list[str]) -> None:
-    for name in names:
-        (folder / "state" / "runs" / name).mkdir(parents=True)
+def record_run(
+    folder: Path,
+    day: int,
+    actions: list[model.Action],
+    *,
+    done: bool = True,
+    made: int | None = None,
+    phase: str = model.DONE,
+) -> str:
+    """Make a run with the actions the copy should read, using the real store.
+
+    ``done`` marks every action as made, or none. ``made`` marks only the
+    first ``made`` actions. ``phase`` is the phase the run ends in.
+    """
+    (folder / "state").mkdir(exist_ok=True)
+    at = f"2026-12-{day:02d}T01:00:00Z"
+    count = len(actions) if done else 0
+    if made is not None:
+        count = made
+    with Store(folder / "state" / "sync.sqlite") as store:
+        run = store.begin_run(model.KIND_RUN, "1.0.0", at, types=("BH",))
+        store.set_actions(run.run_id, actions)
+        if count:
+            store.mark_actions_done(run.run_id, list(range(1, count + 1)), at)
+        store.end_run(run.run_id, phase, at)
+    return run.name
 
 
-def test_runs_to_copy_gives_the_runs_after_one_and_up_to_one_in_order(
+def test_runs_to_copy_uses_run_ids_even_in_one_second(tmp_path: Path) -> None:
+    runs = [record_run(tmp_path, 1, []) for _ in range(10)]
+    (tmp_path / "state" / "runs" / "zzz-not-a-run").mkdir(parents=True)
+    assert upload.runs_to_copy(tmp_path, after=runs[8], through=runs[9]) == [runs[9]]
+    # Another sync finished after the bot read status. Get a fresh status next time.
+    record_run(tmp_path, 1, [])
+    with pytest.raises(upload.UploadError):
+        upload.runs_to_copy(tmp_path, after=runs[8], through=runs[9])
+
+
+def test_a_run_that_ended_as_stopped_still_has_its_made_moves_copied(
     tmp_path: Path,
 ) -> None:
-    names = ["20261203T010000Z-2", "20261201T010000Z-1", "20261210T010000Z-3"]
-    make_runs(tmp_path, [*names, "20261220T010000Z-4"])
-    got = upload.runs_to_copy(
-        tmp_path, after="20261201T010000Z-1", through="20261210T010000Z-3"
-    )
-    assert got == ["20261203T010000Z-2", "20261210T010000Z-3"]
+    first = record_run(tmp_path, 1, [])
+    made = model.Action(model.FETCH, 1, "f1", None, "mirror/1/made", "new")
+    held = model.Action(model.FETCH, 1, "f2", None, "mirror/1/held", "new")
+    stopped = record_run(tmp_path, 2, [made, held], made=1, phase=model.STOPPED)
+    last = record_run(tmp_path, 3, [])
+    (tmp_path / "mirror" / "1").mkdir(parents=True)
+    (tmp_path / "mirror" / "1" / "made").write_text("a")
+    runs = upload.runs_to_copy(tmp_path, after=first, through=last)
+    assert runs == [stopped, last]
+    assert upload.what_runs_moved(tmp_path, runs) == ["mirror/1/made"]
+    # A run that ended as stopped is no mark: it is not a run that ended as done.
+    with pytest.raises(upload.UploadError):
+        upload.runs_to_copy(tmp_path, after=stopped, through=last)
+    with pytest.raises(upload.UploadError):
+        upload.runs_to_copy(tmp_path, after=first, through=stopped)
 
 
-def test_runs_to_copy_passes_over_a_folder_that_is_no_run(tmp_path: Path) -> None:
-    make_runs(tmp_path, ["20261203T010000Z-2", "zzz-not-a-run", "20261204T010000Z-x"])
-    got = upload.runs_to_copy(
-        tmp_path, after="20261201T010000Z-1", through="20261210T010000Z-3"
-    )
-    assert got == ["20261203T010000Z-2"]
+def test_copy_refuses_a_mark_missing_from_the_store(tmp_path: Path) -> None:
+    last = record_run(tmp_path, 3, [])
+    with pytest.raises(upload.UploadError):
+        upload.runs_to_copy(tmp_path, after="20261201T010000Z-1", through=last)
 
 
-def test_runs_to_copy_of_a_sync_that_has_no_runs_folder_is_empty(
-    tmp_path: Path,
-) -> None:
-    assert upload.runs_to_copy(tmp_path, after="a", through="b") == []
+def test_copy_requires_the_store(tmp_path: Path) -> None:
+    with pytest.raises(upload.UploadError):
+        upload.runs_to_copy(
+            tmp_path, after="20261201T010000Z-1", through="20261201T010000Z-2"
+        )
 
 
 def test_what_runs_moved_finds_the_fetched_and_the_archived_file_once_each(
@@ -766,7 +808,7 @@ def test_the_manifest_of_a_run_that_archived_is_listed_and_one_that_did_not_adds
     ]
 
 
-def test_what_runs_moved_leaves_out_a_place_that_is_not_a_file_now(
+def test_a_missing_file_with_no_later_move_stops_the_copy(
     two_runs: tuple[Path, list[str]], tmp_path: Path
 ) -> None:
     folder, runs = two_runs
@@ -778,27 +820,28 @@ def test_what_runs_moved_leaves_out_a_place_that_is_not_a_file_now(
         if not p.endswith(f"/{MANIFEST}")
     )
     (copied / place).unlink()
-    assert place not in upload.what_runs_moved(copied, [runs[-1]])
-    assert len(upload.what_runs_moved(copied, [runs[-1]])) == 3
+    with pytest.raises(upload.UploadError):
+        upload.what_runs_moved(copied, [runs[-1]])
 
 
-def write_a_plan(folder: Path, run: str, actions: list[model.Action]) -> None:
-    (folder / "state" / "runs" / run).mkdir(parents=True, exist_ok=True)
-    plan.write_plan(folder / "state" / "runs" / run / "plan.tsv", actions)
+def test_a_move_held_back_was_never_made(tmp_path: Path) -> None:
+    move = model.Action(model.FETCH, 1, "f1", None, "mirror/1/x", "new")
+    run = record_run(tmp_path, 1, [move], done=False)
+    assert upload.what_runs_moved(tmp_path, [run]) == []
 
 
 def test_a_file_that_a_later_run_renamed_is_listed_at_its_new_place_only(
     tmp_path: Path,
 ) -> None:
     one, two = "20261201T010000Z-1", "20261202T010000Z-2"
-    write_a_plan(
+    assert one == record_run(
         tmp_path,
-        one,
+        1,
         [model.Action(model.FETCH, 1, "f1", None, "mirror/1/x", "new")],
     )
-    write_a_plan(
+    assert two == record_run(
         tmp_path,
-        two,
+        2,
         [model.Action(model.RENAME, 1, "f1", "mirror/1/x", "mirror/1/y", "renamed")],
     )
     (tmp_path / "mirror" / "1").mkdir(parents=True)
@@ -811,10 +854,11 @@ def test_a_place_with_a_line_break_is_an_error_and_names_no_file(
     tmp_path: Path,
 ) -> None:
     run = "20261201T010000Z-1"
-    (tmp_path / "state" / "runs" / run).mkdir(parents=True)
-    header = "seq\tkind\trecord\tfile_id\tfrom\tto\treason\n"
-    line = "1\tfetch\t1\tf1\t\tmirror/1/secret\rname\tnew\n"
-    (tmp_path / "state" / "runs" / run / "plan.tsv").write_text(header + line)
+    assert run == record_run(
+        tmp_path,
+        1,
+        [model.Action(model.FETCH, 1, "f1", None, "mirror/1/secret\rname", "new")],
+    )
     with pytest.raises(upload.UploadError) as caught:
         upload.what_runs_moved(tmp_path, [run])
     words = str(caught.value)
@@ -825,8 +869,8 @@ def test_a_place_that_cannot_be_looked_at_is_an_error_with_no_file_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = "20261201T010000Z-1"
-    write_a_plan(
-        tmp_path, run, [model.Action(model.FETCH, 1, "f1", None, "mirror/1/x", "new")]
+    assert run == record_run(
+        tmp_path, 1, [model.Action(model.FETCH, 1, "f1", None, "mirror/1/x", "new")]
     )
 
     def refuse(self: Path, **kwargs: Any) -> bool:
@@ -844,8 +888,8 @@ def test_what_runs_moved_passes_over_a_run_with_no_plan_and_reads_no_file(
     two_runs: tuple[Path, list[str]], tmp_path: Path
 ) -> None:
     folder, runs = two_runs
-    (tmp_path / "state" / "runs" / "20261201T010000Z-9").mkdir(parents=True)
-    assert upload.what_runs_moved(tmp_path, ["20261201T010000Z-9"]) == []
+    empty = record_run(tmp_path, 1, [])
+    assert upload.what_runs_moved(tmp_path, [empty]) == []
     seen: list[Path] = []
     real = Path.read_bytes
 
@@ -857,7 +901,7 @@ def test_what_runs_moved_passes_over_a_run_with_no_plan_and_reads_no_file(
         patch.setattr(Path, "read_bytes", spy)
         patch.setattr(Path, "read_text", lambda *a, **k: pytest.fail("read_text"))
         upload.what_runs_moved(folder, runs)
-    assert {p.name for p in seen} <= {"plan.tsv"}
+    assert not seen
 
 
 def sync_folder(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -1308,7 +1352,7 @@ def test_a_stale_list_is_removed_only_by_its_exact_form(
 # ---- the runs folder (ledger line 257) --------------------------------------
 
 
-def test_a_runs_folder_that_cannot_be_listed_is_an_upload_error_with_the_class_only(
+def test_a_store_that_cannot_be_read_is_an_upload_error_with_the_class_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (tmp_path / "state" / "runs").mkdir(parents=True)
@@ -1316,9 +1360,24 @@ def test_a_runs_folder_that_cannot_be_listed_is_an_upload_error_with_the_class_o
     def refuse(self: Path) -> Any:
         raise PermissionError(13, "made up", str(self))
 
-    monkeypatch.setattr(Path, "iterdir", refuse)
+    monkeypatch.setattr(upload, "connect_read_only", refuse)
     with pytest.raises(upload.UploadError) as caught:
-        upload.runs_to_copy(tmp_path, after="", through="20261201T010000Z-1")
+        upload.runs_to_copy(
+            tmp_path, after="20261101T010000Z-1", through="20261201T010000Z-1"
+        )
     assert "PermissionError" in str(caught.value)
     assert str(tmp_path) not in str(caught.value)
     assert caught.value.__cause__ is None and caught.value.__suppress_context__
+
+
+def test_latest_repairs_the_note_with_equal_size_and_time(
+    tmp_path: Path, world: Path, storage: Storage
+) -> None:
+    chosen, versions, _ = _a_storage_for("real", tmp_path, storage, world)
+    put(chosen, staged_folder(tmp_path), NAME)
+    bring(chosen, NAME)
+    source = versions / NAME / upload.NOTE
+    latest = versions / "latest" / upload.NOTE
+    _same_size_same_time_other_bytes(latest, source)
+    bring(chosen, NAME)
+    assert latest.read_bytes() == source.read_bytes()

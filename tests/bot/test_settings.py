@@ -243,3 +243,31 @@ def test_a_wrong_storage_copy_is_refused(tmp_path: Path, lines: str, key: str) -
     text = MINIMAL + '[storage]\nversions = "remote:team/versions"\n' + lines
     with pytest.raises(ConfigError, match=key):
         settings.load(write(tmp_path, text))
+
+
+@pytest.mark.parametrize("path", ["team/./versions/raw", "team/side/../versions/raw"])
+def test_storage_names_with_dot_parts_are_refused(tmp_path: Path, path: str) -> None:
+    text = (
+        MINIMAL
+        + f"""[storage]
+versions = "remote:team/versions"
+mirror_copy = "remote:{path}"
+mirror_copy_through = "20261201T000000Z-3"
+"""
+    )
+    with pytest.raises(ConfigError, match="storage.mirror_copy"):
+        settings.load(write(tmp_path, text))
+
+
+@pytest.mark.parametrize(
+    "versions", ["remote:team/Latest", "remote:team/.", "remote:team/../v"]
+)
+def test_versions_requires_an_unambiguous_folder(tmp_path: Path, versions: str) -> None:
+    text = MINIMAL + f'[storage]\nversions = "{versions}"\n'
+    with pytest.raises(ConfigError, match="storage.versions"):
+        settings.load(write(tmp_path, text))
+
+
+def test_settings_reports_io_errors_as_configuration_errors(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError, match="cannot be read"):
+        settings.load(tmp_path)

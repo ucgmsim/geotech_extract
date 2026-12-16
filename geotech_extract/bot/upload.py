@@ -31,6 +31,7 @@ import os
 import re
 import secrets
 import shutil
+import sqlite3
 import stat
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -40,9 +41,9 @@ from typing import Any
 from geotech_extract.bot.commands import Commands
 from geotech_extract.bot.settings import ALLOWED_FILES, RUN_NAME, Storage
 from geotech_extract.fileio import sha256_file, writing_text
-from geotech_extract.sync import model, plan
+from geotech_extract.sql import connect_read_only
+from geotech_extract.sync import model
 from geotech_extract.sync.apply import MANIFEST, archive_place
-from geotech_extract.sync.common import PLAN_FILE
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
 
@@ -220,14 +221,29 @@ def write_the_note(folder: Path, *, name: str, facts: Mapping[str, Any]) -> list
     with writing_text(note) as handle:
         handle.write(_note_text(name, facts, present))
     sums = folder / SUMS
-    lines = [
-        f"{sha256_file(path)}  {path.name}"
-        for path in sorted(folder.iterdir())
-        if path.is_file() and path.name != SUMS
-    ]
     with writing_text(sums) as handle:
-        handle.write("\n".join(lines) + "\n")
+        handle.write(_sums(folder, present))
     return [note, sums]
+
+
+def _sums(folder: Path, files: Sequence[str]) -> str:
+    """Give the SHA-256 lines for the databases and the note.
+
+    Parameters
+    ----------
+    folder : Path
+        The staged folder.
+    files : sequence of str
+        The names of its databases.
+
+    Returns
+    -------
+    str
+        The text of the sums file.
+    """
+    return "".join(
+        f"{sha256_file(folder / name)}  {name}\n" for name in sorted([*files, NOTE])
+    )
 
 
 def _note_text(name: str, facts: Mapping[str, Any], present: Sequence[str]) -> str:
@@ -398,28 +414,80 @@ def _rclone(
     return status, output
 
 
-def check_staged(staged: Path) -> None:
-    """Refuse a staged folder that holds more or less than it should.
+def check_staged(staged: Path, storage: Storage, *, check_bytes: bool = False) -> None:
+    """Check that the staged folder holds what can go up, and nothing else.
+
+    The folder must hold exactly the databases that the settings name, the
+    note and the file of sums. Each must be a file, never a link. Do this
+    before every upload. On a later firing, after an upload failed, also
+    check the bytes: read the databases again and compare their SHA-256 sums
+    with the file of sums, which was written when the build passed its checks.
 
     Parameters
     ----------
     staged : Path
         The folder to upload.
+    storage : Storage
+        The settings that name the files to publish.
+    check_bytes : bool
+        If True, compare the databases with the file of sums.
 
     Raises
     ------
     UploadError
-        If it holds anything but files of ``ALLOWED_FILES``, the note and
-        the sums, or if the note or the sums are not there.
+        If a file is missing, extra, a link or changed.
     """
-    if not staged.is_dir():
-        raise UploadError("The folder to upload is not there.")
-    entries = list(staged.iterdir())
-    allowed = {*ALLOWED_FILES, NOTE, SUMS}
-    if any(e.name not in allowed or not e.is_file() for e in entries):
-        raise UploadError("The folder to upload holds something that may not go up.")
-    if not {NOTE, SUMS} <= {e.name for e in entries}:
-        raise UploadError("The folder to upload lacks its note or its sums.")
+    try:
+        if staged.is_symlink() or not staged.is_dir():
+            raise UploadError("The staged folder is missing or is a link.")
+        entries = list(staged.iterdir())
+        expected = {*storage.files, NOTE, SUMS}
+        if (
+            not storage.files
+            or not set(storage.files) <= set(ALLOWED_FILES)
+            or {e.name for e in entries} != expected
+            or any(e.is_symlink() or not e.is_file() for e in entries)
+        ):
+            raise UploadError("The staged files differ from the list for this version.")
+        if (
+            check_bytes
+            and (staged / SUMS).read_bytes() != _sums(staged, storage.files).encode()
+        ):
+            raise UploadError("The staged files no longer match their SHA-256 sums.")
+    except OSError as error:
+        raise UploadError(
+            f"The staged files cannot be checked ({type(error).__name__})."
+        ) from None
+
+
+def check_dated(staged: Path, name: str, storage: Storage, commands: Commands) -> None:
+    """Check a dated version before a later firing copies it into latest.
+
+    Do this when an earlier firing put the dated version up and then failed
+    to bring ``latest`` up to date. First check the staged folder, with its
+    bytes, as :func:`check_staged` does. Then ask rclone to compare the
+    staged folder with the dated folder on the storage.
+
+    Parameters
+    ----------
+    staged : Path
+        The staged folder of the version.
+    name : str
+        The dated name of the version.
+    storage : Storage
+        The storage.
+    commands : Commands
+        How the bot starts rclone.
+
+    Raises
+    ------
+    UploadError
+        If the staged files have changed, or the dated folder on the storage
+        differs from them.
+    """
+    source = _target(storage, name)
+    check_staged(staged, storage, check_bytes=True)
+    _rclone(storage, commands, "check the saved version", "check", str(staged), source)
 
 
 def refuse_if_there(name: str, storage: Storage, commands: Commands) -> None:
@@ -504,7 +572,7 @@ def put_up(
         copy or the check fails. Nothing later is then called.
     """
     target = _target(storage, name)
-    check_staged(staged)
+    check_staged(staged, storage)
     if not resume:
         refuse_if_there(name, storage, commands)
     stays = "the dated folder stays on the storage as it is, and the next try can go on with it"
@@ -571,6 +639,7 @@ def bring_latest(name: str, storage: Storage, commands: Commands) -> None:
         commands,
         "copy the note into latest",
         "copyto",
+        "--checksum",
         f"{source}/{NOTE}",
         f"{latest}/{NOTE}",
     )
@@ -578,115 +647,134 @@ def bring_latest(name: str, storage: Storage, commands: Commands) -> None:
 
 
 def runs_to_copy(sync_folder: Path, *, after: str, through: str) -> list[str]:
-    """Name the runs of the sync whose moves the storage copy may still lack.
+    """Find the runs between two known marks in the sync's store.
 
-    A run's name begins with its start time, so the order of the names is
-    the order of the runs.
-
-    Parameters
-    ----------
-    sync_folder : Path
-        The sync's folder (``data_folder`` of ``gex sync status``).
-    after : str
-        The last run that the copy holds. It is left out.
-    through : str
-        The last run to copy. It is taken in.
-
-    Returns
-    -------
-    list[str]
-        The names of the folders of ``state/runs/`` that sort after
-        ``after`` and not after ``through``, in order. A folder whose name
-        is not of the form of a run's name is passed over.
-
-    Raises
-    ------
-    UploadError
-        If the folder of the runs cannot be looked at. The words give the
-        class of the error only.
-    """
-    runs = SourceLayout(sync_folder).runs
-    try:
-        if not runs.is_dir():
-            return []
-        return sorted(
-            entry.name
-            for entry in runs.iterdir()
-            if RUN_NAME.fullmatch(entry.name) and after < entry.name <= through
-        )
-    except OSError as error:
-        raise UploadError(
-            f"The runs of the sync could not be listed: {type(error).__name__}."
-        ) from None
-
-
-def what_runs_moved(sync_folder: Path, runs: Sequence[str]) -> list[str]:
-    """Name the files that some runs put into the mirror or the archive.
-
-    A fetch and a rename leave a file at the target of their action, in the
-    mirror. An archive leaves it in ``archive/<run>/``, at the place that
-    the sync's own :func:`~geotech_extract.sync.apply.archive_place` gives.
-    A mark leaves no file. A run also writes the manifest of its archive,
-    ``archive/<run>/manifest.tsv`` (``apply.MANIFEST``): it says why each
-    file was archived, and it is listed when it is a file. A run that has
-    no plan is passed over. No file of the mirror is read: the function only
-    asks whether it is there.
+    Both marks must be runs that ended as done, and ``through`` must be
+    the last such run. The runs between them are read whatever phase they
+    ended in. A run that ended as stopped (ended by hand, or
+    by the next run) may have made moves before it ended. Its files must
+    reach the storage copy too. ``what_runs_moved`` reads only the moves
+    that were made.
 
     Parameters
     ----------
     sync_folder : Path
         The sync's folder.
-    runs : Sequence[str]
-        The names of the runs.
+    after : str
+        The last run already copied. A run that ended as done.
+    through : str
+        The last run to copy, included. The last run that ended as done.
 
     Returns
     -------
-    list[str]
-        Each place once, relative to the sync's folder, sorted, and only
-        those that are a file there now. A file that a later run moved on,
-        or that was never fetched, is not there and is left out.
+    list of str
+        Every run of the kind run after ``after``, up to ``through``, in
+        order of their ids, even when two began in the same second.
 
     Raises
     ------
     UploadError
-        If the plan of a run cannot be read, a place holds a line break, or
-        a place cannot be looked at. The words name the run or the class of
-        the error, never a file.
+        If the store cannot be read or either mark does not fit it.
+    """
+    try:
+        with contextlib.closing(
+            connect_read_only(SourceLayout(sync_folder).store)
+        ) as store:
+            found = [
+                (number, model.run_name(start, number), phase)
+                for number, start, phase in store.execute(
+                    "SELECT run_id, started_at, phase FROM run WHERE kind = ?"
+                    " ORDER BY run_id",
+                    (model.KIND_RUN,),
+                )
+            ]
+    except (sqlite3.Error, OSError) as error:
+        raise UploadError(
+            f"The runs could not be read ({type(error).__name__})."
+        ) from None
+    done = [name for _, name, phase in found if phase == model.DONE]
+    if after not in done or through != done[-1]:
+        raise UploadError(
+            "The copy mark or the last run does not match the sync's store."
+        )
+    names = [name for _, name, _ in found]
+    return names[names.index(after) + 1 : names.index(through) + 1]
+
+
+def what_runs_moved(sync_folder: Path, runs: Sequence[str]) -> list[str]:
+    """Name the files that the runs moved, read from the sync's store.
+
+    Read only the actions that have a ``done_at``: a move that was never
+    made is left out, also in a run that ended as stopped. For each
+    archive, add the manifest of the run. In each run, take away the old
+    places before adding the new ones. So both ends of a swap are kept, and
+    the new file is kept when a fetch writes over an old one. A later move
+    can explain why an earlier file is gone. Any other file that is missing
+    or is a link stops the copy.
+
+    Parameters
+    ----------
+    sync_folder : Path
+        The sync's folder.
+    runs : sequence of str
+        The runs in order, as returned by ``runs_to_copy``.
+
+    Returns
+    -------
+    list of str
+        The places to copy, each once.
+
+    Raises
+    ------
+    UploadError
+        If the store or a file cannot be read, or a move is incomplete.
     """
     layout = SourceLayout(sync_folder)
     places: set[str] = set()
     try:
-        for name in runs:
-            path = layout.run_dir(name) / PLAN_FILE
-            if not path.is_file():
-                continue
-            try:
-                actions = plan.read_plan(path)
-                run = model.Run(0, model.KIND_RUN, name, model.PLAN, "", ())
-                found = {
-                    action.target
-                    for action in actions
-                    if action.kind in (model.FETCH, model.RENAME) and action.target
-                } | {
-                    archive_place(run, action.source)
-                    for action in actions
-                    if action.kind == model.ARCHIVE and action.source
-                }
-            except (ValueError, SyncStop):
-                raise UploadError(
-                    f"The plan of the run {name} could not be read."
-                ) from None
-            if any("\n" in place or "\r" in place for place in found):
-                raise UploadError(
-                    f"A place of the run {name} holds a line break and cannot be listed."
+        with contextlib.closing(connect_read_only(layout.store)) as store:
+            for name in runs:
+                if not RUN_NAME.fullmatch(name):
+                    raise UploadError("The name of a run cannot be read.")
+                number = int(name.rsplit("-", 1)[1])
+                run = model.Run(number, model.KIND_RUN, name, model.DONE, "", ())
+                added: set[str] = set()
+                moves = store.execute(
+                    "SELECT kind, source, target FROM action WHERE run_id = ? AND done_at IS NOT NULL",
+                    (number,),
                 )
-            places |= found
-            manifest = layout.archive_dir(name) / MANIFEST
-            places.add(manifest.relative_to(sync_folder).as_posix())
-        return sorted(place for place in places if (sync_folder / place).is_file())
-    except OSError as error:
+                for kind, source, target in moves:
+                    if kind == model.MARK:
+                        continue
+                    if kind in (model.ARCHIVE, model.RENAME):
+                        if not source:
+                            raise UploadError(f"A move of run {name} has no source.")
+                        places.discard(source)
+                    if kind == model.ARCHIVE:
+                        added.add(archive_place(run, source))
+                        added.add(f"archive/{name}/{MANIFEST}")
+                    elif kind in (model.FETCH, model.RENAME) and target:
+                        added.add(target)
+                    else:
+                        raise UploadError(f"A move of run {name} cannot be read.")
+                if any("\n" in place or "\r" in place for place in added):
+                    raise UploadError(f"A place of run {name} holds a line break.")
+                places.update(added)
+        for place in places:
+            parts = place.split("/")
+            if parts[0] not in ("mirror", "archive") or any(
+                p in ("", ".", "..") for p in parts
+            ):
+                raise UploadError("A move names a place outside the mirror or archive.")
+            path = sync_folder / place
+            if path.is_symlink() or not path.is_file():
+                raise UploadError(
+                    "A file due for the storage copy is missing or is a link."
+                )
+        return sorted(places)
+    except (sqlite3.Error, OSError, SyncStop, ValueError, OverflowError) as error:
         raise UploadError(
-            f"A file of the sync could not be looked at: {type(error).__name__}."
+            f"The moves could not be checked ({type(error).__name__})."
         ) from None
 
 

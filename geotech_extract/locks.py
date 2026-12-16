@@ -208,6 +208,35 @@ def hold(path: Path, *, shared: bool, holder: str) -> Generator[None, None, None
         os.close(descriptor)
 
 
+def in_use(path: Path) -> bool:
+    """Check for a holder, including a reader unable to leave a note.
+
+    The bot tries the lock alone for an instant. It releases it before
+    asking the sync to run. The sync still takes its own lock.
+
+    Parameters
+    ----------
+    path : Path
+        The sync's lock on the local disk.
+
+    Returns
+    -------
+    bool
+        True if a reader or a writer holds it now.
+    """
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return False
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(descriptor)
+    return False
+
+
 def held_alone(path: Path) -> list[Note] | None:
     """Tell, without waiting and without writing, whether one holds a lock alone.
 

@@ -18,15 +18,18 @@ numbers of a version say what a release means for you:
   `[storage]` in `bot.toml`, `mirror_copy` and `mirror_copy_through`, go together; with neither, the
   bot keeps no copy. After each run that ended as done, the bot adds to the copy the files that the
   runs since the last copy fetched, renamed or archived (and the manifest of each archive), and checks them. It only adds and writes
-  over, and never deletes or renames on the storage, so the copy is everything the group ever had,
-  not an exact mirror. A copy that fails once is tried again by the next firing; at the second
+  over, and never deletes or renames on the storage. The bot reads the moves that the runs made
+  from the sync's store, also those of a run that ended as stopped. A file that two runs moved
+  between two copies reaches the copy under its last name only. The copy holds the sync's lock
+  shared while it works, so a `gex sync run` by hand must wait. A copy that fails once is tried again by the next firing; at the second
   failure in a row the bot asks for a person (`docs/the-bot.md`, "The storage copy of the mirror
   failed twice"). `gex bot status` shows how far the copy has come, and its `--json` has the new key
   `storage_copy`. Nothing that the package stores changes.
 - `gex sync status --json` has two keys more, for a program that runs the sync with no one at the
   screen. `nzgd_wait_until` is the latest end, in UTC, of a wait of more than an hour that NZGD
   asked for: each wait counted from its stop, over every stop of a run or a verify since the last
-  run that ended as done (over every stop, if none did), ended or not. Until now a program worked
+  run that ended as done (over every stop, if none did), ended or not. A stop in the same second as the end of that run is read too, because its order
+  against the end cannot be told. Until now a program worked
   that time out from the words of one stop, the last of the run or of the verify that has not
   ended, and three cases hid a wait that still held: a run begun after a verify stopped, a command
   given too early and cut off while it held back, and a run or a verify ended by hand
@@ -47,8 +50,10 @@ numbers of a version say what a release means for you:
   looks), and an error that the program does not expect (the note names the error's class only, and
   the same error goes on to the journal of the service). The first upload of a version and the
   take-up of one that is not yet up are one method: the bot looks first, saves that it began, and
-  only then writes. Every `rclone copy` of the bot compares by hash, so a damaged file of the same
-  size and time is written again. `gex bot resume` lets the next run that the bot gives go past
+  only then writes. The bot asks rclone to compare by hash, also for the note in
+  `latest`; the storage and the disk need a hash in common. Before a later firing tries an upload
+  again, the bot reads the staged files again and checks them against the SHA-256 sums that it saved.
+  `gex bot resume` lets the next run that the bot gives go past
   the stops by count and by age, once (the key `one_run_allowed` of `gex bot status --json`).
   A run of the bot that leaves the state `next_run_ends_it` asks for a person. Nothing that the
   package stores changes.

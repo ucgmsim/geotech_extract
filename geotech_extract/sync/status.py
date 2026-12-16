@@ -928,8 +928,8 @@ def _nzgd_wait(
         The store, open read-only.
     done_at : str or None
         When the last run of kind ``run`` that ended as done ended, in UTC
-        (``last_done.ended_at``): only the stops later than it are read.
-        None where no run ended as done: then every stop is read.
+        (``last_done.ended_at``). A verify can stop later in that same second,
+        so keep ties. Read every stop if no run ended as done.
 
     Returns
     -------
@@ -946,7 +946,7 @@ def _nzgd_wait(
     """
     # Times are kept as YYYY-MM-DDTHH:MM:SSZ, so later text is a later time.
     rows = store.execute(
-        "SELECT at, words FROM event WHERE kind = ? AND (? IS NULL OR at > ?)"
+        "SELECT at, words FROM event WHERE kind = ? AND (? IS NULL OR at >= ?)"
         " ORDER BY event_id",
         (common.EVENT_STOPPED, done_at, done_at),
     ).fetchall()

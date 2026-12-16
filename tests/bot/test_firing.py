@@ -987,14 +987,16 @@ def test_a_refusal_before_any_folder_is_made_marks_nothing(
 # ---- the storage copy of the mirror and the archive ------------------------
 
 
-def with_a_copy(bench: Bench, through: str = "20200101T000000Z-1") -> None:
+def with_a_copy(bench: Bench, through: str | None = None) -> None:
     """Let the settings keep a copy; the copy holds the moves up to ``through``."""
     storage = bench.settings.storage
     assert storage is not None
     bench.settings = dataclasses.replace(
         bench.settings,
         storage=dataclasses.replace(
-            storage, mirror_copy="made-up:copy", mirror_copy_through=through
+            storage,
+            mirror_copy="made-up:copy",
+            mirror_copy_through=through or the_runs(bench)[0],
         ),
     )
 
@@ -1068,10 +1070,9 @@ def test_a_copy_that_fails_once_does_not_hold_the_build_back(bench: Bench) -> No
     first, second = the_runs(bench)[0], the_runs(bench)[1]
     assert first < second
     root = source_layout(bench.site.sync, bench.site.config).root
-    layout_runs = root / "state" / "runs"
-    for run in (first, second):
-        moved = upload.what_runs_moved(root, [run])
-        assert moved and set(moved) <= set(got), (layout_runs / run).name
+    # The first run was already copied when the bot was set up.
+    moved = upload.what_runs_moved(root, [second])
+    assert moved and set(moved) == set(got)
 
 
 def test_a_copy_that_fails_twice_needs_a_person(bench: Bench) -> None:
@@ -1363,7 +1364,7 @@ def test_an_error_of_the_memory_before_it_is_read_writes_nothing(
     assert quiet.note() is None
 
 
-def test_a_runs_folder_that_cannot_be_listed_is_a_counted_try_of_the_copy(
+def test_a_store_that_cannot_be_read_is_a_counted_try_of_the_copy(
     bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with_a_copy(bench)
@@ -1371,14 +1372,7 @@ def test_a_runs_folder_that_cannot_be_listed_is_a_counted_try_of_the_copy(
     def refuse(self: Path) -> Any:
         raise PermissionError(13, "made up", str(self))
 
-    real = Path.iterdir
-
-    def iterdir(self: Path) -> Any:
-        if self.name == "runs" and self.parent.name == "state":
-            return refuse(self)
-        return real(self)
-
-    monkeypatch.setattr(Path, "iterdir", iterdir)
+    monkeypatch.setattr(upload, "connect_read_only", refuse)
     assert bench.fire() == 0
     kept = bench.memory()
     assert kept.storage_copy_tries == 1
@@ -1408,3 +1402,75 @@ def test_a_state_that_the_bot_knows_is_kept_in_the_note(quiet: Bench) -> None:
     assert quiet.fire() == 1
     note = quiet.note()
     assert note is not None and note.state in decide.KNOWN_STATES
+
+
+@pytest.mark.parametrize("change", ["changed", "missing", "extra", "link"])
+def test_retry_checks_the_staged_version_before_publication(
+    bench: Bench, change: str
+) -> None:
+    bench.fail_rclone_call(1)
+    assert bench.fire() == 0
+    saved = bench.memory().not_yet_up
+    assert saved is not None
+    folder = saved.workspace / "upload" / saved.name
+    database = folder / "curated.db"
+    if change == "changed":
+        with database.open("r+b") as handle:
+            handle.write(b"X")
+    elif change == "missing":
+        database.unlink()
+    elif change == "extra":
+        (folder / "combined.db").write_bytes(b"extra")
+    else:
+        database.unlink()
+        database.symlink_to(saved.workspace / "databases" / database.name)
+    bench.commands.clock += DAY
+    assert bench.fire() == 1
+    assert bench.memory().last_version is None
+    assert bench.memory().not_yet_up is not None
+    assert bench.rclone_calls() == 1
+
+
+def test_latest_retry_checks_its_source_again(bench: Bench) -> None:
+    bench.fail_rclone_call(4)
+    assert bench.fire() == 0
+    assert bench.memory().latest_behind is not None
+    (bench.versions() / NAME / "extra.txt").write_text("not part of the version")
+    bench.commands.clock += DAY
+    assert bench.fire() == 1
+    assert bench.memory().latest_behind is not None
+    assert not (bench.versions() / "latest").exists()
+
+
+def test_copy_includes_a_done_run_even_when_its_plan_is_missing(bench: Bench) -> None:
+    first, second = the_runs(bench)
+    with_a_copy(bench, first)
+    layout = source_layout(bench.site.sync, bench.site.config)
+    (layout.run_dir(second) / "plan.tsv").unlink()
+    assert bench.fire() == 0
+    assert f"archive/{second}/manifest.tsv" in the_copy(bench)
+    assert bench.memory().storage_copy_through == the_runs(bench)[-1]
+
+
+def test_missing_manifest_keeps_the_previous_copy_mark(bench: Bench) -> None:
+    first, second = the_runs(bench)
+    with_a_copy(bench, first)
+    layout = source_layout(bench.site.sync, bench.site.config)
+    (layout.archive_dir(second) / "manifest.tsv").unlink()
+    assert bench.fire() == 0
+    assert bench.memory().storage_copy_through is None
+    assert bench.memory().storage_copy_tries == 1
+
+
+def test_reader_without_a_note_gets_the_usual_wait(quiet: Bench) -> None:
+    layout = source_layout(quiet.site.sync, quiet.site.config)
+    with (
+        unittest.mock.patch.object(
+            locks, "_note_if_it_can_be_written", return_value=None
+        ),
+        locks.hold(layout.lock, shared=True, holder="a reader"),
+    ):
+        assert quiet.fire() == 0
+    assert "sync_run" not in quiet.commands.kinds()
+    assert quiet.memory().firings_held == 1
+    assert quiet.note() is None

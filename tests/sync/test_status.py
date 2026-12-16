@@ -3291,3 +3291,12 @@ def test_a_run_that_changed_only_the_details_of_a_record_changes_the_catalog_onl
 )
 def test_a_holder_is_named_by_its_command_alone(holder: str, command: str) -> None:
     assert status._command(holder) == command
+
+
+def test_verify_wait_in_same_second_as_last_done_is_kept(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
+) -> None:
+    workspace, config = copy("done")
+    at = utc_seconds(_read(workspace, config)["last_done"]["ended_at"])
+    _verify_stopped(_layout(workspace, config), tmp_path, at=at + 0.2)
+    assert _wait_key(_read(workspace, config)) == (utc_text(at + 7200), False)

@@ -243,6 +243,8 @@ def _record(kind: Any, data: Any, where: str) -> Any:
         or not set(needed) <= set(data)
     ):
         raise BotMemoryError(f"{where} is not in a form that this bot reads")
+    if kind is Pending and not isinstance(data.get("began", False), bool):
+        raise BotMemoryError(f"{where}: began must be true or false")
     values = {
         name: Path(data[name]) if name == "workspace" else data[name]
         for name in names
@@ -318,11 +320,13 @@ def read(folder: Path) -> Memory:
     if not path.exists():
         return Memory()
     data = _json_object(path)
-    if data.get("format") != FORMAT:
+    if type(data.get("format")) is not int or data["format"] != FORMAT:
         raise BotMemoryError(
             f"{path} has format {data.get('format')!r}, and this bot reads "
             f"format {FORMAT} only; use the release that wrote it"
         )
+    if not isinstance(data.get("one_run_allowed", False), bool):
+        raise BotMemoryError(f"{path}: one_run_allowed must be true or false")
     known = {f.name for f in fields(Memory)}
     unknown = sorted(set(data) - known)
     if unknown:

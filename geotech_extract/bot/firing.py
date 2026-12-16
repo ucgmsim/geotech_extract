@@ -32,10 +32,13 @@ The order of one firing, as :func:`fire` does it:
 
    a. mark a build that an earlier firing began and did not end;
    b. where the settings keep a storage copy of the mirror, add to it what
-      the runs since the last copy fetched, renamed or archived, and the
-      manifests of their archives (a copy that fails once is tried again by
-      the next firing in which a run ends as done, and the steps below go
-      on; at the second failure a person is asked);
+      the runs since the last copy moved (the moves that were made, read
+      from the sync's store), and the manifests of their archives. The copy
+      holds the sync's lock shared while it works, so other readers can
+      work, and it refuses a run that was applied by half. A copy that
+      fails once is tried again by the next firing in which a run ends as
+      done, and the steps below go on; at the second failure a person is
+      asked;
    c. take up a version that is built and not yet up (a version whose dated
       folder was on the storage before the bot's first write is never written:
       a person is asked at once);
@@ -99,6 +102,9 @@ from geotech_extract.credentials import redact
 from geotech_extract.fileio import writing_text
 from geotech_extract.locks import LockHeldError
 from geotech_extract.logs import say
+from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.reading import refuse_half_applied
 from geotech_extract.times import utc_text
 
 LOCK = "lock"
@@ -515,12 +521,20 @@ class _Firing:
         self.status = self.commands.status()
         self.said += self.commands.errors_of_last_child()
         self._look()
+        data = self.status.get("data_folder")
+        # A reader with no write access leaves no note. Treat a busy lock
+        # with an empty list as readers unknown, for the decision table only.
+        if (
+            isinstance(data, str)
+            and self.status.get("working_now") is False
+            and self.status.get("readers") == []
+            and locks.in_use(SourceLayout(Path(data)).lock)
+        ):
+            self.status = {**self.status, "readers": None}
         kept = decide.wait_to_remember(
             self.status, self.memory, now=self.commands.now()
         )
-        if kept is None or isinstance(kept, str):
-            self.memory = dataclasses.replace(self.memory, wait_until=kept)
-        memory.write(self.settings.folder, self.memory)
+        self._save(wait_until=kept)
 
     def _before(self) -> Decision:
         """Ask the table what to do before a run.
@@ -694,8 +708,9 @@ class _Firing:
         self.today = utc_text(self.commands.now())[:10]
         self._mark_a_cut_off_build()
         self._copy_the_moves()
+        earlier = self.memory.latest_behind is not None
         self._take_up_the_version()
-        self._bring_latest()
+        self._bring_latest(check_saved=earlier)
         last = self._last_build()
         due = self._is_due(last)
         if due is not None:
@@ -769,26 +784,34 @@ class _Firing:
                         "The status names no last run that ended as done."
                     )
                 folder = Path(data)
-                runs = upload.runs_to_copy(folder, after=after, through=through)
-                places = upload.what_runs_moved(folder, runs)
-                upload.copy_what_runs_moved(
-                    folder,
-                    places,
-                    storage,
-                    self.commands,
-                    list_folder=self.settings.folder,
-                )
-        except UploadError as error:
+                # Keep a manual sync from moving files while rclone reads them.
+                layout = SourceLayout(folder)
+                with locks.hold(layout.lock, shared=True, holder="gex bot copy"):
+                    refuse_half_applied(layout)
+                    runs = upload.runs_to_copy(folder, after=after, through=through)
+                    places = upload.what_runs_moved(folder, runs)
+                    upload.copy_what_runs_moved(
+                        folder,
+                        places,
+                        storage,
+                        self.commands,
+                        list_folder=self.settings.folder,
+                    )
+        except (UploadError, LockHeldError, SyncStop) as error:
+            why = (
+                _sentence(str(error))
+                if isinstance(error, UploadError)
+                else "The sync is busy or needs attention."
+            )
             tries = self.memory.storage_copy_tries + 1
             self._save(storage_copy_tries=tries)
             if tries >= TRIES_OF_AN_UPLOAD:
                 raise _person(
                     "the-storage-copy-of-the-mirror-failed-twice",
-                    f"The storage copy of the mirror failed {tries} times: "
-                    f"{_sentence(str(error))}",
+                    f"The storage copy of the mirror failed {tries} times: {why}",
                 ) from None
             self.copy_failed = (
-                f"The storage copy of the mirror failed: {_sentence(str(error))} "
+                f"The storage copy of the mirror failed: {why} "
                 "The next firing in which a run of the sync ends as done tries again."
             )
         else:
@@ -841,7 +864,9 @@ class _Firing:
             last_version=up, not_yet_up=None, latest_behind=Pending(workspace, name, 0)
         )
 
-    def _try_to_put_up(self, staged: Path, storage: BotStorage) -> None:
+    def _try_to_put_up(
+        self, staged: Path, storage: BotStorage, *, check_bytes: bool = False
+    ) -> None:
         """Try once to put up the version that the memory holds as not yet up.
 
         The one method of the first try and of the take-up. While the bot has
@@ -858,6 +883,8 @@ class _Firing:
             The folder to upload.
         storage : BotStorage
             The storage.
+        check_bytes : bool
+            Check the sums again on a later firing.
 
         Raises
         ------
@@ -870,7 +897,7 @@ class _Firing:
         pending = self.memory.not_yet_up
         assert pending is not None
         with self._watched():
-            upload.check_staged(staged)
+            upload.check_staged(staged, storage, check_bytes=check_bytes)
         if not pending.began:
             try:
                 with self._watched():
@@ -929,14 +956,19 @@ class _Firing:
             return
         staged = pending.workspace / "upload" / pending.name
         try:
-            self._try_to_put_up(staged, storage)
+            self._try_to_put_up(staged, storage, check_bytes=True)
         except UploadError as error:
             self._count_a_failed_try(error)
         else:
             self._version_is_up(pending.workspace, pending.name)
 
-    def _bring_latest(self) -> None:
-        """``latest`` is behind: bring it up to date (d).
+    def _bring_latest(self, *, check_saved: bool = False) -> None:
+        """Bring ``latest`` up to date.
+
+        Parameters
+        ----------
+        check_saved : bool
+            Check the dated folder again when an earlier firing put it up.
 
         Raises
         ------
@@ -951,6 +983,9 @@ class _Firing:
             return
         try:
             with self._watched():
+                if check_saved:
+                    staged = behind.workspace / "upload" / behind.name
+                    upload.check_dated(staged, behind.name, storage, self.commands)
                 upload.bring_latest(behind.name, storage, self.commands)
         except UploadError as error:
             tries = behind.tries + 1

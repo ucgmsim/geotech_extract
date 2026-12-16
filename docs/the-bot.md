@@ -52,20 +52,29 @@ One firing, in this order (the code is `geotech_extract/bot/firing.py`):
 **A version** is a dated folder on the storage, such as
 `2027-01-09_gex-1.0.0`. Once it is whole, nobody changes it. `latest` is a
 folder that the bot makes equal to the newest version, so that one share
-link always gives the newest. It is the one place where the bot writes over.
+link always points to the same folder. The bot writes the files of `latest`
+one at a time. While a copy runs, or after a copy failed, `latest` can hold
+files of two versions. For research, do not take the files of `latest`.
+Download a dated version, check it with `sha256sum --check SHA256SUMS.txt`,
+and check that you have every file that its note lists. Cite its date and
+its release.
 
 **The storage copy of the mirror and the archive.** The sync keeps the
 files of NZGD in its `mirror/`, and moves a file that NZGD withdraws or
 changes into `archive/<run>/`: after that, the archive is the only place
 where that file still is. The group keeps a copy of both on its storage
 (`mirror_copy` in `bot.toml`). After each run that ended as done, the bot
-adds to it the files that the runs since the last copy fetched, renamed or
-archived, and checks them. With the archive of each run it copies that run's
-`manifest.tsv`, which says why each file was archived. It only adds and writes over. It never deletes
-or renames on the storage. So a file that NZGD renamed is there under both
-names, and a file that NZGD withdrew stays. The copy is everything the
-group ever had, not an exact copy of the mirror. It is never in the folder
-of the versions. The list of the names of the files is a file in the bot's
+reads from the sync's store the moves that the runs since the last copy
+made, and adds those files to the copy. It checks them after. While it
+copies, it holds the sync's lock shared: other readers can work, but a
+`gex sync run` that you give by hand must wait until the copy ends. With
+the archive of each run it copies that run's `manifest.tsv`, which says why
+each file was archived. It only adds and writes over. It never deletes or
+renames on the storage. So a file that NZGD renamed is there under both
+names, and a file that NZGD withdrew stays. The copy keeps old files, and
+it is not an exact copy of the mirror. A file that two runs moved between
+two copies reaches the copy under its last name only. The copy is never in
+the folder of the versions. The list of the names of the files is a file in the bot's
 folder, named `copy-list-<time>-<letters>.txt`, that only the bot can read.
 It is removed when the copy ends. If a firing was killed and left one, the
 next copy removes it first (a folder or a link of that name is left alone).
@@ -122,8 +131,9 @@ systemctl list-timers gex-bot.timer
 The log of each firing is a file in the folder `log` of the bot's folder,
 named by its start time.
 
-**Nothing tells you when the bot stops.** It sends no message. Look once a
-month, as yourself:
+**The bot sends no message when it stops, and nothing else tells you.** We
+recommend a look after each weekly firing, by a person that the group
+names. As yourself, give these commands:
 
 ```bash
 gex bot status "<bot folder>/bot.toml"
@@ -131,8 +141,9 @@ systemctl status gex-bot.timer gex-bot.service
 ```
 
 The line `Last firing` of `gex bot status` should be at most 8 days old. If it
-is older, the service did not start (for example the key file is gone, or the
-drive is not mounted): read the journal with `journalctl -u gex-bot.service`.
+is older, the service did not start, or it failed before it wrote the
+memory (for example the key file is gone, or the drive is not mounted). Read
+the journal with `journalctl -u gex-bot.service`.
 Then read the date in the note of `latest` on the storage (the file
 `README.txt` in the folder `latest`).
 
@@ -429,9 +440,17 @@ person, to be sure that no safeguard is passed over.
 **What the bot saw.** A version was built and checked, and the copy to the
 storage failed 2 times. `gex bot status` says `A version that is not yet up`.
 
-**What it means.** `rclone` could not copy: the token of the storage ran
-out, the storage is full, or the network is down. The dated folder on the
-storage may hold half the files.
+**What it means.** There are two causes. The staged files may have changed
+since the build passed its checks. Or `rclone` could not copy: the token of
+the storage ran out, the storage is full, or the network is down. The dated
+folder on the storage may hold only some of the files.
+
+If the note speaks of the staged files, the first cause is likely. Check
+that the list `files` in `bot.toml` is the list of the build. Compare the
+staged files with the file of sums. Never change the sums to make the files
+pass. Keep the build, and ask the maintainer to find out what changed the
+files, before you give `gex bot resume`. If the files are as they were, the
+cause is the storage.
 
 **What to do.**
 
@@ -472,13 +491,19 @@ fell on the date of an earlier version. Or a person made a folder of that name.
 **What the bot saw.** The version is on the storage, and making `latest`
 equal to it failed 2 times. `gex bot status` says `A latest that is behind`.
 
-**What it means.** The people who use the link to `latest` still see an
-older version. The version itself is safe. There are two causes. The storage
-could not be reached twice: there is nothing to mend, give `gex bot resume`.
-Or a file in `latest` is not in the new version (the list `files` changed,
-say): the bot only adds to `latest`, so its check fails at each firing.
+**What it means.** Treat `latest` as not whole: it can hold files of two
+versions. The people who use the link to `latest` may see an older version
+or a mixture. The version itself is safe. Before a later firing tries
+again, the bot checks the staged files and the dated folder on the storage
+against each other. If they differ, stop and ask the maintainer: keep both
+as they are. If they do not differ, the cause is the storage that could not
+be reached, or a file in `latest` that is not in the new version (the list
+`files` changed, say): the bot only adds to `latest`, so its check fails at
+each firing.
 
-**What to do.** `latest` is only a copy: each file of it is also in a dated folder.
+**What to do.** `latest` is only a copy: each file of it is also in a dated
+folder. Before you remove a file from `latest`, make sure that it is in a
+dated folder that you have checked. If you are not sure, leave it.
 
 1. Read the name of the version in `gex bot status` (the line `A latest that is behind`).
 2. As the bot, list `latest` and that dated folder on the storage:
@@ -506,13 +531,19 @@ of the mirror and the archive failed 2 times in a row. `gex bot status`
 says `The storage copy of the mirror holds the moves up to the run ...;
 failed tries in a row: 2`.
 
-**What it means.** `rclone` could not copy or check: the storage cannot be
-reached, the token of the storage ran out, or there is no room. The sync
-itself is fine. A file that NZGD withdrew is now on one disk only (the
-archive of this machine), until the copy is made. The bot has not copied any
+**What it means.** The bot could not account for a move, or `rclone` could
+not copy or check. The cause is one of these: a file that a run moved is not
+there, the manifest of an archive is not there, the mark of the copy does not
+fit the sync's store, the sync was busy or needs a person, or the storage
+cannot be reached, or the token ran out, or there is no room. The sync
+itself is fine. Until a copy is made, a file that NZGD withdrew may be on
+one disk only (the archive of this machine). The bot has not copied any
 later run either: the next copy takes all the runs since the last good one.
 
-**What to do.**
+**What to do.** If the note names a file or a manifest that is not there, or
+a mark that does not fit the store, ask the maintainer to check the data of
+the sync and the last confirmed copy. Never move the mark by hand. If the
+sync was busy, wait until it ends. For a storage error, follow these steps.
 
 1. Read the last log in the folder `log` of the bot's folder. It holds the words of `rclone`.
 2. As the bot, try the storage: `rclone --config <bot folder>/secret/rclone.conf lsf <remote>:<folder of the copy>`.
@@ -735,7 +766,7 @@ Add every person who may read the data to `<readers>`. A new person later:
 and mode in one command each (`install -d` does all three at once):
 
 ```bash
-install -d -o <bot> -g <readers> -m 3775 "<data folder>"
+install -d -o <bot> -g <readers> -m 2750 "<data folder>"
 install -d -o <bot> -g <readers> -m 2750 "<bot folder>"
 for name in tools code inputs sync builds log; do
   install -d -o <bot> -g <readers> -m 2750 "<bot folder>/$name"
@@ -743,10 +774,10 @@ done
 install -d -o <bot> -g <readers> -m 700 "<bot folder>/secret"
 ```
 
-1. `<data folder>` belongs to `<bot>`, group `<readers>`, mode 3775. The readers may make a folder of their own beside `nzgd`. The sticky bit (the 1 of 3775) lets only the owner of an entry rename or remove it, so the readers cannot touch `nzgd`.
+1. `<data folder>` belongs to `<bot>`, group `<readers>`, mode 2750. Keep it so until the sync has made its own folder: only the bot can make an entry there. Check that the owner of this path and of the bot's path can be trusted, and that no default ACL lets another account write there. Stop if a new set-up already holds `nzgd`, a link too.
 2. `<bot folder>` has mode 2750: the bot writes, the readers read, others have nothing, and what the bot makes in it keeps the group `<readers>` (the 2). The folder `secret` has mode 700: the bot alone.
 3. `<data folder>/nzgd` is the bot's alone to write. Do NOT make it by hand. Where the set-up is new, the sync's first run makes it, with folders 750 and files 640. Where a sync folder that exists is copied in, follow [Move the bot to another machine](#move-the-bot-to-another-machine).
-4. The sync refuses a sync folder that another account owns, or that others may write: an account that can write there could have the sync write or delete files elsewhere. The readers may write in `<data folder>` itself because the sync does not look at the folder above its own.
+4. The sync refuses a sync folder that another account owns, or that others may write. After the sync has made `nzgd` (see below), the readers may be given leave to make folders of their own in `<data folder>`. Not before: the sticky bit stops others from removing or renaming an entry that is there, but it does not keep a name free before the folder is made.
 
 **What goes where in `<bot folder>`.**
 
@@ -787,7 +818,7 @@ export UV_CACHE_DIR="<bot folder>/tools/uv-cache"
 **The three secrets.**
 
 9. `secret/nzgd.env`: one line, the name `NZGD_API_KEY`, `=` and the key. Its owner is `<bot>`, and its mode is 600. It is the one file that holds the key. A service that no one watches has no other way to get it. Never open it, never print it.
-10. `secret/rclone.conf`: the section for the storage, copied whole from a person's own rclone configuration. Mode 600, and the bot's, because rclone writes its renewed token back into it. That token reaches all of that person's storage, so give it knowingly.
+10. `secret/rclone.conf`: the section for the storage, and nothing else. Mode 600, and the bot's, because rclone writes its renewed token back into it. Best is a storage account of the bot's own, with access only to the folders that the bot needs. Where only a person's own token can be had, that token reaches all of that person's storage: that person must agree to it knowingly before the service is enabled.
 11. `bot.toml`: copy `geotech_extract/resources/bot/bot.toml` to `<bot folder>/bot.toml` and fill in every word in angle brackets.
 
 **What the bot does with the key, and what it does not.** The bot keeps the key
@@ -800,9 +831,23 @@ runs as the bot's account, and that account can read the key file.
 
 12. Make the last build by hand, as [Run a sync and a build](tasks/run-a-sync-and-a-build.md) says. Its `config.toml` must name this machine's `root` and input files. It must set none of `files_dir`, `investigation_catalog` and `id_registry`, or the bot's first build stops and asks for a person.
 
+After the sync and the build, give `namei -l "<data folder>/nzgd"` and check
+that `nzgd` is a real folder, owned by `<bot>`, that no other account can
+write. Where the readers need folders of their own beside it, root may now
+give `chmod 3770 "<data folder>"`. Otherwise keep 2750. Keep `<bot folder>`
+outside any folder where the readers can make entries.
+
 **The storage.**
 
 13. A person makes the folder of the versions on the storage, once.
+    Give only the bot write access. Limit the share link to the people who
+    may read the databases. Keep the copy of the mirror outside the folder of
+    the versions, also where two remote names name the same storage. Use
+    paths without `.` or `..` parts. The storage must have a hash that local
+    rclone can use too. Test it with made-up files: a change of bytes that
+    keeps the size and the time must be found. Do not change the storage, the
+    account or the list `files` while a version is not yet up or a `latest`
+    is behind.
 
     Where the bot also keeps the storage copy of the mirror and the archive,
     a person makes its folder on the storage too, once (`<remote>:<folder of the copy>`),
@@ -811,7 +856,7 @@ runs as the bot's account, and that account can read the key file.
     into `bot.toml`, and they go together. `mirror_copy` is
     `<remote>:<folder of the copy>`: the folder that holds `mirror/` and `archive/`.
     `mirror_copy_through` is the name of the last run of the sync whose moves are
-    already in that copy on the day of the set-up. It must be that run exactly. A
+    already in that copy on the day of the set-up. It must be a run that ended as done, and that run exactly. A
     name that is too early copies runs again (nothing is lost). A name that is too
     late leaves files out of the copy for good. A run's name is the name of its
     folder under `<data folder>/nzgd/state/runs/`; `gex sync status --json` names the last
@@ -883,7 +928,10 @@ and a plan that you read before you carried it out. Everything else
 Before any run by hand, give `gex bot status "<bot folder>/bot.toml"` and
 `gex sync status "<bot folder>/sync" --json`. If the line `A wait that NZGD
 asked for ends:` or the key `nzgd_wait_until` names a time that has not come,
-give no run before the later of the two.
+give no run before the later of the two. Look at `nzgd_wait_unknown` too: if
+it is true, follow [NZGD asked for a wait that has no end](#nzgd-asked-for-a-wait-that-has-no-end).
+If a firing is running, wait until it ends. Before work by hand, ask a
+person to stop the timer, and to start it again when you are done.
 
 A `gex sync run` needs the key. Never put it on a command line. This one form
 reads it from the bot's key file into one process only, and keeps the run
@@ -903,12 +951,13 @@ The rehearsal gives the bot a made-up NZGD and a made-up storage. It never
 touches real data. It refuses any `bot.toml` that its own `make` did not make.
 The clone belongs to the bot, so give the commands as the bot, with the session
 of [Act as the bot](#act-as-the-bot). Use a new folder outside `<bot folder>`;
-the examples use a folder in `/tmp`:
+make a private folder of your own, and give all the commands below in the same shell:
 
 ```bash
-cd <clone>
-uv run --no-sync python -m tests.bot.rehearsal make /tmp/gex-practice-bot
-uv run --no-sync python -m tests.bot.rehearsal run /tmp/gex-practice-bot/bot/bot.toml
+cd "<clone>"
+practice=$(mktemp -d) || exit 1
+uv run --no-sync python -m tests.bot.rehearsal make "$practice/quiet"
+uv run --no-sync python -m tests.bot.rehearsal run "$practice/quiet/bot/bot.toml"
 ```
 
 `make` takes some seconds, and prints where the made-up bot is and the
@@ -931,24 +980,24 @@ same day is not built: the rehearsal's `days_between_builds` is 1, and the
 version is less than a day old.
 
 ```bash
-uv run --no-sync python -m tests.bot.rehearsal run /tmp/gex-practice-bot/bot/bot.toml --nzgd-changed
-gex bot status /tmp/gex-practice-bot/bot/bot.toml
+uv run --no-sync python -m tests.bot.rehearsal run "$practice/quiet/bot/bot.toml" --nzgd-changed
+gex bot status "$practice/quiet/bot/bot.toml"
 ```
 
 Third, in a new folder, a broken NZGD. It has lost most of its records, so
 the sync stops at a safeguard of its plan, and the bot asks for a person.
 Read the note: it says that the sync needs a person. The cause is the made-up
 NZGD, which you cannot mend. So end the stopped run by hand, in the workspace
-`/tmp/gex-practice-broken/workspace`, with the option of `gex sync run` that ends
+`$practice/broken/workspace`, with the option of `gex sync run` that ends
 a run (when this is right: [the run stopped at its plan](tasks/recover-a-stopped-sync.md#the-run-stopped-at-its-plan-a-safeguard)).
 Then give `gex bot resume`, and a `run` without the option.
 
 ```bash
-uv run --no-sync python -m tests.bot.rehearsal make /tmp/gex-practice-broken
-uv run --no-sync python -m tests.bot.rehearsal run /tmp/gex-practice-broken/bot/bot.toml --nzgd-broken
-gex bot status /tmp/gex-practice-broken/bot/bot.toml
-gex bot resume /tmp/gex-practice-broken/bot/bot.toml
-uv run --no-sync python -m tests.bot.rehearsal run /tmp/gex-practice-broken/bot/bot.toml
+uv run --no-sync python -m tests.bot.rehearsal make "$practice/broken"
+uv run --no-sync python -m tests.bot.rehearsal run "$practice/broken/bot/bot.toml" --nzgd-broken
+gex bot status "$practice/broken/bot/bot.toml"
+gex bot resume "$practice/broken/bot/bot.toml"
+uv run --no-sync python -m tests.bot.rehearsal run "$practice/broken/bot/bot.toml"
 ```
 
 ## Move the bot to another machine
@@ -976,10 +1025,14 @@ On the NEW machine:
 ```bash
 chown -R <bot>:<readers> "<data folder>/nzgd" "<bot folder>"
 chown <bot>:<readers> "<data folder>"
-chmod 3775 "<data folder>"
+chmod 2750 "<data folder>"
 ```
 
-`<data folder>` is given WITHOUT `-R`: the other folders in it belong to the people who made them.
+Give the mode of `<data folder>` WITHOUT `-R`: the other folders in it belong
+to the people who made them. Keep 2750 until the checks of the owner and the
+content of `<data folder>/nzgd` have passed (see the checks after the first
+build). Then give `chmod 3770 "<data folder>"` only where the readers need
+folders of their own there.
 7. Keep `<bot folder>` and `<data folder>` at the same full paths on the new machine. If you cannot, the memory of the bot (`state.json`) names the old paths, and the bot cannot read the last build. Do this before the first firing on the new machine: after the copy, follow the steps of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read), and in its step 4 give the path of that build on the new machine (the build was copied with the bot's folder).
 8. Mend `root` and the input paths in the sync workspace's `config.toml`, in the last build's `config.toml`, and in `bot.toml`. Make the clone and its environment again there (steps 5 to 8 of the set-up).
 9. `gex sync status` there must give the same state and run. The registry's hash must be unchanged.

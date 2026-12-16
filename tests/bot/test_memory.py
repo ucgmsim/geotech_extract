@@ -187,3 +187,22 @@ def test_one_run_allowed_is_written_read_and_false_by_default(tmp_path: Path) ->
     memory.write(tmp_path, kept)
     assert memory.read(tmp_path) == kept
     assert json.loads((tmp_path / "state.json").read_text())["one_run_allowed"] is True
+
+
+@pytest.mark.parametrize("field", ["one_run_allowed", "began", "format"])
+def test_memory_refuses_ambiguous_switches(tmp_path: Path, field: str) -> None:
+    data: dict[str, object] = {"format": 1}
+    if field == "began":
+        data["not_yet_up"] = {
+            "workspace": "/w",
+            "name": "v",
+            "tries": 1,
+            "began": "false",
+        }
+    elif field == "format":
+        data[field] = True
+    else:
+        data[field] = "false"
+    (tmp_path / "state.json").write_text(json.dumps(data))
+    with pytest.raises(memory.BotMemoryError):
+        memory.read(tmp_path)

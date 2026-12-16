@@ -265,13 +265,28 @@ def made_here(bot_toml: Path) -> Path | None:
         loaded = bot_settings.load(bot_toml)
     except (OSError, UnicodeDecodeError, ConfigError):
         return None
-    if loaded.sync_workspace.resolve() != (folder / "workspace").resolve():
-        return None
+    expected = (
+        (loaded.sync_workspace, "workspace"),
+        (loaded.builds, "builds"),
+        (loaded.last_build_by_hand, "builds/last"),
+        (loaded.registry_copies, "registry_copies"),
+    )
+    for actual, relative in expected:
+        if (
+            actual != folder / relative
+            or actual.resolve() != folder.resolve() / relative
+        ):
+            return None
     # The storage must be the made-up one that ``make`` wrote: never a real rclone.
     storage = loaded.storage
     if storage is None or storage.versions != VERSIONS:
         return None
-    if Path(storage.rclone) != folder / "bot" / PROGRAM:
+    if storage.mirror_copy is not None or storage.rclone_config is not None:
+        return None
+    if (
+        Path(storage.rclone) != folder / "bot" / PROGRAM
+        or Path(storage.rclone).is_symlink()
+    ):
         return None
     return folder
 

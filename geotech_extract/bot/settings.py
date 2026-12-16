@@ -234,11 +234,15 @@ def _versions(value: object, where: Path) -> str:
     """
     text = value if isinstance(value, str) else ""
     folder = text.partition(":")[2]
-    if ":" not in text or not folder.strip("/"):
+    if (
+        ":" not in text
+        or not folder.strip("/")
+        or {".", ".."}.intersection(folder.split("/"))
+    ):
         raise ConfigError(
             f"{where}: storage.versions must be <remote>:<folder of the team>"
         )
-    if folder.rstrip("/").rsplit("/", 1)[-1] == "latest":
+    if folder.rstrip("/").rsplit("/", 1)[-1].casefold() == "latest":
         raise ConfigError(
             f"{where}: storage.versions must not end with latest; "
             "the bot adds that name itself"
@@ -337,7 +341,11 @@ def _mirror_copy(
         )
     text = copy if isinstance(copy, str) else ""
     remote, _, folder = text.partition(":")
-    if ":" not in text or not folder.strip("/"):
+    if (
+        ":" not in text
+        or not folder.strip("/")
+        or {".", ".."}.intersection(folder.split("/"))
+    ):
         raise ConfigError(
             f"{where}: storage.mirror_copy must be <remote>:<folder of the copy>"
         )
@@ -434,6 +442,8 @@ def load(path: Path) -> BotSettings:
             raw: dict[str, Any] = tomllib.load(handle)
     except FileNotFoundError as error:
         raise ConfigError(f"configuration file not found: {path}") from error
+    except (OSError, UnicodeDecodeError) as error:
+        raise ConfigError(f"{path} cannot be read ({type(error).__name__})") from error
     except tomllib.TOMLDecodeError as error:
         raise ConfigError(f"{path} is not valid TOML: {error}") from error
     for key in raw:

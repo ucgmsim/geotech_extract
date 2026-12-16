@@ -206,3 +206,22 @@ def test_the_rehearsal_refuses_a_bot_toml_whose_versions_are_not_the_made_up_one
     )
     assert rehearsal.main(["run", str(path)]) == 2
     assert "never runs on real data" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "field", ["builds", "last_build_by_hand", "registry_copies", "mirror_copy"]
+)
+def test_rehearsal_stays_in_its_own_folders(folder: Path, field: str) -> None:
+    path = folder / "bot" / "bot.toml"
+    if field == "mirror_copy":
+        extra = 'mirror_copy = "made-up:backup"\nmirror_copy_through = "20260101T000000Z-3"\n'
+        path.write_text(path.read_text() + extra)
+    else:
+        changed = [
+            f'{field} = "{folder.parent / "other"}"'
+            if line.startswith(field + " =")
+            else line
+            for line in path.read_text().splitlines()
+        ]
+        path.write_text("\n".join(changed))
+    assert rehearsal.made_here(path) is None
