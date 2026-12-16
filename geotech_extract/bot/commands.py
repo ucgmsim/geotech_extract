@@ -57,7 +57,9 @@ REFUSED_OPTIONS = (
 
 _NOT_THERE = 127
 _TRACEBACK = "Traceback (most recent call last):"
-_CLASS_LINE = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*)(?::|$)")
+_CLASS_LINE = re.compile(
+    r"([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)(?::|$)"
+)
 _SLICE = 0.2
 """The longest wait, in seconds, between two looks at the flag of a stop."""
 _SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
@@ -99,9 +101,10 @@ def errors_in(text: str) -> tuple[str, ...]:
         Each line that begins ``Error:``, in order. If a line begins with
         ``Traceback (most recent call last):``, one more item, ``a
         Traceback: see the log (<class>)``, where ``<class>`` is the name
-        before the first ``:`` of the last line of the last traceback that
-        begins in column 0 and has the form of a dotted Python name. If no
-        such line is found, the item is ``a Traceback: see the log``.
+        before the first ``:`` of the first line in column 0 after the last
+        header, if that is a dotted Python name whose last part begins with
+        a capital letter (``ValueError``). Otherwise the item is ``a
+        Traceback: see the log``, with no class.
     """
     lines = text.splitlines()
     found = [line for line in lines if line.startswith("Error:")]
@@ -109,11 +112,16 @@ def errors_in(text: str) -> tuple[str, ...]:
         number for number, line in enumerate(lines) if line.startswith(_TRACEBACK)
     ]
     if starts:
+        # Only the first line in column 0 after the header can be the
+        # exception line; a later line may be a note or a file's name.
         name = None
         for line in lines[starts[-1] + 1 :]:
+            if line[:1] in ("", " ", "\t"):
+                continue
             match = _CLASS_LINE.match(line)
-            if match:
+            if match and match.group(1).rsplit(".", 1)[-1][:1].isupper():
                 name = match.group(1)
+            break
         found.append(
             f"a Traceback: see the log ({name})" if name else "a Traceback: see the log"
         )

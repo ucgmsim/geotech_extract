@@ -36,8 +36,12 @@ from geotech_extract import read
 from geotech_extract.bot import words
 from geotech_extract.bot.commands import Commands
 from geotech_extract.bot.settings import BotSettings, Limits
+from geotech_extract.config import ConfigError, RunConfig, load_config
 from geotech_extract.db import schema
+from geotech_extract.source_places import id_registry
+from geotech_extract.sync.layout import source_layout
 from geotech_extract.times import utc_seconds
+from geotech_extract.workspace import Workspace
 
 TABLES = ("record", "cpt", "borehole", "velocity_profile", "dilatometer")
 """The tables whose rows are counted in check 3 of the recipe."""
@@ -49,6 +53,8 @@ _DAY = 24 * 3600.0
 _AS_EXTRACTED = "as_extracted.db"
 _CURATED = "curated.db"
 _SITE_CONTEXT = "site_context.db"
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+_MEND = "a person must mend the configuration of the last build"
 _TAG = re.compile(r"v[0-9]+(\.[0-9]+)*")
 _IDS_LINE = re.compile(r"^ids of A that B does not keep: (\d+) of (\d+)$", re.MULTILINE)
 
@@ -155,7 +161,8 @@ def is_due(
     ------
     BuildError
         If the statement of the last build cannot be read, or the status
-        has no ``mirror``, or ``last_uploaded_at`` is not a time.
+        has no ``mirror`` or a ``mirror`` that it did not read (a key is
+        None), or ``last_uploaded_at`` is not a time.
     """
     ran, catalog = _statements(last)
     try:
@@ -163,6 +170,12 @@ def is_due(
         moved, sha = mirror["last_run_that_moved"], mirror["catalog_sha256"]
     except (KeyError, TypeError):
         raise BuildError("the status of the sync has no mirror part") from None
+    if moved is None or sha is None:
+        # The states ``working`` and ``no_run_yet`` give no reading of the mirror.
+        raise BuildError(
+            "the status of the sync did not read the mirror, so the bot does not"
+            " judge a build from it"
+        )
     runs_differ = moved != ran
     catalog_differs = sha != catalog
     changed = runs_differ or catalog_differs
@@ -311,7 +324,106 @@ def new_workspace(
     code = commands.step("init", workspace)
     if code != 0:
         raise BuildError(f"gex init of the new workspace ended with status {code}")
+    _check_the_configuration(settings, workspace)
     return workspace
+
+
+def _load(workspace: Path) -> tuple[Workspace, RunConfig]:
+    """Read the configuration of a workspace with the package's own loader.
+
+    Parameters
+    ----------
+    workspace : Path
+        The workspace.
+
+    Returns
+    -------
+    tuple[Workspace, RunConfig]
+        The workspace and its configuration.
+
+    Raises
+    ------
+    BuildError
+        If the configuration cannot be read.
+    """
+    place = Workspace(workspace)
+    try:
+        return place, load_config(place.config_path)
+    except ConfigError as error:
+        raise BuildError(f"a configuration cannot be read ({error}): {_MEND}") from None
+
+
+def _check_the_configuration(settings: BotSettings, workspace: Path) -> None:
+    """Check the new configuration against the sync's (steps 8 and 11 of the recipe).
+
+    The bot numbers with the registry of the sync's folder and with no
+    other, so the new workspace must have the sync's source name and root,
+    and must not set ``id_registry``. A copy of the shared registry would
+    keep every old id, and check 4 could not see it.
+
+    Parameters
+    ----------
+    settings : BotSettings
+        The settings; ``sync_workspace`` is the sync's workspace.
+    workspace : Path
+        The new workspace, after ``gex init``.
+
+    Raises
+    ------
+    BuildError
+        If the two source names differ, or the two roots are not the same
+        folder, or the new configuration sets ``id_registry``. The new
+        folder stays as it is.
+    """
+    new_place, new = _load(workspace)
+    sync_place, sync = _load(settings.sync_workspace)
+    if new.source != sync.source:
+        raise BuildError(
+            f"source.name of the new configuration differs from the sync's: {_MEND}"
+        )
+    try:
+        new_root = source_layout(new_place, new).root.resolve()
+        sync_root = source_layout(sync_place, sync).root.resolve()
+    except ConfigError as error:
+        raise BuildError(f"source.root cannot be used ({error}): {_MEND}") from None
+    if new_root != sync_root:
+        raise BuildError(
+            "source.root of the new workspace leads to another folder than the"
+            f" sync's, as a relative path is read from the new workspace: {_MEND}"
+        )
+    if "id_registry" in new.source_options:
+        raise BuildError(
+            "the new configuration sets source.id_registry, but the bot numbers"
+            f" with the registry of the sync's folder only: {_MEND}"
+        )
+
+
+def registry_of(settings: BotSettings) -> Path:
+    """Find the registry of ids of the sync's folder.
+
+    It is found by the package's own rule, the one that ``gex build-db``
+    uses. Nothing is read: the registry need not exist.
+
+    Parameters
+    ----------
+    settings : BotSettings
+        The settings; ``sync_workspace`` is the sync's workspace.
+
+    Returns
+    -------
+    Path
+        ``<root>/<source name>/state/id_registry.db`` of the sync.
+
+    Raises
+    ------
+    BuildError
+        If the sync's configuration cannot be read or its root is no folder.
+    """
+    place, config = _load(settings.sync_workspace)
+    try:
+        return id_registry(place, config)
+    except ConfigError as error:
+        raise BuildError(f"the registry of the sync cannot be found: {error}") from None
 
 
 def build(workspace: Path, commands: Commands, files: Sequence[str]) -> str | None:
@@ -445,12 +557,25 @@ def check_the_build(
     Checked
         Good, with the counts and the lines of the comparison; or not
         good, with one sentence that says which check failed.
+
+    Raises
+    ------
+    ValueError
+        If ``clone_commit`` is not 40 characters of ``0-9a-f``: two builds
+        that both say ``unknown``, or a release's name, must never pass as
+        equal.
     """
+    if not _COMMIT.fullmatch(clone_commit):
+        raise ValueError(
+            "clone_commit must be a whole commit: 40 characters of 0-9 and a-f"
+        )
     new, old = workspace / "databases", last / "databases"
     names = [*files, _AS_EXTRACTED]
+    # Check 2 of the recipe: the databases are there.
     missing = [name for name in names if not (new / name).is_file()]
     if missing:
-        return _fail(f"the new build lacks the database {missing[0]}")
+        return _fail(f"the database {missing[0]} is not there")
+    # The code of the build: each database names the bot's commit, whole.
     for name in names:
         try:
             commit = schema.read_build_info(new / name).git_commit
@@ -458,6 +583,7 @@ def check_the_build(
             return _fail(f"the database {name} does not say how it was built")
         if commit != clone_commit:
             return _fail(f"the database {name} was not built by the bot's commit")
+    # Check 4 of the recipe: the new build kept every id of the last build.
     code, text = commands.output(
         "compare",
         str(old / _AS_EXTRACTED),
@@ -466,13 +592,19 @@ def check_the_build(
         "--no-values",
     )
     found = _IDS_LINE.search(text)
-    if code != 0 or found is None or int(found.group(1)) != 0:
-        if found is None or code not in (0, 1):
-            return _fail(f"gex compare of the ids ended with status {code}")
+    if found is None:
+        return _fail(
+            "the line about the ids was not found in the output of gex compare,"
+            f" which ended with status {code}"
+        )
+    if int(found.group(1)) != 0:
         return _fail(
             f"the new build does not keep {found.group(1)} of {found.group(2)}"
             " ids of the last build"
         )
+    if code != 0:
+        return _fail(f"gex compare of the ids ended with status {code}")
+    # Check 5 of the recipe: each database is sound.
     for name in files:
         try:
             answer = _quick_check(new / name)
@@ -480,6 +612,7 @@ def check_the_build(
             return _fail(f"the database {name} could not be checked: it is damaged")
         if answer != [("ok",)]:
             return _fail(f"the database {name} fails PRAGMA quick_check: it is damaged")
+    # Check 3 of the recipe: the counts of rows are close to the last build's.
     try:
         counts, before = _count_rows(new), _count_rows(old)
     except (read.ReadError, sqlite3.Error):
@@ -490,6 +623,7 @@ def check_the_build(
                 f"the table {table} has {counts[table]} rows, down from"
                 f" {before[table]}: a fall of more than 1 in 100"
             )
+    # What the recipe asks a person to read: the comparison of the curated databases.
     code, text = commands.output(
         "compare", str(old / _CURATED), str(new / _CURATED), "--no-values"
     )
@@ -526,8 +660,8 @@ def keep_a_copy_of_the_registry(
     Raises
     ------
     BuildError
-        If a copy of that name is there already (it is left as it is), or
-        the registry cannot be read.
+        If a copy of that name is there already (it is left as it is), the
+        registry cannot be read, or the copy cannot be put in its place.
     """
     target = settings.registry_copies / f"id_registry_{today}.db"
     if target.exists():
@@ -551,6 +685,10 @@ def keep_a_copy_of_the_registry(
     except FileExistsError:
         raise BuildError(
             f"a copy of the registry named {target.name} is there already"
+        ) from None
+    except OSError as error:
+        raise BuildError(
+            f"the copy of the registry {target.name} cannot be kept: {error}"
         ) from None
     finally:
         partial.unlink(missing_ok=True)

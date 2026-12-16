@@ -7,6 +7,7 @@ its ``databases/`` folder. ``InProcess`` gives the real steps through typer's
 and can make a named step fail.
 """
 
+import json
 import shutil
 import sqlite3
 import stat
@@ -150,10 +151,10 @@ class InProcess:
         pass
 
 
-def settings_in(folder: Path, last: Path) -> BotSettings:
+def settings_in(folder: Path, last: Path, sync: Path | None = None) -> BotSettings:
     return BotSettings(
         folder=folder / "bot",
-        sync_workspace=folder / "workspace",
+        sync_workspace=sync or folder / "workspace",
         builds=folder / "builds",
         last_build_by_hand=last,
         registry_copies=folder / "copies",
@@ -199,7 +200,7 @@ def built(made_site: site.Site, tmp_path_factory: pytest.TempPathFactory) -> Bui
     commands = InProcess(sync_workspace=copied.sync.root)
     last = copied.last_build.root
     workspace = build.new_workspace(
-        settings_in(copied.folder, last), last, commands, today=TODAY
+        settings_in(copied.folder, last, copied.sync.root), last, commands, today=TODAY
     )
     assert build.build(workspace, commands, FILES) is None
     return Built(copied, last, workspace, commands, COMMIT)
@@ -214,7 +215,7 @@ def trial(built: Built) -> Path:
     through the commands of the bot, which refuse it.
     """
     commands = InProcess()
-    settings = settings_in(built.site.folder, built.last)
+    settings = settings_in(built.site.folder, built.last, built.site.sync.root)
     workspace = build.new_workspace(settings, built.last, commands, today="trial")
     config = workspace / "config.toml"
     config.write_text(
@@ -273,9 +274,7 @@ def test_no_build_is_due_while_the_mirror_stands(made_site: site.Site) -> None:
     assert "mirror has not changed" in why
 
 
-def test_a_build_is_due_once_a_run_moved_a_file(
-    made_site: site.Site, built: Built
-) -> None:
+def test_a_build_is_due_once_a_run_moved_a_file(built: Built) -> None:
     due, why = build.is_due(
         _status(built.site),
         built.last,
@@ -301,6 +300,42 @@ def test_a_build_is_due_when_only_the_catalog_changed(made_site: site.Site) -> N
     )
     assert due
     assert "catalog" in why
+
+
+def test_a_build_is_due_when_only_the_last_run_that_moved_changed(
+    built: Built,
+) -> None:
+    # The catalog is the statement's own; only the run differs.
+    status = _status(built.site)
+    statement = json.loads(
+        (built.last / "results" / "statements" / "index.json").read_text()
+    )
+    status["mirror"]["catalog_sha256"] = statement["catalog"]["sha256"]
+    due, why = build.is_due(
+        status, built.last, last_uploaded_at=None, limits=LIMITS, now=site.DAY_AFTER
+    )
+    assert due
+    assert "run 2" in why
+    assert "catalog" not in why
+
+
+@pytest.mark.parametrize("missing", ["mirror", "last_run_that_moved", "catalog_sha256"])
+def test_a_mirror_that_status_did_not_read_is_not_judged(
+    made_site: site.Site, missing: str
+) -> None:
+    status = _status(made_site)
+    if missing == "mirror":
+        status["mirror"] = None
+    else:
+        status["mirror"][missing] = None
+    with pytest.raises(build.BuildError, match="mirror"):
+        build.is_due(
+            status,
+            made_site.last_build.root,
+            last_uploaded_at=None,
+            limits=LIMITS,
+            now=site.DAY_AFTER,
+        )
 
 
 def test_no_build_is_due_before_28_days(made_site: site.Site) -> None:
@@ -433,16 +468,20 @@ def _snapshot(folder: Path) -> dict[str, tuple[int, int]]:
     }
 
 
+def _settings_of(copied: site.Site) -> BotSettings:
+    return settings_in(copied.folder, copied.last_build.root, copied.sync.root)
+
+
 def test_the_new_workspace_copies_the_two_files_and_never_writes_in_the_last(
-    made_site: site.Site, tmp_path: Path
+    copied_site: site.Site,
 ) -> None:
-    last = made_site.last_build.root
+    last = copied_site.last_build.root
     before = _snapshot(last)
     commands = InProcess()
     workspace = build.new_workspace(
-        settings_in(tmp_path, last), last, commands, today=TODAY
+        _settings_of(copied_site), last, commands, today=TODAY
     )
-    assert workspace == tmp_path / "builds" / TODAY
+    assert workspace == copied_site.folder / "builds" / TODAY
     for name in ("config.toml", "location_assignments.csv.gz"):
         assert (workspace / name).read_bytes() == (last / name).read_bytes()
     assert commands.steps == [("init", ())]
@@ -450,12 +489,10 @@ def test_the_new_workspace_copies_the_two_files_and_never_writes_in_the_last(
     assert _snapshot(last) == before
 
 
-def test_a_second_build_of_a_day_gets_a_letter(
-    made_site: site.Site, tmp_path: Path
-) -> None:
-    last = made_site.last_build.root
+def test_a_second_build_of_a_day_gets_a_letter(copied_site: site.Site) -> None:
+    last = copied_site.last_build.root
     commands = InProcess(dry=True)
-    settings = settings_in(tmp_path, last)
+    settings = _settings_of(copied_site)
     names = [
         build.new_workspace(settings, last, commands, today=TODAY).name
         for _ in range(3)
@@ -464,23 +501,87 @@ def test_a_second_build_of_a_day_gets_a_letter(
 
 
 def test_a_missing_file_of_the_last_build_raises_and_makes_nothing(
-    made_site: site.Site, tmp_path: Path
+    copied_site: site.Site, tmp_path: Path
 ) -> None:
     last = tmp_path / "last"
     last.mkdir()
-    shutil.copy(made_site.last_build.root / "config.toml", last)
+    shutil.copy(copied_site.last_build.root / "config.toml", last)
     with pytest.raises(build.BuildError, match="location_assignments"):
         build.new_workspace(
-            settings_in(tmp_path, last), last, InProcess(dry=True), today=TODAY
+            _settings_of(copied_site), last, InProcess(dry=True), today=TODAY
         )
-    assert not (tmp_path / "builds").exists()
+    assert not (copied_site.folder / "builds" / TODAY).exists()
 
 
-def test_an_init_that_fails_raises(made_site: site.Site, tmp_path: Path) -> None:
-    last = made_site.last_build.root
+def test_an_init_that_fails_raises(copied_site: site.Site) -> None:
+    last = copied_site.last_build.root
     commands = InProcess(fail={"init": "Error: no\n"})
     with pytest.raises(build.BuildError, match="init.*status 3"):
-        build.new_workspace(settings_in(tmp_path, last), last, commands, today=TODAY)
+        build.new_workspace(_settings_of(copied_site), last, commands, today=TODAY)
+
+
+def _last_with(copied: site.Site, tmp_path: Path, old: str, new: str) -> Path:
+    """Make a ``last`` whose configuration says ``new`` where the real one says ``old``."""
+    last = tmp_path / "other_last"
+    last.mkdir()
+    real = copied.last_build.root
+    text = (real / "config.toml").read_text()
+    assert old in text
+    (last / "config.toml").write_text(text.replace(old, new))
+    shutil.copy(real / "location_assignments.csv.gz", last)
+    return last
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "setting"),
+    [
+        ('name = "nzgd"', 'name = "another"', "source.name"),
+        ('root = "../../data"', 'root = "../../other_root"', "source.root"),
+        (
+            'name = "nzgd"',
+            'name = "nzgd"\nid_registry = "../../copy_of_registry.db"',
+            "source.id_registry",
+        ),
+    ],
+)
+def test_a_last_build_whose_configuration_leads_elsewhere_is_refused(
+    copied_site: site.Site, tmp_path: Path, old: str, new: str, setting: str
+) -> None:
+    # A relative root is read from the new workspace, which may sit at a
+    # depth that the last build did not: it can lead to another folder.
+    (copied_site.folder / "other_root").mkdir()
+    last = _last_with(copied_site, tmp_path, old, new)
+    with pytest.raises(
+        build.BuildError, match="mend the configuration of the last"
+    ) as found:
+        build.new_workspace(
+            _settings_of(copied_site), last, InProcess(dry=True), today=TODAY
+        )
+    assert setting in str(found.value)
+    # The bot deletes nothing: the new folder stays as it is.
+    assert (copied_site.folder / "builds" / TODAY).is_dir()
+
+
+def test_a_root_that_names_no_folder_is_refused(
+    copied_site: site.Site, tmp_path: Path
+) -> None:
+    last = _last_with(
+        copied_site, tmp_path, 'root = "../../data"', 'root = "../../../nothing"'
+    )
+    with pytest.raises(build.BuildError, match="source.root"):
+        build.new_workspace(
+            _settings_of(copied_site), last, InProcess(dry=True), today=TODAY
+        )
+
+
+def test_the_registry_of_the_sync_is_found_by_the_packages_own_rule(
+    copied_site: site.Site,
+) -> None:
+    found = build.registry_of(_settings_of(copied_site))
+    assert (
+        found.resolve()
+        == (copied_site.root / "nzgd" / "state" / "id_registry.db").resolve()
+    )
 
 
 # ---- build -----------------------------------------------------------------
@@ -596,7 +697,7 @@ def test_a_file_that_is_not_there_fails_the_check(
     result = checked(copy_of_built, built.last, built.commands, commit=built.commit)
     assert not result.good
     assert result.why is not None
-    assert "combined.db" in result.why
+    assert "combined.db is not there" in result.why
     (copy_of_built / "databases" / "as_extracted.db").unlink()
     result = checked(
         copy_of_built,
@@ -607,7 +708,7 @@ def test_a_file_that_is_not_there_fails_the_check(
     )
     assert not result.good
     assert result.why is not None
-    assert "as_extracted.db" in result.why
+    assert "as_extracted.db is not there" in result.why
 
 
 def test_a_build_of_another_commit_fails_the_check(
@@ -626,6 +727,29 @@ def test_a_build_of_another_commit_fails_the_check(
     assert not result.good
     assert result.why is not None
     assert "as_extracted.db" in result.why
+    # The commit is compared whole: a mark after it is another commit.
+    connection = sqlite3.connect(copy_of_built / "databases" / "as_extracted.db")
+    connection.execute("UPDATE build_info SET git_commit = ?", (built.commit,))
+    connection.commit()
+    connection.close()
+    connection = sqlite3.connect(copy_of_built / "databases" / "curated.db")
+    connection.execute(
+        "UPDATE build_info SET git_commit = ?", (f"{COMMIT} (uncommitted changes)",)
+    )
+    connection.commit()
+    connection.close()
+    result = checked(copy_of_built, built.last, built.commands, commit=built.commit)
+    assert not result.good
+    assert result.why is not None
+    assert "curated.db" in result.why
+
+
+def test_a_clone_commit_that_is_not_a_full_hash_is_refused(
+    built: Built,
+) -> None:
+    for commit in ("unknown", "v1.0.0", "a" * 39, "A" * 40, COMMIT + " (x)", ""):
+        with pytest.raises(ValueError, match="clone_commit"):
+            checked(built.workspace, built.last, built.commands, commit=commit)
 
 
 def test_an_id_not_kept_fails_the_check(built: Built, trial: Path) -> None:
@@ -660,6 +784,38 @@ def test_a_compare_of_the_ids_that_cannot_run_fails_the_check(
     assert not result.good
     assert result.why is not None
     assert "status 2" in result.why
+
+
+def test_a_compare_of_the_ids_with_status_1_fails_even_with_no_id_lost(
+    built: Built, copy_of_built: Path
+) -> None:
+    def script(name: str, *arguments: str) -> tuple[int, str] | None:
+        if "--ids-only" in arguments:
+            return 1, "ids of A that B does not keep: 0 of 18\n"
+        return None
+
+    result = checked(
+        copy_of_built, built.last, InProcess(scripted=script), commit=built.commit
+    )
+    assert not result.good
+    assert result.why is not None
+    assert "status 1" in result.why
+
+
+def test_a_line_of_the_ids_that_cannot_be_read_fails_the_check(
+    built: Built, copy_of_built: Path
+) -> None:
+    def script(name: str, *arguments: str) -> tuple[int, str] | None:
+        if "--ids-only" in arguments:
+            return 0, "ids of A that B keeps: many\n"
+        return None
+
+    result = checked(
+        copy_of_built, built.last, InProcess(scripted=script), commit=built.commit
+    )
+    assert not result.good
+    assert result.why is not None
+    assert "was not found" in result.why
 
 
 def _damage(path: Path) -> None:
@@ -702,6 +858,30 @@ def test_a_damaged_database_fails_the_check(built: Built, copy_of_built: Path) -
     assert result.why is not None
     assert "curated.db" in result.why
     assert "quick_check" in result.why or "damaged" in result.why
+
+
+def test_the_quick_check_is_given_a_connection_opened_read_only(
+    built: Built, copy_of_built: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: list[str] = []
+    real = sqlite3.connect
+
+    def connect(database: str | Path, *arguments: Any, **keywords: Any):
+        given.append(str(database))
+        return real(database, *arguments, **keywords)
+
+    monkeypatch.setattr(build.sqlite3, "connect", connect)
+    result = checked(
+        copy_of_built,
+        built.last,
+        built.commands,
+        commit=built.commit,
+        files=("curated.db",),
+    )
+    assert result.good, result.why
+    uris = [name for name in given if "curated.db" in name]
+    assert uris
+    assert all(name.startswith("file:") and "mode=ro" in name for name in uris)
 
 
 def test_the_quick_check_runs_on_a_connection_that_cannot_write(
@@ -825,4 +1005,19 @@ def test_a_registry_that_is_not_there_leaves_no_copy(tmp_path: Path) -> None:
         build.keep_a_copy_of_the_registry(
             settings, tmp_path / "nothing.db", today=TODAY
         )
+    assert list((tmp_path / "copies").iterdir()) == []
+
+
+def test_a_link_that_fails_for_another_reason_is_a_plain_sentence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = _registry(tmp_path / "id_registry.db")
+    settings = settings_in(tmp_path, tmp_path)
+
+    def refuse(source: Any, target: Any) -> None:
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(build.os, "link", refuse)
+    with pytest.raises(build.BuildError, match="cannot be kept"):
+        build.keep_a_copy_of_the_registry(settings, registry, today=TODAY)
     assert list((tmp_path / "copies").iterdir()) == []
