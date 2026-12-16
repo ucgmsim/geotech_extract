@@ -690,19 +690,7 @@ from geotech_extract.bot import upload
 
 sync = Path("<data folder>/nzgd")
 runs = upload.runs_to_copy(sync, after="<run of the mark>", through="<last_done.name>")
-real = Path.is_file
-missing = []
-
-
-def is_file(self):
-    if not real(self):
-        missing.append(self.relative_to(sync).as_posix())
-    return True
-
-
-Path.is_file = is_file
-upload.what_runs_moved(sync, runs)
-print(*missing, sep="\n")
+print(*upload.places_not_there(sync, runs), sep="\n")
 EOF
 ```
 

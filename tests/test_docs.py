@@ -1796,3 +1796,17 @@ def test_every_guide_is_reached_from_the_map() -> None:
         if document != MAP and document.resolve() not in linked
     ]
     assert not missing, f"the map links none of: {', '.join(missing)}"
+
+
+def test_the_bot_guide_calls_only_functions_that_upload_has() -> None:
+    """Each ``upload.<name>`` in a code block of the bot's guide is a function of the module."""
+    from geotech_extract.bot import upload
+
+    names = {
+        name
+        for block in _fenced_blocks(ROOT / "docs" / "the-bot.md")
+        for name in re.findall(r"\bupload\.(\w+)\(", block.text)
+    }
+    assert names, "the guide shows no call of upload"
+    for name in sorted(names):
+        assert inspect.isfunction(getattr(upload, name, None)), f"upload.{name}"

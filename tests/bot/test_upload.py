@@ -1415,3 +1415,96 @@ def test_latest_repairs_the_note_with_equal_size_and_time(
     _same_size_same_time_other_bytes(latest, source)
     bring(chosen, NAME)
     assert latest.read_bytes() == source.read_bytes()
+
+
+def _two_made_places(tmp_path: Path) -> tuple[Path, str, list[str]]:
+    """A store with two made fetches and an archive; the three places are not yet files."""
+    fetched = model.Action(model.FETCH, 1, "f1", None, "mirror/1/a", "new")
+    other = model.Action(model.FETCH, 1, "f2", None, "mirror/1/b", "new")
+    run = record_run(tmp_path, 1, [fetched, other])
+    return tmp_path, run, ["mirror/1/a", "mirror/1/b"]
+
+
+def test_places_not_there_gives_the_fetch_target_and_the_manifest_that_are_missing(
+    two_runs: tuple[Path, list[str]], tmp_path: Path
+) -> None:
+    folder, runs = two_runs
+    copied = tmp_path / "sync"
+    shutil.copytree(folder, copied)
+    second = runs[-1]
+    manifest = f"archive/{second}/{MANIFEST}"
+    target = next(
+        p
+        for p in upload.what_runs_moved(copied, [second])
+        if p.startswith(f"mirror/{site.NEW_RECORD}/")
+    )
+    (copied / manifest).unlink()
+    (copied / target).unlink()
+    assert upload.places_not_there(copied, [second]) == sorted([manifest, target])
+
+
+def test_places_not_there_is_empty_when_every_file_is_there(
+    two_runs: tuple[Path, list[str]],
+) -> None:
+    folder, runs = two_runs
+    assert upload.places_not_there(folder, runs) == []
+
+
+def test_places_not_there_lists_a_link_in_place_of_a_file(tmp_path: Path) -> None:
+    folder, run, places = _two_made_places(tmp_path)
+    for place in places:
+        (folder / place).parent.mkdir(parents=True, exist_ok=True)
+    (folder / places[0]).write_text("x", encoding="utf-8")
+    (folder / places[1]).symlink_to(folder / places[0])
+    assert upload.places_not_there(folder, [run]) == [places[1]]
+
+
+def test_places_not_there_writes_nothing(tmp_path: Path) -> None:
+    folder, run, _ = _two_made_places(tmp_path)
+    store = folder / "state" / "sync.sqlite"
+    first = store.read_bytes()
+    # SQLite itself makes its two side files (-shm, -wal) at the first read of a
+    # store in WAL mode, as it does for every reader. Read once to let it.
+    assert upload.places_not_there(folder, [run])
+    before = (listing(folder), store.read_bytes())
+    assert before[1] == first
+    assert upload.places_not_there(folder, [run])
+    assert (listing(folder), store.read_bytes()) == before
+
+
+def test_places_not_there_on_a_store_that_cannot_be_read_names_no_path(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state" / "sync.sqlite").write_bytes(b"this is not a database")
+    with pytest.raises(upload.UploadError) as caught:
+        upload.places_not_there(tmp_path, ["20261201T010000Z-1"])
+    assert str(tmp_path) not in str(caught.value) and "sync.sqlite" not in str(
+        caught.value
+    )
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+
+
+def test_places_not_there_raises_for_a_move_that_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    run = record_run(
+        tmp_path,
+        1,
+        [model.Action(model.FETCH, 1, "f1", None, "mirror/1/secret\rname", "new")],
+    )
+    with pytest.raises(upload.UploadError) as caught:
+        upload.places_not_there(tmp_path, [run])
+    assert "secret" not in str(caught.value)
+
+
+def test_the_bot_never_calls_places_not_there() -> None:
+    """Its result holds names of files, which nothing of the bot may hold."""
+    folder = Path(upload.__file__).parent
+    naming = {
+        file.name
+        for file in folder.glob("*.py")
+        if "places_not_there" in file.read_text(encoding="utf-8")
+    }
+    assert naming == {"upload.py"}
+    assert "places_not_there" not in (folder / "firing.py").read_text(encoding="utf-8")

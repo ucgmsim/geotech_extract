@@ -701,16 +701,13 @@ def runs_to_copy(sync_folder: Path, *, after: str, through: str) -> list[str]:
     return names[names.index(after) + 1 : names.index(through) + 1]
 
 
-def what_runs_moved(sync_folder: Path, runs: Sequence[str]) -> list[str]:
-    """Name the files that the runs moved, read from the sync's store.
+def _places_of_the_moves(sync_folder: Path, runs: Sequence[str]) -> set[str]:
+    """Read the store and work out the places that the made moves of the runs name.
 
-    Read only the actions that have a ``done_at``: a move that was never
-    made is left out, also in a run that ended as stopped. For each
-    archive, add the manifest of the run. In each run, take away the old
-    places before adding the new ones. So both ends of a swap are kept, and
-    the new file is kept when a fetch writes over an old one. A later move
-    can explain why an earlier file is gone. Any other file that is missing
-    or is a link stops the copy.
+    The only reader of the moves, for ``what_runs_moved`` and
+    ``places_not_there``. Read only the actions that have a ``done_at``. In
+    each run, take away the old places before adding the new ones. Check the
+    form of each place. Look at no file. The store is opened to read only.
 
     Parameters
     ----------
@@ -721,13 +718,14 @@ def what_runs_moved(sync_folder: Path, runs: Sequence[str]) -> list[str]:
 
     Returns
     -------
-    list of str
-        The places to copy, each once.
+    set of str
+        The places, relative to the sync's folder.
 
     Raises
     ------
     UploadError
-        If the store or a file cannot be read, or a move is incomplete.
+        If the store cannot be read or a move is incomplete or has a bad
+        place. Its words hold no path.
     """
     layout = SourceLayout(sync_folder)
     places: set[str] = set()
@@ -766,13 +764,106 @@ def what_runs_moved(sync_folder: Path, runs: Sequence[str]) -> list[str]:
                 p in ("", ".", "..") for p in parts
             ):
                 raise UploadError("A move names a place outside the mirror or archive.")
-            path = sync_folder / place
-            if path.is_symlink() or not path.is_file():
+    except (sqlite3.Error, OSError, SyncStop, ValueError, OverflowError) as error:
+        raise UploadError(
+            f"The moves could not be checked ({type(error).__name__})."
+        ) from None
+    return places
+
+
+def _is_a_regular_file(path: Path) -> bool:
+    """Tell whether a path is a regular file and not a link.
+
+    Parameters
+    ----------
+    path : Path
+        The path to look at.
+
+    Returns
+    -------
+    bool
+        True for a regular file; False for a link or a path that is not there.
+    """
+    return path.is_file() and not path.is_symlink()
+
+
+def what_runs_moved(sync_folder: Path, runs: Sequence[str]) -> list[str]:
+    """Name the files that the runs moved, read from the sync's store.
+
+    Read only the actions that have a ``done_at``: a move that was never
+    made is left out, also in a run that ended as stopped. For each
+    archive, add the manifest of the run. In each run, take away the old
+    places before adding the new ones. So both ends of a swap are kept, and
+    the new file is kept when a fetch writes over an old one. A later move
+    can explain why an earlier file is gone. Any other file that is missing
+    or is a link stops the copy.
+
+    Parameters
+    ----------
+    sync_folder : Path
+        The sync's folder.
+    runs : sequence of str
+        The runs in order, as returned by ``runs_to_copy``.
+
+    Returns
+    -------
+    list of str
+        The places to copy, each once.
+
+    Raises
+    ------
+    UploadError
+        If the store or a file cannot be read, or a move is incomplete.
+    """
+    places = _places_of_the_moves(sync_folder, runs)
+    try:
+        for place in places:
+            if not _is_a_regular_file(sync_folder / place):
                 raise UploadError(
                     "A file due for the storage copy is missing or is a link."
                 )
-        return sorted(places)
-    except (sqlite3.Error, OSError, SyncStop, ValueError, OverflowError) as error:
+    except OSError as error:
+        raise UploadError(
+            f"The moves could not be checked ({type(error).__name__})."
+        ) from None
+    return sorted(places)
+
+
+def places_not_there(sync_folder: Path, runs: Sequence[str]) -> list[str]:
+    """Name the places of the moves that are not a regular file now.
+
+    For a person who mends a copy that stopped, when ``what_runs_moved``
+    said that a file is missing or is a link. It reads the same moves,
+    the manifests of archives among them, and gives back the places that
+    are missing or are a link. It reads the store only and writes nothing.
+
+    The bot never calls this function. Its result holds names of files, and
+    no error, line, memory or note of the bot may hold them. Read the result
+    on the screen and paste it nowhere.
+
+    Parameters
+    ----------
+    sync_folder : Path
+        The sync's folder.
+    runs : sequence of str
+        The runs in order, as returned by ``runs_to_copy``.
+
+    Returns
+    -------
+    list of str
+        The places that are not a regular file, sorted, each once. Empty
+        when every file is there.
+
+    Raises
+    ------
+    UploadError
+        If the store cannot be read or a move cannot be read. A missing
+        file is not an error: it is listed.
+    """
+    places = _places_of_the_moves(sync_folder, runs)
+    try:
+        return sorted(p for p in places if not _is_a_regular_file(sync_folder / p))
+    except OSError as error:
         raise UploadError(
             f"The moves could not be checked ({type(error).__name__})."
         ) from None
