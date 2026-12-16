@@ -2190,7 +2190,8 @@ The bot's folder holds these files:
 | File | Who writes it |
 | --- | --- |
 | `bot.toml` | A person. The bot reads it and never writes it. |
-| `state.json` | The bot: what it remembers. It is written during a firing too (after each status read, and before the first step of a build), not only at the end. `gex bot resume` writes it too. |
+| `state.json` | The bot: what it remembers. It is written during a firing too (for example after each status read, after a copy to the storage, and before the first step of a build), not only at the end. `gex bot resume` writes it too. |
+| `copy-list-<time>-<letters>.txt` | The bot: the list of the files that one copy to the storage takes. It holds file names, and only the bot can read it. It is there only while a copy runs; the next copy removes one that a kill left. |
 | `NEEDS_A_PERSON` | The bot, when a person is needed. `gex bot resume` takes it away. |
 | `lock`, `lock.holders/` | `gex bot run` and `gex bot resume`, while they work: the lock, and beside it a note of who holds it. |
 | `log/` | `gex bot run`: the log of each firing, `<its start>.log`. |

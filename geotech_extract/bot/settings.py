@@ -282,6 +282,23 @@ def _files(value: object, where: Path) -> tuple[str, ...]:
     return tuple(value)
 
 
+def _alike(folder: str) -> str:
+    """Make a folder's text comparable: one ``/`` between names, none at the ends, no case.
+
+    Parameters
+    ----------
+    folder : str
+        The folder of a remote, as ``bot.toml`` gives it.
+
+    Returns
+    -------
+    str
+        The folder with each run of ``/`` made one, no ``/`` at either end,
+        and its letters folded to one case.
+    """
+    return re.sub("/+", "/", folder).strip("/").casefold()
+
+
 def _mirror_copy(
     table: dict[str, Any], versions: str, where: Path
 ) -> tuple[str | None, str | None]:
@@ -325,9 +342,9 @@ def _mirror_copy(
             f"{where}: storage.mirror_copy must be <remote>:<folder of the copy>"
         )
     other_remote, _, other_folder = versions.partition(":")
-    mine = folder.strip("/")
-    theirs = other_folder.strip("/")
-    if remote == other_remote and (
+    mine = _alike(folder)
+    theirs = _alike(other_folder)
+    if remote.casefold() == other_remote.casefold() and (
         mine == theirs or mine.startswith(theirs + "/") or theirs.startswith(mine + "/")
     ):
         raise ConfigError(

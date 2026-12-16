@@ -25,13 +25,14 @@ The order of one firing, as :func:`fire` does it:
 
    a. mark a build that an earlier firing began and did not end;
    b. where the settings keep a storage copy of the mirror, add to it what
-      the runs since the last copy fetched, renamed or archived (a copy
-      that fails once is tried again by the next firing, and the steps
-      below go on; at the second failure a person is asked);
+      the runs since the last copy fetched, renamed or archived, and the
+      manifests of their archives (a copy that fails once is tried again by
+      the next firing in which a run ends as done, and the steps below go
+      on; at the second failure a person is asked);
    c. take up a version that is built and not yet up;
    d. bring ``latest`` up to date;
    e. ask whether a build is due; if not, the firing ends;
-   f. check the free disk;
+   f. check that the folder of the builds is there, and the free disk;
    g. check the bot's own code, and read its version and commit;
    h. make the new workspace, and note it as unfinished;
    i. give the steps of the build;
@@ -302,7 +303,7 @@ class _Firing:
     # ---- the order of a firing -------------------------------------------
 
     def run(self) -> int:
-        """Run the firing, from the memory to the end (steps 1 to 4 of the list above).
+        """Run the firing from the memory to the end (steps 2 to 6 of the list above).
 
         Returns
         -------
@@ -361,7 +362,7 @@ class _Firing:
         """
         ended = utc_text(self.commands.now())
         if self.copy_failed:
-            did = f"{did} {self.copy_failed}"
+            did = f"{did.rstrip('.')}. {self.copy_failed}"
         self.memory = dataclasses.replace(
             self.memory, last_firing=Firing(self.began, ended, did, exit_status)
         )
@@ -691,12 +692,14 @@ class _Firing:
         done = self.status.get("last_done")
         through = done.get("name") if isinstance(done, dict) else None
         data = self.status.get("data_folder")
-        if not isinstance(through, str) or not isinstance(data, str):
-            return
         after = self.memory.storage_copy_through or storage.mirror_copy_through or ""
-        folder = Path(data)
         try:
             with self._watched():
+                if not isinstance(through, str) or not isinstance(data, str):
+                    raise UploadError(
+                        "The status names no last run that ended as done."
+                    )
+                folder = Path(data)
                 runs = upload.runs_to_copy(folder, after=after, through=through)
                 places = upload.what_runs_moved(folder, runs)
                 upload.copy_what_runs_moved(
@@ -717,7 +720,7 @@ class _Firing:
                 ) from None
             self.copy_failed = (
                 f"The storage copy of the mirror failed: {_sentence(str(error))} "
-                "The next firing tries again."
+                "The next firing in which a run of the sync ends as done tries again."
             )
         else:
             self._save(storage_copy_through=through, storage_copy_tries=0)
@@ -770,7 +773,7 @@ class _Firing:
         )
 
     def _take_up_the_version(self) -> None:
-        """A version that is not yet up: put it up again (b).
+        """A version that is not yet up: put it up again (c).
 
         Raises
         ------
@@ -795,7 +798,7 @@ class _Firing:
             self._version_is_up(pending.workspace, pending.name)
 
     def _bring_latest(self) -> None:
-        """``latest`` is behind: bring it up to date (c).
+        """``latest`` is behind: bring it up to date (d).
 
         Raises
         ------
@@ -830,7 +833,7 @@ class _Firing:
         return last.workspace if last else self.settings.last_build_by_hand
 
     def _is_due(self, last: Path) -> str | None:
-        """Ask whether a build is due (d).
+        """Ask whether a build is due (e).
 
         Parameters
         ----------
@@ -863,7 +866,7 @@ class _Firing:
         return None if due else why
 
     def _room(self) -> None:
-        """Check the free disk of the builds folder (e).
+        """Check that the builds folder is there, and its free disk (f).
 
         Raises
         ------

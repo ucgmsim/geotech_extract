@@ -41,7 +41,7 @@ One firing, in this order (the code is `geotech_extract/bot/firing.py`):
 4. It reads the status of the sync, and asks the table of `geotech_extract/bot/decide.py` what to do.
 5. It gives `gex sync run` while the table says so, at most 4 times.
 6. After a run that ended as done, it marks a build that an earlier firing cut off.
-7. Where `bot.toml` sets a storage copy of the mirror, it adds to that copy the files that the runs since the last copy fetched, renamed or archived. A copy that fails once does not hold anything back; the next firing tries again.
+7. Where `bot.toml` sets a storage copy of the mirror, it adds to that copy the files that the runs since the last copy fetched, renamed or archived. It copies the manifest of each archive too. A copy that fails once does not hold anything back; the next firing in which a run of the sync ends as done tries again.
 8. It takes up a version that is built and not yet up, and brings `latest` up to date.
 9. It asks whether a build is due. If not, the firing ends.
 10. It checks the free disk and the bot's own code.
@@ -60,13 +60,19 @@ changes into `archive/<run>/`: after that, the archive is the only place
 where that file still is. The group keeps a copy of both on its storage
 (`mirror_copy` in `bot.toml`). After each run that ended as done, the bot
 adds to it the files that the runs since the last copy fetched, renamed or
-archived, and checks them. It only adds and writes over. It never deletes
+archived, and checks them. With the archive of each run it copies that run's
+`manifest.tsv`, which says why each file was archived. It only adds and writes over. It never deletes
 or renames on the storage. So a file that NZGD renamed is there under both
 names, and a file that NZGD withdrew stays. The copy is everything the
 group ever had, not an exact copy of the mirror. It is never in the folder
 of the versions. The list of the names of the files is a file in the bot's
-folder that only the bot can read, and it is removed when the copy ends.
-`gex bot status` says how far the copy has come (the line `The storage copy`).
+folder, named `copy-list-<time>-<letters>.txt`, that only the bot can read.
+It is removed when the copy ends. If a firing was killed and left one, the
+next copy removes it first (a folder or a link of that name is left alone).
+Once the bot has made a copy, it goes by the mark in its memory (the run
+through which it has copied); `mirror_copy_through` is read only while the
+memory holds no mark. `gex bot status` says how far the copy has come (the
+line `The storage copy`).
 
 A build is due when both are true. The mirror or the catalog changed since
 the last build. The last version is at least 28 days old (the limit
@@ -185,6 +191,10 @@ and the bot reads it from the status at every firing.
 4. In `bot.toml`, set `last_build_by_hand` to that `workspace`, so that the next build is compared with it and not with an older one.
 5. If a version was not yet up, its dated folder on the storage may be half filled. A person looks at it. Delete nothing: the next build makes a version of a later date. A build made on the same date would meet that folder and stop.
 6. Give `gex bot status "<bot folder>/bot.toml"`. It must print its lines.
+
+An empty memory also forgets how far the storage copy of the mirror has come,
+so the bot copies again every run since `mirror_copy_through`: this is slower,
+and harmless.
 
 An empty memory also forgets WHEN the last version went up, so the next
 build is due as soon as the mirror has changed, not 28 days later. It forgets
@@ -709,7 +719,7 @@ export UV_CACHE_DIR="<bot folder>/tools/uv-cache"
 
     Where the bot also keeps the storage copy of the mirror and the archive,
     a person makes its folder on the storage too, once (`<remote>:<folder of the copy>`),
-    and it may not be the folder of the versions nor inside it. The group's copy
+    and it may not be the same folder as the folder of the versions, nor inside it, nor hold it (a difference of capital letters or of repeated `/` does not make it another folder). The group's copy
     of the mirror and the archive is put there by hand first. Then two settings go
     into `bot.toml`, and they go together. `mirror_copy` is
     `<remote>:<folder of the copy>`: the folder that holds `mirror/` and `archive/`.
@@ -719,7 +729,10 @@ export UV_CACHE_DIR="<bot folder>/tools/uv-cache"
     late leaves files out of the copy for good. A run's name is the name of its
     folder under `<data folder>/nzgd/state/runs/`; `gex sync status --json` names the last
     run that ended as done (the key `last_done.name`). Leave both settings
-    out where the bot keeps no copy.
+    out where the bot keeps no copy. Later, if a person points `mirror_copy` at
+a new folder, the bot's memory still holds its mark: that new folder must
+hold everything through the memory's mark, or the bot's mark must be reset by
+a person who has read this page.
 14. After the first version is up, a person whose account stays makes ONE share link to `latest`, once.
 
 **The units.**

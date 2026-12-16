@@ -1495,7 +1495,8 @@ def bot_resume_command(bot_toml: BotTomlArgument) -> None:
     ------
     typer.Exit
         With status 1, after one line ``Error: ...``, if the settings or the
-        memory cannot be read, or a firing holds the bot's lock.
+        memory cannot be read, a firing holds the bot's lock, or the note
+        cannot be removed (the memory is then written already).
     """
     settings = _bot_settings(bot_toml)
     try:
@@ -1517,7 +1518,16 @@ def bot_resume_command(bot_toml: BotTomlArgument) -> None:
                     firings_held=0,
                 ),
             )
-            bot_memory.resume(settings.folder)
+            try:
+                bot_memory.resume(settings.folder)
+            except OSError as error:
+                _fail(
+                    bot_memory.BotMemoryError(
+                        "The memory is written, but the note NEEDS_A_PERSON could "
+                        f"not be removed ({type(error).__name__}). Remove it by hand "
+                        "as the bot, then the next firing goes on."
+                    )
+                )
     except LockHeldError as error:
         _fail(error)
     say("The note NEEDS_A_PERSON is gone.")

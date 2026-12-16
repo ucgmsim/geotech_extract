@@ -17,7 +17,7 @@ numbers of a version say what a release means for you:
 - The bot keeps the group's storage copy of the sync's mirror and archive current. Two new keys of
   `[storage]` in `bot.toml`, `mirror_copy` and `mirror_copy_through`, go together; with neither, the
   bot keeps no copy. After each run that ended as done, the bot adds to the copy the files that the
-  runs since the last copy fetched, renamed or archived, and checks them. It only adds and writes
+  runs since the last copy fetched, renamed or archived (and the manifest of each archive), and checks them. It only adds and writes
   over, and never deletes or renames on the storage, so the copy is everything the group ever had,
   not an exact mirror. A copy that fails once is tried again by the next firing; at the second
   failure in a row the bot asks for a person (`docs/the-bot.md`, "The storage copy of the mirror

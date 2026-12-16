@@ -6,10 +6,11 @@ path as ``Storage.rclone``. The program knows ``lsf`` (with
 ``check``, and the option ``--config PATH``, which it only notes. ``copy``
 and ``check`` also know ``--files-from-raw FILE`` (only the files named in the
 file, one a line, are copied or compared; a named file that is not in the
-source makes ``copy`` end with 1 after it has copied the others, as the real
-one reports an error) and ``--no-traverse`` (noted only). The file's path
-and its mode at that moment are added as one JSON line to
-``<root>/lists.jsonl``. A remote
+source is passed over, as the real rclone (1.60) does: ``copy`` ends with 0 and
+nothing arrives; ``check`` passes over a listed file that is on neither side
+and fails for one that is on one side only) and ``--no-traverse`` (noted
+only). The file's path, its mode at that moment and the names in it are added
+as one JSON line to ``<root>/lists.jsonl``. A remote
 ``made-up:some/folder`` stands for ``<FAKE_RCLONE_ROOT>/some/folder``.
 
 Each call is added as one JSON line to ``<root>/calls.jsonl``. A file
@@ -88,8 +89,7 @@ def _copy(
             continue
         (target / path).write_bytes(data)
     target.mkdir(parents=True, exist_ok=True)
-    missing = [name for name in names or [] if not (source / name).is_file()]
-    return 1 if missing else 0
+    return 0
 
 
 def _check(first: Path, second: Path, names: list[str] | None = None) -> int:
@@ -98,10 +98,6 @@ def _check(first: Path, second: Path, names: list[str] | None = None) -> int:
         print("directory not found", file=sys.stderr)
         return 3
     one, two = _only(_files(first), names), _only(_files(second), names)
-    for name in names or []:
-        if name not in one and name not in two:
-            print(f"ERROR : {name}: not found", file=sys.stderr)
-            return 1
     for path in sorted(one.keys() | two.keys()):
         if one.get(path) != two.get(path):
             print(f"ERROR : {path}: differs or is missing", file=sys.stderr)
@@ -158,8 +154,9 @@ def run(arguments: list[str]) -> int:
                 listed = Path(value)
                 with (root / "lists.jsonl").open("a") as handle:
                     mode = listed.stat().st_mode & 0o777
-                    handle.write(json.dumps({"list": value, "mode": mode}) + "\n")
-                names = listed.read_text(encoding="utf-8").splitlines()
+                    names = listed.read_text(encoding="utf-8").splitlines()
+                    line = {"list": value, "mode": mode, "names": names}
+                    handle.write(json.dumps(line) + "\n")
                 options[word] = [value]
             else:
                 options[word] = [value]

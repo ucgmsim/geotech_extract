@@ -208,6 +208,27 @@ def test_the_storage_copy_keys_are_read_together(tmp_path: Path) -> None:
             "storage.mirror_copy",
         ),
         (
+            (
+                'mirror_copy = "remote:Team/Versions/copy"\n'
+                'mirror_copy_through = "20261201T000000Z-3"\n'
+            ),
+            "storage.mirror_copy",
+        ),
+        (
+            (
+                'mirror_copy = "remote:team//versions/x"\n'
+                'mirror_copy_through = "20261201T000000Z-3"\n'
+            ),
+            "storage.mirror_copy",
+        ),
+        (
+            (
+                'mirror_copy = "remote:team/versions/"\n'
+                'mirror_copy_through = "20261201T000000Z-3"\n'
+            ),
+            "storage.mirror_copy",
+        ),
+        (
             'mirror_copy = "remote:team"\nmirror_copy_through = "20261201T000000Z-3"\n',
             "storage.mirror_copy",
         ),

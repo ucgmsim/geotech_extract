@@ -62,10 +62,14 @@ FULL = Memory(
 
 WATCHED: list[str] = []
 """Paths that no test may open: the audit hook below refuses any ``open`` of them."""
+OPENED: list[str] = []
+"""Each open of a watched path, noted before the hook refuses it: a command that
+catches the refusal is still caught by a test that asks this list."""
 
 
 def _audit(event: str, arguments: tuple[Any, ...]) -> None:
     if event == "open" and WATCHED and str(arguments[0]) in WATCHED:
+        OPENED.append(str(arguments[0]))
         raise AssertionError(f"the file {arguments[0]} was opened, and must not be")
 
 
@@ -183,6 +187,7 @@ def test_status_writes_nothing_and_shows_no_value_of_the_key(toml: Path) -> None
     memory.ask_for_a_person(toml.parent, NOTE)
     before = snapshot(toml.parent)
     WATCHED.append(str(key_file))
+    OPENED.clear()
     try:
         plain = runner.invoke(app, ["bot", "status", str(toml)])
         as_json = runner.invoke(app, ["bot", "status", str(toml), "--json"])
@@ -192,6 +197,7 @@ def test_status_writes_nothing_and_shows_no_value_of_the_key(toml: Path) -> None
         plain.output + as_json.output
     )
     assert plain.exception is None and as_json.exception is None
+    assert OPENED == []
     assert snapshot(toml.parent) == before
     assert key_file.read_text() == KEY_LINE
     for result in (plain, as_json):
@@ -369,6 +375,25 @@ def test_resume_writes_the_memory_before_it_takes_the_note_away(
     monkeypatch.setattr(memory, "write", broken)
     result = runner.invoke(app, ["bot", "resume", str(toml)])
     assert result.exit_code != 0
+    assert memory.needs_a_person(toml.parent) is not None
+
+
+def test_resume_that_cannot_remove_the_note_ends_with_one_line_and_status_1(
+    toml: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory.ask_for_a_person(toml.parent, NOTE)
+
+    def broken(folder: Path) -> bool:
+        raise PermissionError(13, "made up: no right", str(folder))
+
+    monkeypatch.setattr(memory, "resume", broken)
+    result = runner.invoke(app, ["bot", "resume", str(toml)])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    lines = result.stderr.splitlines()
+    assert len(lines) == 1 and lines[0].startswith("Error:")
+    assert "NEEDS_A_PERSON" in lines[0] and "by hand" in lines[0]
+    assert memory.read(toml.parent).resumed is not None
     assert memory.needs_a_person(toml.parent) is not None
 
 

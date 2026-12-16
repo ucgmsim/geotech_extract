@@ -14,6 +14,8 @@ import pytest
 
 from geotech_extract.bot import commands, upload
 from geotech_extract.bot.settings import ALLOWED_FILES, BotSettings, Limits, Storage
+from geotech_extract.sync import model, plan
+from geotech_extract.sync.apply import MANIFEST
 from geotech_extract.sync.layout import source_layout
 from tests.bot import site
 
@@ -31,7 +33,16 @@ FACTS: dict[str, Any] = {
     "compared_with": "2026-12-09_gex-1.0.0",
     "compare_lines": ["3 tests are new", "0 tests are gone"],
 }
-NO_WRITING_WORDS = {"sync", "delete", "deletefile", "purge", "move", "rmdir", "rmdirs"}
+NO_WRITING_WORDS = {
+    "sync",
+    "delete",
+    "deletefile",
+    "purge",
+    "move",
+    "moveto",
+    "rmdir",
+    "rmdirs",
+}
 
 
 THE_COMMANDS: list[commands.RealCommands] = []
@@ -693,9 +704,12 @@ def test_what_runs_moved_finds_the_fetched_and_the_archived_file_once_each(
     fetched = [p for p in places if p.startswith(f"mirror/{site.NEW_RECORD}/")]
     archived = [p for p in places if p.startswith(f"archive/{second}/")]
     changed = [p for p in places if p.startswith(f"mirror/{site.CHANGED_RECORD}/")]
-    assert len(fetched) == 1 and len(changed) == 1 and len(archived) == 1
-    assert archived[0].split("/")[2] == str(site.CHANGED_RECORD)
-    assert len(places) == 3
+    assert len(fetched) == 1 and len(changed) == 1 and len(archived) == 2
+    manifest = f"archive/{second}/{MANIFEST}"
+    assert manifest in archived
+    (file,) = [p for p in archived if p != manifest]
+    assert file.split("/")[2] == str(site.CHANGED_RECORD)
+    assert len(places) == 4
     for place in places:
         assert (folder / place).is_file()
     # The first run fetched every other file; each of them is a place once.
@@ -704,16 +718,90 @@ def test_what_runs_moved_finds_the_fetched_and_the_archived_file_once_each(
     assert set(places) <= set(both)
 
 
+def test_the_manifest_of_a_run_that_archived_is_listed_and_one_that_did_not_adds_none(
+    two_runs: tuple[Path, list[str]],
+) -> None:
+    folder, runs = two_runs
+    first, second = runs[0], runs[-1]
+    assert f"archive/{second}/{MANIFEST}" in upload.what_runs_moved(folder, [second])
+    assert not (folder / "archive" / first / MANIFEST).exists()
+    assert not [
+        p for p in upload.what_runs_moved(folder, [first]) if p.endswith(f"/{MANIFEST}")
+    ]
+
+
 def test_what_runs_moved_leaves_out_a_place_that_is_not_a_file_now(
     two_runs: tuple[Path, list[str]], tmp_path: Path
 ) -> None:
     folder, runs = two_runs
     copied = tmp_path / "sync"
     shutil.copytree(folder, copied)
-    place = upload.what_runs_moved(copied, [runs[-1]])[0]
+    place = next(
+        p
+        for p in upload.what_runs_moved(copied, [runs[-1]])
+        if not p.endswith(f"/{MANIFEST}")
+    )
     (copied / place).unlink()
     assert place not in upload.what_runs_moved(copied, [runs[-1]])
-    assert len(upload.what_runs_moved(copied, [runs[-1]])) == 2
+    assert len(upload.what_runs_moved(copied, [runs[-1]])) == 3
+
+
+def write_a_plan(folder: Path, run: str, actions: list[model.Action]) -> None:
+    (folder / "state" / "runs" / run).mkdir(parents=True, exist_ok=True)
+    plan.write_plan(folder / "state" / "runs" / run / "plan.tsv", actions)
+
+
+def test_a_file_that_a_later_run_renamed_is_listed_at_its_new_place_only(
+    tmp_path: Path,
+) -> None:
+    one, two = "20261201T010000Z-1", "20261202T010000Z-2"
+    write_a_plan(
+        tmp_path,
+        one,
+        [model.Action(model.FETCH, 1, "f1", None, "mirror/1/x", "new")],
+    )
+    write_a_plan(
+        tmp_path,
+        two,
+        [model.Action(model.RENAME, 1, "f1", "mirror/1/x", "mirror/1/y", "renamed")],
+    )
+    (tmp_path / "mirror" / "1").mkdir(parents=True)
+    (tmp_path / "mirror" / "1" / "y").write_text("y")
+    assert upload.what_runs_moved(tmp_path, [one, two]) == ["mirror/1/y"]
+    assert upload.what_runs_moved(tmp_path, [two]) == ["mirror/1/y"]
+
+
+def test_a_place_with_a_line_break_is_an_error_and_names_no_file(
+    tmp_path: Path,
+) -> None:
+    run = "20261201T010000Z-1"
+    (tmp_path / "state" / "runs" / run).mkdir(parents=True)
+    header = "seq\tkind\trecord\tfile_id\tfrom\tto\treason\n"
+    line = "1\tfetch\t1\tf1\t\tmirror/1/secret\rname\tnew\n"
+    (tmp_path / "state" / "runs" / run / "plan.tsv").write_text(header + line)
+    with pytest.raises(upload.UploadError) as caught:
+        upload.what_runs_moved(tmp_path, [run])
+    words = str(caught.value)
+    assert run in words and "line break" in words and "secret" not in words
+
+
+def test_a_place_that_cannot_be_looked_at_is_an_error_with_no_file_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = "20261201T010000Z-1"
+    write_a_plan(
+        tmp_path, run, [model.Action(model.FETCH, 1, "f1", None, "mirror/1/x", "new")]
+    )
+
+    def refuse(self: Path, **kwargs: Any) -> bool:
+        raise PermissionError(13, "made up", str(self))
+
+    monkeypatch.setattr(Path, "is_file", refuse)
+    with pytest.raises(upload.UploadError) as caught:
+        upload.what_runs_moved(tmp_path, [run])
+    assert "PermissionError" in str(caught.value)
+    assert "mirror" not in str(caught.value) and str(tmp_path) not in str(caught.value)
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
 
 
 def test_what_runs_moved_passes_over_a_run_with_no_plan_and_reads_no_file(
@@ -765,6 +853,7 @@ def test_what_a_run_fetched_and_archived_reaches_the_copy(
     copy(folder, places, copying, tmp_path / "bot")
     assert listing(world / "copy") == {p: (folder / p).read_bytes() for p in places}
     assert any(p.startswith("archive/") for p in listing(world / "copy"))
+    assert f"archive/{runs[-1]}/{MANIFEST}" in listing(world / "copy")
     assert list((tmp_path / "bot").iterdir()) == []
 
 
@@ -787,6 +876,76 @@ def test_nothing_is_removed_on_the_copy(
     assert kept["mirror/1/withdrawn.xlsx"] == b"old"
     assert kept["mirror/1/new.xlsx"] == b"new"
     assert "mirror/1/same" not in kept
+
+
+def test_a_stale_list_of_an_earlier_firing_is_removed_by_the_next_copy(
+    tmp_path: Path, world: Path, copying: Storage
+) -> None:
+    folder = sync_folder(tmp_path, {"mirror/1/a": "a"})
+    bot = tmp_path / "bot"
+    bot.mkdir()
+    stale = bot / "copy-list-20261201T010000Z-0123456789abcdef.txt"
+    stale.write_text("mirror/1/a\n")
+    other = bot / "state.json"
+    other.write_text("{}")
+    outside = tmp_path / "not-ours.txt"
+    outside.write_text("keep")
+    link = bot / "copy-list-link.txt"
+    link.symlink_to(outside)
+    (bot / "copy-list-folder.txt").mkdir()
+    copy(folder, ["mirror/1/a"], copying, bot)
+    assert not stale.exists()
+    assert other.read_text() == "{}"
+    # A link of that name is left alone, and is never followed.
+    assert link.is_symlink() and outside.read_text() == "keep"
+    assert (bot / "copy-list-folder.txt").is_dir()
+    # With no place to copy the stale list is removed too.
+    stale.write_text("again")
+    copy(folder, [], copying, bot)
+    assert not stale.exists()
+
+
+def test_a_file_that_moved_while_the_copy_ran_is_an_error_and_names_no_file(
+    tmp_path: Path, world: Path, copying: Storage
+) -> None:
+    folder = sync_folder(tmp_path, {"mirror/1/secret name.xlsx": "a"})
+
+    class MovesAfterCheck:
+        def outside(self, program: str, *arguments: str) -> tuple[int, str]:
+            answer = THE_COMMANDS[0].outside(program, *arguments)
+            if "check" in arguments:
+                (folder / "mirror/1/secret name.xlsx").unlink()
+            return answer
+
+    with pytest.raises(upload.UploadError) as caught:
+        copy(
+            folder,
+            ["mirror/1/secret name.xlsx"],
+            copying,
+            tmp_path / "bot",
+            MovesAfterCheck(),
+        )
+    words = str(caught.value)
+    assert "moved while the copy ran" in words and "secret" not in words
+    assert list((tmp_path / "bot").iterdir()) == []
+
+
+def test_a_list_that_cannot_be_written_in_full_is_removed_and_names_no_file(
+    tmp_path: Path, world: Path, copying: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = sync_folder(tmp_path, {"mirror/1/a": "a"})
+
+    def full_disk(descriptor: int, *args: Any, **kwargs: Any) -> Any:
+        os.close(descriptor)
+        raise OSError(28, "made up: no room", "mirror/1/secret")
+
+    monkeypatch.setattr(upload.os, "fdopen", full_disk)
+    with pytest.raises(upload.UploadError) as caught:
+        copy(folder, ["mirror/1/a"], copying, tmp_path / "bot")
+    assert "OSError" in str(caught.value) and "secret" not in str(caught.value)
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__
+    assert list((tmp_path / "bot").iterdir()) == []
+    assert calls(world) == []
 
 
 def test_the_list_of_names_is_removed_also_after_a_failure(
@@ -880,7 +1039,7 @@ def test_the_copy_never_targets_the_versions(
         assert "--files-from-raw" in call
         assert not any("versions" in word for word in call)
         assert not NO_WRITING_WORDS & set(call)
-    assert call[:1] == ["check"]
+    assert made[1][0] == "check"
     assert "--no-traverse" in made[0]
     assert list((world / "versions").iterdir()) == []
 
@@ -926,3 +1085,42 @@ def test_the_copy_of_the_moves_on_the_real_rclone(tmp_path: Path) -> None:
     copy(folder, listed, storage, tmp_path / "bot")
     assert listing(copied)["mirror/1/a file with spaces.xlsx"] == b"one"
     assert list((tmp_path / "bot").iterdir()) == []
+
+
+@pytest.mark.parametrize("which", ["made-up", "real"])
+def test_a_listed_file_that_is_not_there_is_passed_over_by_both_rclones(
+    which: str, tmp_path: Path, world: Path, storage: Storage
+) -> None:
+    """The made-up rclone and the real one (1.60) do the same with a listed file."""
+    if which == "real":
+        if shutil.which("rclone") is None:
+            pytest.skip("rclone is not installed")
+        config = tmp_path / "empty.conf"
+        config.write_text("")
+        program = ["rclone", "--config", str(config)]
+        target = tmp_path / "real_target"
+        place = ":local:" + str(target)
+    else:
+        program = [storage.rclone]
+        target = world / "target"
+        place = "made-up:target"
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "here.txt").write_text("here")
+    target.mkdir(parents=True, exist_ok=True)
+    (target / "only_there.txt").write_text("there")
+    both = tmp_path / "both.list"
+    both.write_text("here.txt\nnot_in_source.txt\n")
+    only = tmp_path / "only.list"
+    only.write_text("only_there.txt\n")
+    neither = tmp_path / "neither.list"
+    neither.write_text("not_in_source.txt\n")
+
+    def rclone(*words: str) -> int:
+        return THE_COMMANDS[0].outside(*program, *words)[0]
+
+    listed = ("--files-from-raw", str(both), "--no-traverse")
+    assert rclone("copy", *listed, str(source), place) == 0
+    assert sorted(p.name for p in target.iterdir()) == ["here.txt", "only_there.txt"]
+    assert rclone("check", "--files-from-raw", str(neither), str(source), place) == 0
+    assert rclone("check", "--files-from-raw", str(only), str(source), place) != 0

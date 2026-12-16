@@ -19,8 +19,9 @@ The outside program ``rclone`` does the copying; the bot starts it through
 
 When you would change it: a new kind of file in a version is a name in
 ``ALLOWED_FILES`` (``settings.py``), and a line in :func:`write_the_note`.
-A new call of ``rclone`` must go through :func:`_target`, which is the one
-place that builds the place where the bot writes.
+A new call of ``rclone`` must go through :func:`_target` (every place under
+the folder of the versions) or :func:`_copy_target` (the place of the storage
+copy): they are the only builders of a place where the bot writes.
 """
 
 import contextlib
@@ -28,6 +29,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,7 +39,7 @@ from geotech_extract.bot.commands import Commands
 from geotech_extract.bot.settings import ALLOWED_FILES, RUN_NAME, Storage
 from geotech_extract.fileio import sha256_file, writing_text
 from geotech_extract.sync import model, plan
-from geotech_extract.sync.apply import archive_place
+from geotech_extract.sync.apply import MANIFEST, archive_place
 from geotech_extract.sync.common import PLAN_FILE
 from geotech_extract.sync.errors import SyncStop
 from geotech_extract.sync.layout import SourceLayout
@@ -558,13 +560,16 @@ def runs_to_copy(sync_folder: Path, *, after: str, through: str) -> list[str]:
 
 
 def what_runs_moved(sync_folder: Path, runs: Sequence[str]) -> list[str]:
-    """Name the files that the plans of some runs put into the mirror or the archive.
+    """Name the files that some runs put into the mirror or the archive.
 
     A fetch and a rename leave a file at the target of their action, in the
     mirror. An archive leaves it in ``archive/<run>/``, at the place that
     the sync's own :func:`~geotech_extract.sync.apply.archive_place` gives.
-    A mark leaves no file. A run that has no plan is passed over. No file of
-    the mirror is read: the function only asks whether it is there.
+    A mark leaves no file. A run also writes the manifest of its archive,
+    ``archive/<run>/manifest.tsv`` (``apply.MANIFEST``): it says why each
+    file was archived, and it is listed when it is a file. A run that has
+    no plan is passed over. No file of the mirror is read: the function only
+    asks whether it is there.
 
     Parameters
     ----------
@@ -583,31 +588,45 @@ def what_runs_moved(sync_folder: Path, runs: Sequence[str]) -> list[str]:
     Raises
     ------
     UploadError
-        If the plan of a run cannot be read.
+        If the plan of a run cannot be read, a place holds a line break, or
+        a place cannot be looked at. The words name the run or the class of
+        the error, never a file.
     """
     layout = SourceLayout(sync_folder)
     places: set[str] = set()
-    for name in runs:
-        path = layout.run_dir(name) / PLAN_FILE
-        if not path.is_file():
-            continue
-        try:
-            actions = plan.read_plan(path)
-            run = model.Run(0, model.KIND_RUN, name, model.PLAN, "", ())
-            for action in actions:
-                if action.kind in (model.FETCH, model.RENAME) and action.target:
-                    places.add(action.target)
-                elif action.kind == model.ARCHIVE and action.source:
-                    places.add(archive_place(run, action.source))
-        except (ValueError, OSError, SyncStop):
-            raise UploadError(
-                f"The plan of the run {name} could not be read."
-            ) from None
-    return sorted(
-        place
-        for place in places
-        if "\n" not in place and "\r" not in place and (sync_folder / place).is_file()
-    )
+    try:
+        for name in runs:
+            path = layout.run_dir(name) / PLAN_FILE
+            if not path.is_file():
+                continue
+            try:
+                actions = plan.read_plan(path)
+                run = model.Run(0, model.KIND_RUN, name, model.PLAN, "", ())
+                found = {
+                    action.target
+                    for action in actions
+                    if action.kind in (model.FETCH, model.RENAME) and action.target
+                } | {
+                    archive_place(run, action.source)
+                    for action in actions
+                    if action.kind == model.ARCHIVE and action.source
+                }
+            except (ValueError, SyncStop):
+                raise UploadError(
+                    f"The plan of the run {name} could not be read."
+                ) from None
+            if any("\n" in place or "\r" in place for place in found):
+                raise UploadError(
+                    f"A place of the run {name} holds a line break and cannot be listed."
+                )
+            places |= found
+            manifest = layout.archive_dir(name) / MANIFEST
+            places.add(manifest.relative_to(sync_folder).as_posix())
+        return sorted(place for place in places if (sync_folder / place).is_file())
+    except OSError as error:
+        raise UploadError(
+            f"A file of the sync could not be looked at: {type(error).__name__}."
+        ) from None
 
 
 def _copy_target(storage: Storage) -> str:
@@ -633,28 +652,62 @@ def _copy_target(storage: Storage) -> str:
     return storage.mirror_copy.rstrip("/")
 
 
-def _write_the_list(places: Sequence[str], folder: Path) -> Path:
+_LIST_PREFIX = "copy-list-"
+_LIST_SUFFIX = ".txt"
+
+
+def _a_list_name() -> str:
+    """Make the name of a new list: the time and random letters.
+
+    Returns
+    -------
+    str
+        ``copy-list-<UTC time>-<16 letters and digits>.txt``.
+    """
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    return f"{_LIST_PREFIX}{stamp}-{secrets.token_hex(8)}{_LIST_SUFFIX}"
+
+
+def _remove_stale_lists(folder: Path) -> None:
+    """Remove the lists that a firing cut off left in the folder.
+
+    Only a regular file whose name has the form of :func:`_a_list_name` is
+    removed. A folder, a symbolic link (it is never followed) and every other
+    name stay. The bot's lock is held, so no other firing uses a list.
+
+    Parameters
+    ----------
+    folder : Path
+        The folder of the lists.
+
+    Raises
+    ------
+    OSError
+        If the folder cannot be read or a list cannot be removed.
+    """
+    if not folder.is_dir():
+        return
+    for entry in folder.iterdir():
+        name = entry.name
+        if not (name.startswith(_LIST_PREFIX) and name.endswith(_LIST_SUFFIX)):
+            continue
+        if stat.S_ISREG(entry.lstat().st_mode):
+            entry.unlink()
+
+
+def _write_the_list(places: Sequence[str], path: Path) -> None:
     """Write the places, one a line, into a new file that only its owner reads.
 
     Parameters
     ----------
     places : Sequence[str]
         The places.
-    folder : Path
-        The folder of the new file.
-
-    Returns
-    -------
-    Path
-        The new file. Its name holds the time and random letters.
+    path : Path
+        The new file. It is never written over: it must not be there.
     """
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    name = f"copy-list-{stamp}-{secrets.token_hex(8)}.txt"
-    path = folder / name
     descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write("\n".join(places) + "\n")
-    return path
 
 
 def copy_what_runs_moved(
@@ -670,14 +723,18 @@ def copy_what_runs_moved(
     It adds and writes over, and never deletes or renames on the storage.
     The list of places is a file in ``list_folder`` that only its owner can
     read, and it is removed when the calls end, also when one fails or
-    raises. The names of the files go into no error.
+    raises. A list that an earlier firing left (a kill can leave one) is
+    removed first. The names of the files go into no error. When both calls
+    have passed, every place is looked at once more: a file that a person
+    moved meanwhile is an error, so that the next copy takes it at its new
+    place.
 
     Parameters
     ----------
     sync_folder : Path
         The sync's folder: the places are relative to it.
     places : Sequence[str]
-        The places to copy. With none, nothing is done.
+        The places to copy. With none, nothing is copied.
     storage : Storage
         The storage. Its ``mirror_copy`` is the target.
     commands : Commands
@@ -688,14 +745,23 @@ def copy_what_runs_moved(
     Raises
     ------
     UploadError
-        If the storage keeps no copy, or the copy or the check fails. The
-        check is not called after a copy that failed.
+        If the storage keeps no copy, the copy or the check fails (the check
+        is not called after a copy that failed), a file is not there after
+        the calls, or a file of the disk cannot be read or written (the
+        words give the class of the error only).
     """
+    try:
+        _remove_stale_lists(list_folder)
+    except OSError as error:
+        raise UploadError(
+            f"A list of an earlier copy could not be removed: {type(error).__name__}."
+        ) from None
     if not places:
         return
     target = _copy_target(storage)
-    listed = _write_the_list(places, list_folder)
+    listed = list_folder / _a_list_name()
     try:
+        _write_the_list(places, listed)
         _rclone(
             storage,
             commands,
@@ -717,6 +783,14 @@ def copy_what_runs_moved(
             str(sync_folder),
             target,
         )
+        if not all((sync_folder / place).is_file() for place in places):
+            raise UploadError(
+                "A file moved while the copy ran. The next copy takes it."
+            )
+    except OSError as error:
+        raise UploadError(
+            f"The copy could not be made: {type(error).__name__}."
+        ) from None
     finally:
-        with contextlib.suppress(FileNotFoundError):
+        with contextlib.suppress(OSError):
             listed.unlink()

@@ -765,7 +765,18 @@ def test_the_firing_gives_at_most_four_runs_and_then_needs_a_person(
     quiet: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     again = decide.Decision(decide.Act.GIVE_A_RUN, "made up: again")
-    monkeypatch.setattr(decide, "after_a_run", lambda *a, **k: again)
+    asked: list[int] = []
+
+    def always_again(*args: Any, **kwargs: Any) -> decide.Decision:
+        asked.append(1)
+        if len(asked) > 10:
+            raise AssertionError(
+                "the firing asked after a run more than 10 times: "
+                "the limit of runs in one firing is gone"
+            )
+        return again
+
+    monkeypatch.setattr(decide, "after_a_run", always_again)
     assert quiet.fire() == 1
     assert quiet.commands.kinds().count("sync_run") == 4
     note = quiet.note()
@@ -892,7 +903,10 @@ def test_a_copy_that_fails_once_does_not_hold_the_build_back(bench: Bench) -> No
     assert kept.last_version is not None and kept.last_version.name == NAME
     assert (bench.versions() / NAME).is_dir()
     assert bench.note() is None
-    assert "copy" in last_firing(bench).did and "again" in last_firing(bench).did
+    did = last_firing(bench).did
+    assert "copy" in did and "again" in did
+    assert re.search(r"[a-z0-9]\. The storage copy of the mirror failed: ", did)
+    assert did.endswith(".")
     assert not (bench.world / "copy").exists()
     bench.commands.clock += DAY
     assert bench.fire() == 0
@@ -932,3 +946,56 @@ def test_told_to_stop_during_the_copy_writes_no_note_and_counts_no_try(
     _stopped_cleanly(bench)
     kept = bench.memory()
     assert kept.storage_copy_tries == 1 and kept.storage_copy_through is None
+
+
+def test_the_copy_starts_after_the_mark_that_the_memory_keeps(bench: Bench) -> None:
+    with_a_copy(bench)
+    first = the_runs(bench)[0]
+    bench.remember(storage_copy_through=first)
+    assert bench.fire() == 0
+    runs = the_runs(bench)
+    root = source_layout(bench.site.sync, bench.site.config).root
+    wanted = upload.what_runs_moved(root, runs[runs.index(first) + 1 :])
+    everything = upload.what_runs_moved(root, runs)
+    assert wanted and set(wanted) < set(everything)
+    lists = [
+        json.loads(line)
+        for line in (bench.world / "lists.jsonl").read_text().splitlines()
+    ]
+    assert len(lists) == 2 and lists[0]["names"] == wanted == lists[1]["names"]
+    assert bench.memory().storage_copy_through == runs[-1]
+
+
+def test_the_copy_comes_before_the_take_up_of_a_version_that_is_not_yet_up(
+    bench: Bench,
+) -> None:
+    with_a_copy(bench)
+    gone = Pending(bench.settings.builds / "no-such-build", NAME, 0)
+    bench.remember(not_yet_up=gone)
+    assert bench.fire() == 0
+    kept = bench.memory()
+    assert kept.not_yet_up == dataclasses.replace(gone, tries=1)
+    assert kept.storage_copy_through == the_runs(bench)[-1]
+    assert any(place.startswith("mirror/") for place in the_copy(bench))
+    assert "upload of a version failed" in last_firing(bench).did
+
+
+def test_a_status_with_no_last_done_run_is_a_failed_try_and_the_second_asks(
+    bench: Bench,
+) -> None:
+    with_a_copy(bench)
+
+    def no_run(found: dict[str, Any]) -> None:
+        found["last_done"]["name"] = None
+
+    bench.commands.edit_status = no_run
+    assert bench.fire() == 0
+    kept = bench.memory()
+    assert kept.storage_copy_tries == 1 and kept.storage_copy_through is None
+    assert "no last run that ended as done" in last_firing(bench).did
+    assert not (bench.world / "copy").exists()
+    bench.commands.clock += DAY
+    assert bench.fire() == 1
+    note = bench.note()
+    assert note is not None
+    assert note.read == "docs/the-bot.md#the-storage-copy-of-the-mirror-failed-twice"
