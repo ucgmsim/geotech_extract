@@ -2221,8 +2221,8 @@ not there is `null`:
 - `note`: the note, or `null`. It holds `at`, `reason`, `state`, `words` and `read`.
 - `last_firing`: the last firing, or `null`. It holds `began`, `ended`, `did` and `exit_status`.
 - `last_version`: the last version that is up, or `null`. It holds `name`, `workspace` and `uploaded_at`.
-- `not_yet_up`: a version that is built and not yet up, or `null`. It holds `workspace`, `name` and `tries`.
-- `latest_behind`: a version that is up while `latest` is not yet equal to it, or `null`. It holds `workspace`, `name` and `tries`.
+- `not_yet_up`: a version that is built and not yet up, or `null`. It holds `workspace`, `name`, `tries` and `began` (true if the bot made sure that the folder was not on the storage, and so may have written into it).
+- `latest_behind`: a version that is up while `latest` is not yet equal to it, or `null`. It holds `workspace`, `name`, `tries` and `began`, as `not_yet_up` does.
 - `wait_until`: the end of a wait that NZGD asked for, in UTC, or `null`.
 - `firings_held`: firings in a row that another command held the lock.
 - `firings_waiting`: firings since the note was written.

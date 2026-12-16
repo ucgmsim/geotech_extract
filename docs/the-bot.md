@@ -412,7 +412,8 @@ than those configured now. The sync itself says that no person is needed: the
 next `gex sync run` ends that run and lists NZGD again from the start. But the
 bot's own run should not be old and unfinished. A run that stopped at a
 safeguard of its plan is before its fetch too, and once it is a day old the
-status reads it this way and does not name the safeguard. So the bot asks for a
+status reads it this way, and `needs_a_person` is false. Only the line `Why:` of
+`gex sync status` still names what stopped the run. So the bot asks for a
 person, to be sure that no safeguard is passed over.
 
 **What to do.**
@@ -455,7 +456,12 @@ fell on the date of an earlier version. Or a person made a folder of that name.
 
 **What to do.**
 
-1. Look at the folder on the storage: `rclone --config <bot folder>/secret/rclone.conf lsf <remote>:<folder of the versions>/<name of the version>`, and read its `README.txt`.
+1. As the bot, look at the folder on the storage, and read its `README.txt`:
+
+   ```bash
+   rclone lsf "<remote>:<folder of the versions>/<name of the version>" --config "<bot folder>/secret/rclone.conf"
+   rclone cat "<remote>:<folder of the versions>/<name of the version>/README.txt" --config "<bot folder>/secret/rclone.conf"
+   ```
 2. Never delete or rename a folder that holds a version.
 3. Keep the marked build in the folder `builds`. A person may remove it once the cause is understood.
 
@@ -816,13 +822,21 @@ runs as the bot's account, and that account can read the key file.
     still holds its mark (the run through which it has copied; `gex bot status`
     shows it in the line `The storage copy`). So the new folder must hold
     everything through that mark, and a person makes sure of it before the next
-    firing. As the bot, copy the old copy into the new folder, and compare the
-    two (the second command changes nothing; it must end well):
+    firing. Do it in this order. A firing during the copy would add a week's
+    files to one folder only.
 
-    ```bash
-    rclone copy "<remote>:<old folder of the copy>" "<remote>:<folder of the copy>" --config "<bot folder>/secret/rclone.conf"
-    rclone check "<remote>:<old folder of the copy>" "<remote>:<folder of the copy>" --config "<bot folder>/secret/rclone.conf"
-    ```
+    1. As root, stop the timer: `systemctl stop gex-bot.timer`. Make sure that no
+       firing runs: `systemctl is-active gex-bot.service` must say "inactive".
+    2. As the bot, copy the old folder into the new one, and check that everything
+       of the old folder is in the new one (the second command changes nothing; it
+       must end well):
+
+       ```bash
+       rclone copy "<remote>:<old folder of the copy>" "<remote>:<folder of the copy>" --config "<bot folder>/secret/rclone.conf"
+       rclone check --one-way "<remote>:<old folder of the copy>" "<remote>:<folder of the copy>" --config "<bot folder>/secret/rclone.conf"
+       ```
+    3. Only after the check ended well, change `mirror_copy` in `bot.toml`.
+    4. As root, start the timer: `systemctl start gex-bot.timer`.
 
     Where you cannot make sure, keep the old folder in `bot.toml`.
 14. After the first version is up, a person whose account stays makes ONE share link to `latest`, once.
@@ -836,7 +850,7 @@ runs as the bot's account, and that account can read the key file.
 16. Give `namei -l` on the path of the sync's folder. It lists the owner and mode of each folder above it. Each must belong to the bot or to root, and none may be writable by an account other than its owner, but for `<data folder>`, which the readers may write.
 17. As the bot, `id -gn` must print the group `<readers>`. `getent group <readers>` lists its members.
 18. Give a firing of [the rehearsal](#practise-first).
-19. Give a plan that you read, as the run recipe says, as the bot, with the key. This is the whole command, with the option in its place:
+19. Give a plan that you read, as the run recipe says, as the bot, with the key. First look for a wait that NZGD asked for, as [Act as the bot](#act-as-the-bot) says. This is the whole command, with the option in its place:
 
 ```bash
 nohup bash -c 'set -a; . "$1/secret/nzgd.env"; set +a; gex sync run "$2" --plan-only; echo "ended with status $?"' _ "<bot folder>" "<bot folder>/sync" > "<bot folder>/log/sync-by-hand.log" 2>&1 &
@@ -966,10 +980,10 @@ chmod 3775 "<data folder>"
 ```
 
 `<data folder>` is given WITHOUT `-R`: the other folders in it belong to the people who made them.
-7. Keep `<bot folder>` and `<data folder>` at the same full paths on the new machine. If you cannot, the memory of the bot (`state.json`) names the old paths, and the first firing stops at "The last build cannot be read". Then, after the copy, follow the steps of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read), and in its step 4 give the path of that build on the new machine (the build was copied with the bot's folder).
+7. Keep `<bot folder>` and `<data folder>` at the same full paths on the new machine. If you cannot, the memory of the bot (`state.json`) names the old paths, and the bot cannot read the last build. Do this before the first firing on the new machine: after the copy, follow the steps of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read), and in its step 4 give the path of that build on the new machine (the build was copied with the bot's folder).
 8. Mend `root` and the input paths in the sync workspace's `config.toml`, in the last build's `config.toml`, and in `bot.toml`. Make the clone and its environment again there (steps 5 to 8 of the set-up).
 9. `gex sync status` there must give the same state and run. The registry's hash must be unchanged.
-10. Do the last steps of the set-up: the units, the checks, the first firing by hand, and last the timer.
+10. Do the last steps of the set-up: the units, the checks, the first firing by hand, and last the timer. Before a plan by hand (step 19), look for a wait that NZGD asked for, as [Act as the bot](#act-as-the-bot) says.
 
 After the new machine's first firing has ended well, on the OLD machine:
 

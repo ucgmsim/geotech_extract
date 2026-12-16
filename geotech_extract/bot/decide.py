@@ -65,7 +65,8 @@ row reads ``after``, but the two that name ``before``::
     A15. the later of nzgd_wait_until and
          memory.wait_until is after now                 WAIT_FOR_NZGD
     A16. state next_run_takes_it_up                     END_QUIETLY
-    A17. anything else (exit status 0 and a state
+    A17. state next_run_ends_it                         NEEDS_A_PERSON
+    A18. anything else (exit status 0 and a state
          other than done, among them)                   NEEDS_A_PERSON
 
 Rows A5 to A7 come before the others on purpose. A run that exits with a

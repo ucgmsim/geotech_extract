@@ -1277,6 +1277,19 @@ def test_an_error_that_the_bot_does_not_know_leaves_a_note_and_goes_up(
     assert bench.memory().unfinished_build is None
 
 
+def test_an_interrupt_in_a_firing_is_not_an_error_that_the_bot_does_not_know(
+    bench: Bench,
+) -> None:
+    def interrupt() -> None:
+        raise KeyboardInterrupt("made up")
+
+    bench.commands.on_sync_run = interrupt
+    with pytest.raises(KeyboardInterrupt):
+        bench.fire()
+    assert bench.note() is None
+    assert bench.memory().last_firing is None
+
+
 def test_the_next_firing_after_an_unknown_error_only_counts(bench: Bench) -> None:
     _the_registry_copies_are_a_file(bench)
     with pytest.raises(FileExistsError):
