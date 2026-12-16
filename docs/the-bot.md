@@ -680,7 +680,7 @@ Where `rclone` failed, or the sync was busy:
 
 Where a file is missing:
 
-1. Find which files. As the bot, in `<clone>`, give this program. It reads the store of the sync and writes nothing. It prints the places that the moves of the runs since the mark name and that are not there. Put in `after` the run that `gex bot status` names in the line `The storage copy of the mirror holds the moves up to the run` (where the bot has made no copy yet, the name that `mirror_copy_through` has in `bot.toml`), and in `through` the name `last_done.name` of `gex sync status "<bot folder>/sync" --json`. The places hold names of files: read them on the screen and paste them nowhere.
+1. Find which files. As the bot, in `<clone>`, give this program. It reads the store of the sync and writes nothing. Give it while no firing and no `gex sync` command runs: at this point the bot waits for a person and gives no command, and `gex sync status` names a command that works now. It prints the places that the moves of the runs since the mark name and that are not there. Put in `after` the run that `gex bot status` names in the line `The storage copy of the mirror holds the moves up to the run` (where the bot has made no copy yet, the name that `mirror_copy_through` has in `bot.toml`), and in `through` the name `last_done.name` of `gex sync status "<bot folder>/sync" --json`. The places hold names of files: read them on the screen and paste them nowhere.
 
 ```bash
 uv run --no-sync python - <<'EOF'

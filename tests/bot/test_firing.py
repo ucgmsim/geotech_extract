@@ -1023,7 +1023,11 @@ def is_a_copy_call(call: tuple[str, ...]) -> bool:
 
 def test_a_done_run_that_moved_files_brings_the_storage_copy_up(bench: Bench) -> None:
     with_a_copy(bench)
+    state = source_layout(bench.site.sync, bench.site.config).root / "state"
+    before = sorted(p.name for p in state.iterdir())
     assert bench.fire() == 0
+    # The copy read the store without writing beside it (no -shm, no -wal).
+    assert sorted(p.name for p in state.iterdir()) == before
     got = the_copy(bench)
     assert any(place.startswith(f"mirror/{site.NEW_RECORD}/") for place in got)
     assert any(place.startswith("archive/") for place in got)
@@ -1374,10 +1378,10 @@ def test_a_store_that_cannot_be_read_is_a_counted_try_of_the_copy(
 ) -> None:
     with_a_copy(bench)
 
-    def refuse(self: Path) -> Any:
+    def refuse(self: Path, **kwargs: Any) -> Any:
         raise PermissionError(13, "made up", str(self))
 
-    monkeypatch.setattr(upload, "connect_read_only", refuse)
+    monkeypatch.setattr(upload, "connect_writing_nothing", refuse)
     assert bench.fire() == 0
     kept = bench.memory()
     assert kept.storage_copy_tries == 1

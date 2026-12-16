@@ -1391,10 +1391,10 @@ def test_a_store_that_cannot_be_read_is_an_upload_error_with_the_class_only(
 ) -> None:
     (tmp_path / "state" / "runs").mkdir(parents=True)
 
-    def refuse(self: Path) -> Any:
+    def refuse(self: Path, **kwargs: Any) -> Any:
         raise PermissionError(13, "made up", str(self))
 
-    monkeypatch.setattr(upload, "connect_read_only", refuse)
+    monkeypatch.setattr(upload, "connect_writing_nothing", refuse)
     with pytest.raises(upload.UploadError) as caught:
         upload.runs_to_copy(
             tmp_path, after="20261101T010000Z-1", through="20261201T010000Z-1"
@@ -1459,17 +1459,16 @@ def test_places_not_there_lists_a_link_in_place_of_a_file(tmp_path: Path) -> Non
     assert upload.places_not_there(folder, [run]) == [places[1]]
 
 
-def test_places_not_there_writes_nothing(tmp_path: Path) -> None:
+def test_the_reads_of_the_store_write_nothing_beside_it(tmp_path: Path) -> None:
     folder, run, _ = _two_made_places(tmp_path)
-    store = folder / "state" / "sync.sqlite"
-    first = store.read_bytes()
-    # SQLite itself makes its two side files (-shm, -wal) at the first read of a
-    # store in WAL mode, as it does for every reader. Read once to let it.
+    state = folder / "state"
+    store = state / "sync.sqlite"
+    before = (sorted(p.name for p in state.iterdir()), store.read_bytes())
+    assert upload.runs_to_copy(folder, after=run, through=run) == []
+    assert upload.what_runs_moved(folder, []) == []
     assert upload.places_not_there(folder, [run])
-    before = (listing(folder), store.read_bytes())
-    assert before[1] == first
-    assert upload.places_not_there(folder, [run])
-    assert (listing(folder), store.read_bytes()) == before
+    # No -shm and no -wal: the store is read as a file that does not change.
+    assert (sorted(p.name for p in state.iterdir()), store.read_bytes()) == before
 
 
 def test_places_not_there_on_a_store_that_cannot_be_read_names_no_path(

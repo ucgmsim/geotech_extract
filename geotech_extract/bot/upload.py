@@ -41,7 +41,7 @@ from typing import Any
 from geotech_extract.bot.commands import Commands
 from geotech_extract.bot.settings import ALLOWED_FILES, RUN_NAME, Storage
 from geotech_extract.fileio import sha256_file, writing_text
-from geotech_extract.sql import connect_read_only
+from geotech_extract.sql import connect_writing_nothing
 from geotech_extract.sync import model
 from geotech_extract.sync.apply import MANIFEST, archive_place
 from geotech_extract.sync.errors import SyncStop
@@ -654,7 +654,9 @@ def runs_to_copy(sync_folder: Path, *, after: str, through: str) -> list[str]:
     ended in. A run that ended as stopped (ended by hand, or
     by the next run) may have made moves before it ended. Its files must
     reach the storage copy too. ``what_runs_moved`` reads only the moves
-    that were made.
+    that were made. The store is read without writing beside it, so the
+    caller holds the sync's lock shared (the firing does), or gives this
+    function while no ``gex sync`` command runs (a person does).
 
     Parameters
     ----------
@@ -678,7 +680,7 @@ def runs_to_copy(sync_folder: Path, *, after: str, through: str) -> list[str]:
     """
     try:
         with contextlib.closing(
-            connect_read_only(SourceLayout(sync_folder).store)
+            connect_writing_nothing(SourceLayout(sync_folder).store, timeout=5)
         ) as store:
             found = [
                 (number, model.run_name(start, number), phase)
@@ -707,7 +709,9 @@ def _places_of_the_moves(sync_folder: Path, runs: Sequence[str]) -> set[str]:
     The only reader of the moves, for ``what_runs_moved`` and
     ``places_not_there``. Read only the actions that have a ``done_at``. In
     each run, take away the old places before adding the new ones. Check the
-    form of each place. Look at no file. The store is opened to read only.
+    form of each place. Look at no file. The store is read without writing
+    beside it, so the caller holds the sync's lock shared (the firing does),
+    or gives this function while no ``gex sync`` command runs (a person does).
 
     Parameters
     ----------
@@ -730,7 +734,9 @@ def _places_of_the_moves(sync_folder: Path, runs: Sequence[str]) -> set[str]:
     layout = SourceLayout(sync_folder)
     places: set[str] = set()
     try:
-        with contextlib.closing(connect_read_only(layout.store)) as store:
+        with contextlib.closing(
+            connect_writing_nothing(layout.store, timeout=5)
+        ) as store:
             for name in runs:
                 if not RUN_NAME.fullmatch(name):
                     raise UploadError("The name of a run cannot be read.")
