@@ -207,32 +207,72 @@ code knows, or it is not a sync store, or a command was cut off.
 not a time it can read. Or `state.json` cannot be read at all: then
 `gex bot run` and `gex bot status` end with one line `Error:`, and no note is written.
 
-**What it means.** The bot's memory is damaged. The memory holds only
-what the bot did last, so it can be begun again. It holds no id: the ids are
-in the registry of ids. A wait that NZGD asked for is in the sync's store,
-and the bot reads it from the status at every firing.
+**What it means.** The bot's memory is not the registry of ids: the ids are
+kept apart from it. The memory can hold several things at once. An upload
+can wait while the note is about the storage copy of the mirror, say. An
+empty memory forgets all of them: the waiting work, the mark of the storage
+copy, the time of the last upload and any wait that the bot remembers. The
+bot never takes up that work again.
 
-**What to do.** All steps as the bot, in `<bot folder>`.
+**What to do.** Try first to read the file again. Look at the drive, the
+account, the rights and the release of the code that wrote the file. If the
+original memory can be read again, keep it, and do not edit it by hand. An
+empty memory is the LAST RESORT. Where the cause can be mended, keep the
+memory and try again with the first settings.
 
-1. Copy `state.json` to a name with the date, such as `state-2027-03-13.json`, and keep it.
-2. Read in that copy the key `last_version`: its `workspace` is the build of the last version that is up. Read the key `not_yet_up` too, if it holds a name.
-3. Move `state.json` aside to a second name with the date. The bot then begins with an empty memory.
-4. In `bot.toml`, set `last_build_by_hand` to that `workspace`, so that the next build is compared with it and not with an older one.
-5. If a version was not yet up, its dated folder on the storage may be half filled. A person looks at it. Delete nothing: the next build makes a version of a later date. A build made on the same date would meet that folder, write nothing into it, and ask for a person: see [The version is on the storage already](#the-version-is-on-the-storage-already).
-6. Give `gex bot status "<bot folder>/bot.toml"`. It must print its lines.
+**Before the memory is set aside**, do every step below, in this order. Use
+them also when the group has decided to give up an upload. If you cannot
+make sure of one fact, leave the timer off and keep every file.
 
-An empty memory also forgets how far the storage copy of the mirror has come,
-so the bot copies again every run since `mirror_copy_through`: this is slower,
-and harmless.
+1. Stop the timer. Wait until no firing and no work by hand is running, and
+   agree with the others that nobody starts one while you work. Make a
+   private copy of `state.json`, the note (if there is one), `bot.toml` and
+   the logs, each under a name with the date. Never change those copies.
+2. Give `gex bot status "<bot folder>/bot.toml" --json` (it may fail when the
+   memory is damaged) and `gex sync status "<bot folder>/sync" --json`, and
+   read both. Where the memory cannot be read, take what was waiting from the
+   logs and from the copies of earlier statuses that you trust. A field that
+   cannot be read does not say that its work is done.
+3. Find the later of two ends of a wait: `wait_until` of the bot's status and
+   `nzgd_wait_until` of the sync's status. Wait until that time has passed
+   before you set the memory aside. If `nzgd_wait_unknown` is true, or you
+   cannot tell when a wait ends, settle that first: leave the timer off, and
+   ask NZGD when requests may begin again. Give no run of the sync meanwhile.
+4. Look at `not_yet_up` and `latest_behind` in the bot's status, and at
+   `unfinished_build` in the saved `state.json` itself (the status does not
+   show it). If any of this work is still to be done, stop here and finish it
+   with the original memory. Account for every piece of waiting work. Write
+   down what the group gives up, and why. Keep a build that is not whole, and
+   a copy that is not whole, apart from the versions that people may use. Tell
+   the readers, and close the access, where a copy may be wrong. The empty
+   memory will never try that work again.
+5. Make sure of the last good build as a whole: its databases, its
+   statement, its `config.toml` and its `location_assignments.csv.gz`
+   together. A staged database and the database of the build can be the
+   **same file** under two names, so a change of one is a change of the
+   other. Where a build is in doubt, check it against a copy that you trust.
+   Never put another registry of ids in its place. Then set
+   `last_build_by_hand` to the `workspace` of that build. Where the bot put
+   up no version yet, make sure of the build made by hand, and leave the
+   setting as it is.
+6. Where the bot keeps a storage copy of the mirror, make sure of the folder
+   of the copy and of the last run up to which the copy was checked. It must
+   be a run that ended as done in this store. Set `mirror_copy_through` in
+   `bot.toml` to it. The mark of the memory comes before the one of
+   `bot.toml`, so the one of `bot.toml` counts once the memory is aside.
+   Never move the mark forward to get past a missing file.
+7. Only now, as the bot, move `state.json` aside to a new private name with
+   the date, and keep it. Give `gex bot status "<bot folder>/bot.toml" --json`
+   again. A build is due as soon as the mirror or the catalog has changed:
+   the wait of 28 days does not apply to an empty memory. If neither
+   changes, no build may come for a long time. A dated folder that is not
+   whole can still stop a build of the same day.
 
-An empty memory also forgets WHEN the last version went up, so the next
-build is due as soon as the mirror has changed, not 28 days later. It forgets
-a `latest` that was behind (it stays so until the
-next version), a build that was cut off (its folder is not marked
-`NOT_TO_BE_USED.txt`: look in the folder `builds` and mark it by hand), and
-the counts of firings.
-
-**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. If `state.json` could not be read at all, no note is there: give no `gex bot resume`. The next firing goes on.
+**Then:** look whether a note is there. When its cause and all the waiting
+work are settled, give `gex bot resume "<bot folder>/bot.toml"` once, as the
+bot. Where no note is there, give no `gex bot resume`. Start the timer again
+only when it is safe for the bot to run. Look at the next firing, the storage
+copy and the versions before you give back a link that people use.
 
 ### The first run is a person's
 
@@ -452,41 +492,29 @@ behind`). The settings of the storage in `bot.toml` are not those that the
 bot had when it began that upload, or they are not there. The bot stopped
 before the sync. It wrote nothing on the storage.
 
-**What it means.** The bot saves a hash of the program of rclone, the file of
-its configuration, the folder of the versions and the list `files`, with the
-work that is not done. It cannot say that the new settings point to the same
-place, and a dated folder that it began in one place must not be finished in
-another. The hash does not see a change inside the rclone configuration: a
-remote name may now point to another account. A memory that holds waiting
-work and no hash (it was changed by hand) stops the bot too.
+**What it means.** With the work that is not done, the bot saves a hash of
+the name of the rclone program, the path of its configuration file, the folder
+of the versions and the list `files`. It cannot say that the new settings
+point to the same place, and a dated folder that it began in one place must
+not be finished in another. The hash does not see a change inside the rclone
+configuration: a remote name may now point to another account. A memory that
+holds waiting work and no hash stops the bot too.
 
 **What to do.**
 
-1. Check that `bot.toml` still names the original program, configuration
-   file, folder of the versions and list `files`, and that the remote still
-   uses the same account and folder. Do not edit `state.json`.
-2. If the settings were changed by mistake, put the original ones back. Then
+1. Look whether `bot.toml` still names the first program, configuration
+   file, folder of the versions and list `files`, and whether the remote
+   still points to the same account and folder. Do not edit `state.json`.
+2. If the settings were changed by mistake, put the first ones back. Then
    give `gex bot resume "<bot folder>/bot.toml"`, as the bot. The next firing
-   finishes the upload at the old place.
-3. If the original settings cannot be put back (the old storage is gone, or
-   the memory holds no hash), give up the work that waits. Follow the steps of
-   [The bot's memory cannot be read](#the-bots-memory-cannot-be-read), and in its
-   step 4 give for `last_build_by_hand` the `workspace` of
-   `last_version`, the last version that IS up. Where the memory holds no
-   `last_version`, leave `last_build_by_hand` as it is. The empty memory holds
-   no waiting work and no hash, so the bot no longer asks for the old place.
-   For a version that was not yet up, nothing of it is on the new place: the
-   bot builds again, and puts up the new version there. For a `latest` that is
-   behind, the version itself is up at the old place, and nothing goes to the
-   new place until the bot puts up its next version.
-
-**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. The bot builds
-again when a build is next due (as for an empty memory, see the end of
-[The bot's memory cannot be read](#the-bots-memory-cannot-be-read)), and puts
-that version up at the new place. The build that was given up stays in the
-folder `builds`. The bot never takes it as the last build: it compares the next
-build with `last_build_by_hand` only, and with nothing from the folder `builds`.
-Delete nothing there, and nothing on the storage.
+   finishes the upload at the first place.
+3. If the first settings cannot be put back, keep the memory and the staged
+   files, and find out what is at the old place and at the new one. A dated
+   folder that is not whole may be at the old place. Never finish it under
+   another account. If the group decides to give up the waiting work, do
+   every step of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read),
+   the last ones too. A change of the place starts no build by itself.
+   Look at what the readers can reach at each place.
 
 ### The upload failed twice
 
@@ -501,43 +529,67 @@ tell the cause:
   is full, or the network is down. The dated folder on the storage may hold
   only some of the files.
 - `The staged files no longer match their SHA-256 sums.`,
-  `The staged files differ from the list for this version.`,
-  `The staged folder is missing or is a link.` or
-  `The staged files cannot be checked (...)`: the files that the bot meant to
-  put up are not as they were when the build passed its checks. A file was
-  changed, taken away, added or replaced by a link, or the folder is gone.
+  `The staged files differ from the list for this version.` or
+  `The staged folder is missing or is a link.` means the local copy
+  failed a check. A missing drive can also make a folder look absent.
+- `The staged files cannot be checked (...)` means a read failed. Check
+  the drive and access first.
 
 **What to do.** Read the end of the note, and take the steps of its cause.
 
 Where `rclone` failed:
 
 1. Read the last log in the folder `log` of the bot's folder. It holds the words of `rclone`.
-2. As the bot, try the storage: `rclone --config <bot folder>/secret/rclone.conf lsf <remote>:<folder of the versions>`.
+2. As the bot, try the storage with `rclone --config "<bot folder>/secret/rclone.conf" lsf "<remote>:<folder of the versions>"`.
 3. If the token ran out, the person who owns the account renews it. The file rclone.conf is then copied again (see [Set the bot up on a machine](#set-the-bot-up-on-a-machine)).
 4. Delete nothing on the storage. The bot finishes a half copied dated folder itself.
 
-**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the storage answers. The next firing takes the version up.
+A listing tells only that the storage answered. If a dated folder of this
+version is there, look whether it is the one that the bot began: some files
+may still be missing. Where it holds a file that is not of the version, or a
+file with other bytes, leave the folder as it is. Take steps 1 and 2 of
+[`latest` could not be brought up](#latest-could-not-be-brought-up), and read
+`not_yet_up` where they say `latest_behind`. Settle such a difference before
+the bot tries again.
 
-Where the staged files are not as they were: never change the sums to make
-the files pass. A version of which no one can say that it is the one that was
-checked must not go up, and the bot refuses it at every firing. Give it up.
-Follow the steps of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read), and in its step 4 give for `last_build_by_hand` the `workspace` of `last_version`, the last version that IS up. Where the memory holds no `last_version`, leave `last_build_by_hand` as it is.
-The empty memory holds no waiting version. The bot builds again when a build
-is next due (see the end of that section), and puts the new version up. The
-build that was given up stays in the folder `builds`, and the bot never
-takes it as the last build. If its dated folder is on the storage and holds
-only some of the files, look at it and delete nothing (step 5 of that
-section).
+**Where the staged files failed.** Where they failed their check, or could not be checked, look at
+the drive and the rights first. Then read the `workspace` and the `name` of
+the waiting work in `gex bot status "<bot folder>/bot.toml" --json`, and let
+the bot's own check read the files. This reads the databases again and may
+take some time. With the first settings, as the bot, in `<clone>`:
 
-**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot.
+```bash
+uv run --no-sync python - <<'EOF'
+from pathlib import Path
+
+from geotech_extract.bot import settings, upload
+
+storage = settings.load(Path("<bot folder>/bot.toml")).storage
+if storage is None:
+    raise SystemExit("Check the first storage settings.")
+staged = Path("<workspace>") / "upload" / "<name>"
+upload.check_staged(staged, storage, check_bytes=True)
+print("The staged files match the list and the sums.")
+EOF
+```
+
+If the files cannot be checked, keep the memory and mend the cause. Never
+change the sums to make a file pass. If the files did change, and the group
+decides to give up the upload, do every step of
+[The bot's memory cannot be read](#the-bots-memory-cannot-be-read), the last
+ones too.
+
+**Then:** once the cause is mended, keep the memory and give
+`gex bot resume "<bot folder>/bot.toml"` once, as the bot. Before it tries
+again, the bot checks the staged files again.
 
 ### The version is on the storage already
 
 **What the bot saw.** The bot built a version, and a folder of that version's
 name was on the storage before the bot wrote anything there. A name that
 differs only in capitals counts as the same name, also on a storage that
-tells the two apart. The bot wrote nothing into it. The build's folder is marked with the file
-`NOT_TO_BE_USED.txt`.
+tells the two apart. The bot wrote nothing into it. The build's folder is
+marked with the file `NOT_TO_BE_USED.txt`.
 
 **What it means.** The bot never writes into a dated folder that it did not
 make. There are two usual causes. The memory of the bot was moved aside (see
@@ -562,78 +614,70 @@ fell on the date of an earlier version. Or a person made a folder of that name.
 **What the bot saw.** The version is on the storage, and making `latest`
 equal to it failed 2 times. `gex bot status` says `A latest that is behind`.
 
-**What it means.** `latest` is not whole: it can hold files of two versions.
-The people who use the link to `latest` see an older version, or a mixture.
-The version itself is safe, in its dated folder. The note ends with the words
-of the last failure. They tell the cause:
+**What it means.** `latest` can be old, not whole, or a mixture of two
+versions. If you are not sure what it holds, tell the readers and close the
+link. Send them to a dated version that you have checked yourself. Never
+change a dated folder. Do not take the newest one as sound before you have
+checked it.
 
-- `The step 'copy the version into latest' failed`,
-  `The step 'copy the note into latest' failed` or
-  `The step 'check latest' failed`: the storage could not be reached, or a file in `latest` is not
-  in the new version (the list `files` was changed before this version was built, say). The bot
-  only adds to `latest`, so its check fails at each firing.
-- `The step 'check the saved version' failed`: before it tries again, the
-  bot compares the staged folder (the copy that it keeps in the build's folder)
-  with the dated folder on the storage. They differ.
-- `The staged files no longer match their SHA-256 sums.`,
-  `The staged files differ from the list for this version.` or
-  `The staged folder is missing or is a link.`: the staged folder is not as
-  it was when the build passed its checks.
+**What to do.** Keep the bot's memory. Read the last log and the note: the
+note names the step that failed. It can take several checks to find the cause.
 
-**What to do.** `latest` is only a copy: each file of it is also in a dated
-folder. Before you remove a file from `latest`, make sure that it is in a
-dated folder that you have checked. If you are not sure, leave it.
+1. Give `gex bot status "<bot folder>/bot.toml" --json`, and read the `name`
+   and the `workspace` of `latest_behind`. If the note speaks of the staged
+   folder or the staged files, look at the drive and the rights, and do the
+   check **Where the staged files failed** in
+   [The upload failed twice](#the-upload-failed-twice) before you compare
+   anything. If that check fails, stop here and take the steps of that
+   section for the staged files. A changed staged database can also be a
+   changed database of the last build (the two can be one file): do not use
+   that build again before you have checked it in another way.
+2. Compare the staged folder, once it is checked, with the dated folder.
+   Where the note says that the step `check the saved version` failed, the
+   bot could not make sure that the two agree. That can also be a failure of
+   the connection or of the access, so use the first account, as the bot.
+   The output holds names of files: keep it private.
 
-Where the cause is the storage or a file of `latest` that is not in the new version:
+   ```bash
+   rclone --config "<bot folder>/secret/rclone.conf" check "<workspace>/upload/<name>" "<remote>:<folder of the versions>/<name>"
+   ```
 
-1. Read the name of the version in `gex bot status` (the line `A latest that is behind`).
-2. As the bot, list `latest` and that dated folder on the storage:
+   - If the check cannot end, mend the access and give it again.
+   - If it ends well, and the fault was only a short one, go on to step 4.
+   - If a file differs, is missing or is extra, stop, and keep both copies.
+     The sums cannot say whose an extra file is, or whether another copy
+     exists. Narrow the access if need be, and find out how the file came
+     there. Remove nothing from a dated folder. If the group decides to give
+     up this update, follow step 4.
+3. Where the note names the step `copy the version into latest`,
+   `copy the note into latest` or `check latest`, look at the connection, the
+   token and the room, as in [The upload failed twice](#the-upload-failed-twice).
+   Once the dated folder is checked, compare it with `latest`:
 
-```bash
-rclone --config "<bot folder>/secret/rclone.conf" lsf "<remote>:<folder of the versions>/latest"
-rclone --config "<bot folder>/secret/rclone.conf" lsf "<remote>:<folder of the versions>/<name of the version>"
-```
+   ```bash
+   rclone --config "<bot folder>/secret/rclone.conf" check "<remote>:<folder of the versions>/<name>" "<remote>:<folder of the versions>/latest"
+   ```
 
-3. A file that is in `latest` and NOT in the dated folder may be removed from `latest`, by a person, and from nowhere else. Nothing is ever removed from a dated folder. As the bot, give this one command for each such file:
+   The bot only adds files to `latest`, and writes over them. A file that was
+   taken out of the list `files` can stay in `latest` from an older version.
+   Remove such a file only when all of this holds: you know the file, you
+   made sure of its bytes in a good older dated folder, and its owner agrees.
+   Then, as the bot, give this command for that one file:
 
-```bash
-rclone deletefile "<remote>:<folder of the versions>/latest/<name of the file>" --config "<bot folder>/secret/rclone.conf"
-```
+   ```bash
+   rclone deletefile "<remote>:<folder of the versions>/latest/<name of the file>" --config "<bot folder>/secret/rclone.conf"
+   ```
 
-   This is the ONLY removal on the storage that this page ever asks for, with one more in the next case.
-4. If every file of `latest` is in the dated folder, the cause is the storage: see steps 1 to 3 of [The upload failed twice](#the-upload-failed-twice).
-
-**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. The next firing brings `latest` up to date.
-
-Where the staged folder and the dated folder differ (`check the saved version`):
-
-1. As the bot, give `gex bot status "<bot folder>/bot.toml" --json`, and read the `name` and the `workspace` of `latest_behind`. The staged folder is the folder `upload/<name>` in that workspace.
-2. As the bot, let `rclone` compare the two. It names each file that differs:
-
-```bash
-rclone --config "<bot folder>/secret/rclone.conf" check "<workspace>/upload/<name>" "<remote>:<folder of the versions>/<name>"
-```
-
-   A line `<file>: file not in ...` says that one side has a file that the other lacks. A line `<file>: ... differ` says that the file has other bytes on the two sides.
-3. Read the sums of the dated folder, and the sums of the staged folder, and the bytes of the staged files:
-
-```bash
-rclone --config "<bot folder>/secret/rclone.conf" cat "<remote>:<folder of the versions>/<name>/SHA256SUMS.txt"
-cat "<workspace>/upload/<name>/SHA256SUMS.txt"
-cd "<workspace>/upload/<name>" && sha256sum --check SHA256SUMS.txt
-```
-
-Then take the first case that fits.
-
-- The only differences are files that the dated folder holds and the staged folder lacks, and the sums of the dated folder (`SHA256SUMS.txt`, which does not list itself) do not list them, and the staged files pass `sha256sum --check`. A person put those files there: they are no part of the version. The person who put them there takes them out. As the bot, give this command for each such file, ONLY for a file that the sums of the dated folder do not list:
-
-```bash
-rclone deletefile "<remote>:<folder of the versions>/<name>/<name of the file>" --config "<bot folder>/secret/rclone.conf"
-```
-
-  Then give `gex bot resume "<bot folder>/bot.toml"`, as the bot.
-- Anything else differs: a file of the version is missing, or has other bytes, on the storage, or the staged copy changed. Do not mend a dated folder. Give up bringing `latest` for this version. Follow the steps of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read), and in its step 4 give for `last_build_by_hand` the `workspace` of `last_version`, the last version that IS up. Where the memory holds no `last_version`, leave `last_build_by_hand` as it is.
-  Then give `gex bot resume "<bot folder>/bot.toml"`, as the bot. `latest` stays as it is until the bot puts up its next version, which it builds when a build is next due: it is the version before this one, or, where the failure came in the middle of a copy, a mixture of the two. The people who use the link to `latest` see that meanwhile. Tell them to download a dated version. Delete nothing in the dated folder.
+   This is the ONLY removal on the storage that this page ever asks for. Take
+   out of `latest` alone, and never from a dated folder. Leave every other
+   unexpected file as it is, and find out how it came there.
+4. To try again, once the cause is mended, give
+   `gex bot resume "<bot folder>/bot.toml"` once, as the bot, and look at the
+   result before you give the link back. If the group decides to give up this
+   update, do every step of
+   [The bot's memory cannot be read](#the-bots-memory-cannot-be-read), the
+   last ones too. A new build may be far away: until `latest` is checked,
+   keep the readers on a dated version that you have checked.
 
 ### The storage copy of the mirror failed twice
 
@@ -642,8 +686,9 @@ of the mirror and the archive failed 2 times in a row. `gex bot status`
 says `The storage copy of the mirror holds the moves up to the run ...;
 failed tries in a row: 2`.
 
-**What it means.** The sync itself is fine. The note ends with the words of
-the last failure. They tell the cause:
+**What it means.** The mark of the copy did not move forward. The sync may
+be sound; look at it and at the storage. The note ends with the words of the
+last failure. They tell the cause:
 
 - `The step 'copy the files of the runs' failed` or
   `The step 'check the files of the runs' failed`: `rclone` could not copy or
@@ -652,9 +697,9 @@ the last failure. They tell the cause:
 - `The sync is busy or needs attention.`: another command holds the sync's
   lock alone, or a run of the sync is half applied.
 - `A file due for the storage copy is missing or is a link.`: a file that a
-  run moved is not at its place (the manifest of an archive too). The sync
-  never leaves a file out: a file of the mirror or the archive was moved or
-  removed by hand, or a link took its place.
+  run moved, or the manifest of an archive, is missing, is a link, or is not
+  a regular file. The disk may not be mounted: look at the disk and the path
+  first.
 - `The copy mark or the last run does not match the sync's store.`: the mark
   of the copy is not a run that ended as done, or a run ended after the bot
   read the status.
@@ -671,35 +716,89 @@ next copy takes all the runs since the last good one.
 Where `rclone` failed, or the sync was busy:
 
 1. Read the last log in the folder `log` of the bot's folder. It holds the words of `rclone`.
-2. As the bot, try the storage: `rclone --config <bot folder>/secret/rclone.conf lsf <remote>:<folder of the copy>`.
+2. As the bot, try the storage with `rclone --config "<bot folder>/secret/rclone.conf" lsf "<remote>:<folder of the copy>"`.
 3. If the storage does not answer, or the token ran out, the person who owns the account renews it. The file rclone.conf is then copied again (see [Set the bot up on a machine](#set-the-bot-up-on-a-machine)).
 4. Look whether the storage has room for the files.
-5. If the sync was busy, wait until the command ends (see [Another command holds the lock each week](#another-command-holds-the-lock-each-week)).
+5. If the sync was busy, wait until the command ends. If a run is half
+   applied, use [Recover a stopped sync](tasks/recover-a-stopped-sync.md)
+   before you retry the copy.
 6. Delete nothing on the storage, and change nothing in the copy by hand.
 
-**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the storage answers. The next firing copies what the runs since the last good copy moved.
+Once the cause is mended, give `gex bot resume "<bot folder>/bot.toml"`
+as the bot. The next firing copies what the runs since the last good copy
+moved.
 
 Where a file is missing:
 
-1. Find which files. As the bot, in `<clone>`, give this program. It reads the store of the sync and writes nothing. Give it while no firing and no `gex sync` command runs: at this point the bot waits for a person and gives no command, and `gex sync status` names a command that works now. It prints the places that the moves of the runs since the mark name and that are not there. Put in `after` the run that `gex bot status` names in the line `The storage copy of the mirror holds the moves up to the run` (where the bot has made no copy yet, the name that `mirror_copy_through` has in `bot.toml`), and in `through` the name `last_done.name` of `gex sync status "<bot folder>/sync" --json`. The places hold names of files: read them on the screen and paste them nowhere.
+1. As the bot, in `<clone>`, give the program below while the timer is
+   stopped and no command runs. Put in `after` the key `through` of
+   `storage_copy` in `gex bot status "<bot folder>/bot.toml" --json`, and in
+   `through` the name `last_done.name` of
+   `gex sync status "<bot folder>/sync" --json`. The program holds the sync's
+   lock shared, as the bot does, and refuses a run that is half applied. It
+   prints the places that the moves of the runs since the mark name and that
+   are missing, or are not a regular file. The places hold names of files and
+   may hold personal data: read them on a private screen and paste them
+   nowhere.
 
 ```bash
 uv run --no-sync python - <<'EOF'
 from pathlib import Path
 
+from geotech_extract import locks
 from geotech_extract.bot import upload
+from geotech_extract.sync.layout import SourceLayout
+from geotech_extract.sync.reading import refuse_half_applied
 
 sync = Path("<data folder>/nzgd")
-runs = upload.runs_to_copy(sync, after="<run of the mark>", through="<last_done.name>")
-print(*upload.places_not_there(sync, runs), sep="\n")
+layout = SourceLayout(sync)
+with locks.hold(layout.lock, shared=True, holder="check the storage copy"):
+    refuse_half_applied(layout)
+    runs = upload.runs_to_copy(sync, after="<run of the mark>", through="<last_done.name>")
+    missing = upload.places_not_there(sync, runs)
+print("Missing or not regular files:", len(missing))
+for place in missing:
+    print(place)
 EOF
 ```
 
-2. Put each file back at its place, from where it was moved to (a person knows: the archive of this machine, or a backup). Never change the store.
-3. If every file is back, give `gex bot resume "<bot folder>/bot.toml"`, as the bot.
-4. If a file cannot be found again, a person must decide to accept the gap. Follow the steps of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read), and set `mirror_copy_through` in `bot.toml` to `last_done.name`, the last run that ended as done. Know what this does: the files of the runs in between that are not on the copy are then left out of it for good. Then give `gex bot resume`.
+2. If the program stops with an error, keep the mark. Wait for the writer
+   that holds the lock, or mend an unfinished run as the page for the sync
+   says ([Recover a stopped sync](tasks/recover-a-stopped-sync.md)). Read
+   both statuses again before you give the program again. If the store of
+   the sync cannot be read, see
+   [The status cannot be read](#the-status-cannot-be-read).
+3. Look whether the disk is mounted, and look for a backup of exactly those
+   files that you have checked. A file of the same name in the archive may
+   be of an earlier version. Never take a file out of the archive and never
+   change the store. To put files back, the owner of the data must agree,
+   and the group needs a plan for the recovery.
+4. If the program now prints no place, and you have made sure that the files
+   are the right ones, keep the old mark. Give
+   `gex bot resume "<bot folder>/bot.toml"` once, as the bot, start the timer
+   again, and look that the next copy works.
+5. Otherwise leave the timer off. One missing file holds back ALL the files
+   since the mark. Make a separate private copy of every file of the mirror
+   and the archive that can still be had, check that copy, and write down
+   the gap. Do NOT set the mark to `last_done.name` to pass the gap. If a
+   file is lost for good, the group decides how the data are recovered, and
+   makes a checked copy, before the bot is trusted again.
 
-Where the mark does not fit the store, give `gex bot status "<bot folder>/bot.toml"` and `gex sync status "<bot folder>/sync" --json`. If the mark that the bot names is not a run that ended as done (`last_done.name` is the last one), follow the steps of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read) and set `mirror_copy_through` to a run that ended as done: the last run that the copy holds, as far as you know it. If a run only ended after the bot read the status, the next firing mends it: give `gex bot resume`.
+Where the mark does not fit the store, read both statuses again. If a run
+only ended after the bot read the status, make sure that the mark is still
+good, and try again with the memory as it is. If the mark is wrong, make
+sure that this is the right store and the right folder of the copy, and
+choose the last run that ended as done up to which you can make sure of the
+whole copy. Look in `state.json`, without changing it, for the key
+`storage_copy_through`. A mark in the memory comes before `mirror_copy_through`
+of `bot.toml`. If the memory holds none (the key is missing or null), mend
+`mirror_copy_through` in `bot.toml`, give `gex bot status "<bot folder>/bot.toml"`
+and look at the mark. If the mark of the memory is the wrong one, do every
+step of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read)
+before the memory is set aside, and account for a waiting upload too. If the
+mark is right again and you kept the memory, give
+`gex bot resume "<bot folder>/bot.toml"` once, as the bot, and look at the
+next copy.
 
 ### The last build cannot be read
 
@@ -719,7 +818,7 @@ statement, and the last upload with the clock. Without them, it cannot judge.
 3. For the reading of the mirror: the sync works now, or has never run. As the bot, give `gex sync status "<bot folder>/sync" --json`, and look at `mirror`. Wait until no command works, and a run has ended as done.
 4. For the time of the upload: the memory is damaged. Follow [The bot's memory cannot be read](#the-bots-memory-cannot-be-read).
 
-**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the cause is mended.
+**Then:** for steps 1 to 3, give `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the cause is mended. Step 4 has its own last steps.
 
 ### The folder of the builds is not there
 
@@ -863,7 +962,7 @@ The usual causes are a folder that is not there or cannot be written, a
 Also read the journal when `gex bot status` ends with one line `Error:`: then
 `bot.toml` or the memory cannot be read.
 
-**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the cause is mended.
+**Then:** once the cause is mended, give `gex bot resume "<bot folder>/bot.toml"`, as the bot, if the note is still there.
 
 ## Give the bot a new release of the code
 
@@ -1224,7 +1323,7 @@ to the people who made them. Keep 2750 until the checks of the owner and the
 content of `<data folder>/nzgd` have passed (see the checks after the first
 build). Then give `chmod 3770 "<data folder>"` only where the readers need
 folders of their own there.
-7. Keep `<bot folder>` and `<data folder>` at the same full paths on the new machine. If you cannot, the memory of the bot (`state.json`) names the old paths, and the bot cannot read the last build. Do this before the first firing on the new machine: after the copy, follow the steps of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read), and in its step 4 give the path of that build on the new machine (the build was copied with the bot's folder).
+7. Keep `<bot folder>` and `<data folder>` at the same full paths on the new machine. If paths must change, first account for all the waiting work (see step 4 of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read)). The memory of the bot (`state.json`) names the old paths, so the bot cannot read the last build there. Before any firing on the new machine, do every step of that section with the checked paths on the new machine (the build was copied with the bot's folder). Keep both timers off until step 10, and the old one off for good.
 8. Mend `root` and the input paths in the sync workspace's `config.toml`, in the last build's `config.toml`, and in `bot.toml`. Make the clone and its environment again there (steps 5 to 8 of the set-up).
 9. `gex sync status` there must give the same state and run. The registry's hash must be unchanged.
 10. Do the last steps of the set-up: the units, the checks, the first firing by hand, and last the timer. Before a plan by hand (step 19), look for a wait that NZGD asked for, as [Act as the bot](#act-as-the-bot) says.

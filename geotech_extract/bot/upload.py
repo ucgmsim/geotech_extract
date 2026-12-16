@@ -653,12 +653,11 @@ def runs_to_copy(sync_folder: Path, *, after: str, through: str) -> list[str]:
 
     Both marks must be runs that ended as done, and ``through`` must be
     the last such run. The runs between them are read whatever phase they
-    ended in. A run that ended as stopped (ended by hand, or
-    by the next run) may have made moves before it ended. Its files must
-    reach the storage copy too. ``what_runs_moved`` reads only the moves
-    that were made. The store is read without writing beside it, so the
-    caller holds the sync's lock shared (the firing does), or gives this
-    function while no ``gex sync`` command runs (a person does).
+    ended in. The proof of a move is an action that is done, so a run that
+    ended as stopped, but holds a move that was made, counts. (The sync
+    does not make such a run today; a store may still hold one.) The caller
+    holds the sync's lock shared, and refuses a run that is half applied,
+    before it reads the store.
 
     Parameters
     ----------
@@ -711,9 +710,9 @@ def _places_of_the_moves(sync_folder: Path, runs: Sequence[str]) -> set[str]:
     The only reader of the moves, for ``what_runs_moved`` and
     ``places_not_there``. Read only the actions that have a ``done_at``. In
     each run, take away the old places before adding the new ones. Check the
-    form of each place. Look at no file. The store is read without writing
-    beside it, so the caller holds the sync's lock shared (the firing does),
-    or gives this function while no ``gex sync`` command runs (a person does).
+    form of each place. Look at no file. The caller holds the sync's lock
+    shared from the reading of the runs to the end of the reading of their
+    moves.
 
     Parameters
     ----------
@@ -843,7 +842,8 @@ def places_not_there(sync_folder: Path, runs: Sequence[str]) -> list[str]:
     For a person who mends a copy that stopped, when ``what_runs_moved``
     said that a file is missing or is a link. It reads the same moves,
     the manifests of archives among them, and gives back the places that
-    are missing or are a link. It reads the store only and writes nothing.
+    are missing or are a link. The caller holds the sync's lock shared while
+    it reads and while it looks at the places, as the guide shows.
 
     The bot never calls this function. Its result holds names of files, and
     no error, line, memory or note of the bot may hold them. Read the result
