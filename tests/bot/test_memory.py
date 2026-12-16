@@ -47,7 +47,7 @@ def test_memory_written_and_read_is_equal(tmp_path: Path) -> None:
 def test_a_newer_format_is_refused(tmp_path: Path) -> None:
     """A bot of an older release does not guess at a newer file."""
     (tmp_path / "state.json").write_text('{"format": 2}', encoding="utf-8")
-    with pytest.raises(memory.MemoryFault, match="state.json"):
+    with pytest.raises(memory.BotMemoryError, match="state.json"):
         memory.read(tmp_path)
 
 
@@ -57,7 +57,7 @@ def test_a_newer_format_is_refused(tmp_path: Path) -> None:
 def test_a_file_that_cannot_be_read_is_refused(tmp_path: Path, text: str) -> None:
     """Not JSON, not an object, an unknown key or no format: refused, file named."""
     (tmp_path / "state.json").write_text(text, encoding="utf-8")
-    with pytest.raises(memory.MemoryFault, match="state.json"):
+    with pytest.raises(memory.BotMemoryError, match="state.json"):
         memory.read(tmp_path)
 
 
@@ -83,7 +83,7 @@ def test_a_file_cut_off_leaves_the_old_memory(
 def test_no_note_means_no_one_is_needed(tmp_path: Path) -> None:
     """Without the file, ``needs_a_person`` gives None and ``resume`` False."""
     assert memory.needs_a_person(tmp_path) is None
-    assert memory.resume(tmp_path, by="me", at="2026-12-05T00:00:00Z") is False
+    assert memory.resume(tmp_path) is False
 
 
 def test_a_note_written_is_read_and_resume_removes_it(tmp_path: Path) -> None:
@@ -91,9 +91,9 @@ def test_a_note_written_is_read_and_resume_removes_it(tmp_path: Path) -> None:
     memory.ask_for_a_person(tmp_path, NOTE)
     assert (tmp_path / "NEEDS_A_PERSON").is_file()
     assert memory.needs_a_person(tmp_path) == NOTE
-    assert memory.resume(tmp_path, by="me", at="2026-12-05T00:00:00Z") is True
+    assert memory.resume(tmp_path) is True
     assert memory.needs_a_person(tmp_path) is None
-    assert memory.resume(tmp_path, by="me", at="2026-12-05T00:00:00Z") is False
+    assert memory.resume(tmp_path) is False
 
 
 def test_a_note_with_no_state_or_read_is_kept(tmp_path: Path) -> None:
@@ -107,7 +107,7 @@ def test_ask_never_writes_over_a_note(tmp_path: Path) -> None:
     """A second ask is refused and the first note stands."""
     memory.ask_for_a_person(tmp_path, NOTE)
     other = memory.Note("2026-12-09T00:00:00Z", "Another.", None, "x", None)
-    with pytest.raises(memory.MemoryFault, match="NEEDS_A_PERSON"):
+    with pytest.raises(memory.BotMemoryError, match="NEEDS_A_PERSON"):
         memory.ask_for_a_person(tmp_path, other)
     assert memory.needs_a_person(tmp_path) == NOTE
 
@@ -115,10 +115,10 @@ def test_ask_never_writes_over_a_note(tmp_path: Path) -> None:
 def test_a_note_that_cannot_be_read_is_refused(tmp_path: Path) -> None:
     """A person must look: the bot does not go on as if there were no note."""
     (tmp_path / "NEEDS_A_PERSON").write_text("garbage", encoding="utf-8")
-    with pytest.raises(memory.MemoryFault, match="NEEDS_A_PERSON"):
+    with pytest.raises(memory.BotMemoryError, match="NEEDS_A_PERSON"):
         memory.needs_a_person(tmp_path)
     (tmp_path / "NEEDS_A_PERSON").write_text(
         json.dumps({"at": "x", "reason": "y", "extra": 1}), encoding="utf-8"
     )
-    with pytest.raises(memory.MemoryFault, match="NEEDS_A_PERSON"):
+    with pytest.raises(memory.BotMemoryError, match="NEEDS_A_PERSON"):
         memory.needs_a_person(tmp_path)

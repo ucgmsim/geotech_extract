@@ -28,7 +28,7 @@ MEMORY_FILE = "state.json"
 NOTE_FILE = "NEEDS_A_PERSON"
 
 
-class MemoryFault(Exception):  # noqa: N818 (the name is set by the design)
+class BotMemoryError(Exception):
     """Raised when the memory or the note cannot be read, or a note is there already."""
 
 
@@ -212,14 +212,14 @@ def _record(kind: Any, data: Any, where: str) -> Any:
 
     Raises
     ------
-    MemoryFault
+    BotMemoryError
         If ``data`` is not an object with exactly the record's fields.
     """
     if data is None:
         return None
     names = [f.name for f in fields(kind)]
     if not isinstance(data, dict) or sorted(data) != sorted(names):
-        raise MemoryFault(f"{where} is not in a form that this bot reads")
+        raise BotMemoryError(f"{where} is not in a form that this bot reads")
     values = {
         name: Path(data[name]) if name == "workspace" else data[name] for name in names
     }
@@ -241,17 +241,17 @@ def _json_object(path: Path) -> dict[str, Any]:
 
     Raises
     ------
-    MemoryFault
+    BotMemoryError
         If the file cannot be read, is not JSON, or is not one object.
     """
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError) as error:
-        raise MemoryFault(f"{path} cannot be read: {error}") from error
+        raise BotMemoryError(f"{path} cannot be read: {error}") from error
     except json.JSONDecodeError as error:
-        raise MemoryFault(f"{path} is not JSON: {error}") from error
+        raise BotMemoryError(f"{path} is not JSON: {error}") from error
     if not isinstance(data, dict):
-        raise MemoryFault(f"{path} does not hold one JSON object")
+        raise BotMemoryError(f"{path} does not hold one JSON object")
     return data
 
 
@@ -285,7 +285,7 @@ def read(folder: Path) -> Memory:
 
     Raises
     ------
-    MemoryFault
+    BotMemoryError
         If the file is not JSON, is not one object, holds a key that this
         release does not know, or has another ``format`` than 1.
     """
@@ -294,14 +294,14 @@ def read(folder: Path) -> Memory:
         return Memory()
     data = _json_object(path)
     if data.get("format") != FORMAT:
-        raise MemoryFault(
+        raise BotMemoryError(
             f"{path} has format {data.get('format')!r}, and this bot reads "
             f"format {FORMAT} only; use the release that wrote it"
         )
     known = {f.name for f in fields(Memory)}
     unknown = sorted(set(data) - known)
     if unknown:
-        raise MemoryFault(
+        raise BotMemoryError(
             f"{path} holds a key that this bot does not know: {unknown[0]}"
         )
     kinds = {
@@ -318,7 +318,7 @@ def read(folder: Path) -> Memory:
         }
         return Memory(**values)
     except TypeError as error:
-        raise MemoryFault(f"{path} is not in a form that this bot reads") from error
+        raise BotMemoryError(f"{path} is not in a form that this bot reads") from error
 
 
 def write(folder: Path, memory: Memory) -> None:
@@ -349,7 +349,7 @@ def needs_a_person(folder: Path) -> Note | None:
 
     Raises
     ------
-    MemoryFault
+    BotMemoryError
         If a note is there and cannot be read: a person must look.
     """
     path = folder / NOTE_FILE
@@ -357,7 +357,7 @@ def needs_a_person(folder: Path) -> Note | None:
         return None
     data = _json_object(path)
     if sorted(data) != sorted(f.name for f in fields(Note)):
-        raise MemoryFault(f"{path} is not in a form that this bot reads")
+        raise BotMemoryError(f"{path} is not in a form that this bot reads")
     return Note(**data)
 
 
@@ -373,33 +373,30 @@ def ask_for_a_person(folder: Path, note: Note) -> None:
 
     Raises
     ------
-    MemoryFault
+    BotMemoryError
         If a note is there already; it is left as it is.
     """
     path = folder / NOTE_FILE
     if path.exists():
-        raise MemoryFault(f"{path} is there already, and is left as it is")
+        raise BotMemoryError(f"{path} is there already, and is left as it is")
     _dump(path, _plain(note))
 
 
-def resume(folder: Path, *, by: str, at: str) -> bool:
+def resume(folder: Path) -> bool:
     """Take away the note: a person has looked.
+
+    Who resumed and when is kept by the caller, in ``Memory.resumed``.
 
     Parameters
     ----------
     folder : Path
         The bot's folder.
-    by : str
-        Who takes it away (kept by the caller in the memory).
-    at : str
-        When, in UTC (kept by the caller in the memory).
 
     Returns
     -------
     bool
         True if a note was there and is gone; False if there was none.
     """
-    del by, at
     try:
         (folder / NOTE_FILE).unlink()
     except FileNotFoundError:
