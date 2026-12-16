@@ -20,6 +20,7 @@ A new kind of command is a new method of :class:`Commands` and of
 import contextlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -55,6 +56,8 @@ REFUSED_OPTIONS = (
 """Options that only a person may give. :meth:`RealCommands.step` refuses them."""
 
 _NOT_THERE = 127
+_TRACEBACK = "Traceback (most recent call last):"
+_CLASS_LINE = re.compile(r"([A-Za-z_][A-Za-z0-9_.]*)(?::|$)")
 _SLICE = 0.2
 """The longest wait, in seconds, between two looks at the flag of a stop."""
 _SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
@@ -77,6 +80,44 @@ def take_the_key(environ: MutableMapping[str, str]) -> str | None:
         The key, or None if it was not set.
     """
     return environ.pop(KEY_VARIABLE, None)
+
+
+def errors_in(text: str) -> tuple[str, ...]:
+    """Pick from the log of one child the words that are safe to tell.
+
+    A log can hold the warning of a library with the name of a source file,
+    so nothing but the package's own refusals is taken from it.
+
+    Parameters
+    ----------
+    text : str
+        The log of one child.
+
+    Returns
+    -------
+    tuple[str, ...]
+        Each line that begins ``Error:``, in order. If a line begins with
+        ``Traceback (most recent call last):``, one more item, ``a
+        Traceback: see the log (<class>)``, where ``<class>`` is the name
+        before the first ``:`` of the last line of the last traceback that
+        begins in column 0 and has the form of a dotted Python name. If no
+        such line is found, the item is ``a Traceback: see the log``.
+    """
+    lines = text.splitlines()
+    found = [line for line in lines if line.startswith("Error:")]
+    starts = [
+        number for number, line in enumerate(lines) if line.startswith(_TRACEBACK)
+    ]
+    if starts:
+        name = None
+        for line in lines[starts[-1] + 1 :]:
+            match = _CLASS_LINE.match(line)
+            if match:
+                name = match.group(1)
+        found.append(
+            f"a Traceback: see the log ({name})" if name else "a Traceback: see the log"
+        )
+    return tuple(found)
 
 
 class Commands(Protocol):
@@ -166,6 +207,16 @@ class Commands(Protocol):
         """
         ...
 
+    def errors_of_last_child(self) -> tuple[str, ...]:
+        """Give the words of the last child that may be told to people.
+
+        Returns
+        -------
+        tuple[str, ...]
+            See :func:`errors_in`. Empty if no child ran.
+        """
+        ...
+
     def free_bytes(self, folder: Path) -> int:
         """Give the free bytes of the disk that holds a folder.
 
@@ -251,6 +302,7 @@ class RealCommands:
         # main thread, and a lock that the interrupted code holds would never
         # be freed. Plain attributes are set and read in one step each.
         self._child: subprocess.Popen[str] | None = None
+        self._mark: int | None = None
         self._told = False
         self._signum = 0
 
@@ -411,6 +463,23 @@ class RealCommands:
         """
         return self._start([program, *arguments], with_key=False, capture=True)
 
+    def errors_of_last_child(self) -> tuple[str, ...]:
+        """Give the refusals of the last child, read from the log.
+
+        The read begins where the header line of that child begins.
+
+        Returns
+        -------
+        tuple[str, ...]
+            See :func:`errors_in`. Empty if no child ran.
+        """
+        if self._mark is None:
+            return ()
+        with self._log.open("rb") as log:
+            log.seek(self._mark)
+            text = log.read().decode("utf-8", errors="replace")
+        return errors_in(text)
+
     def free_bytes(self, folder: Path) -> int:
         """Give the free bytes of the disk that holds a folder.
 
@@ -517,6 +586,7 @@ class RealCommands:
             The exit status and the standard output (empty if not kept).
         """
         env = self._environment(with_key)
+        self._mark = self._log.stat().st_size if self._log.exists() else 0
         with self._log.open("a", encoding="utf-8") as log:
             log.write(f"--- {utc_text(self.now())} {' '.join(argv)} ---\n")
             log.flush()

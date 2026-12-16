@@ -50,6 +50,17 @@ if args and args[0] == "slow":
     open(args[2], "w").close()
     time.sleep(30)
     sys.exit(0)
+if args and args[0] == "noisy":
+    print("Error: not in the first child", file=sys.stderr)
+    print("WARNING a library names secret_name.pdf", file=sys.stderr)
+    print("Error: the refusal", file=sys.stderr)
+    if len(args) > 1:
+        print("Traceback (most recent call last):", file=sys.stderr)
+        print('  File "x.py", line 3, in <module>', file=sys.stderr)
+        print("    open('secret_name.pdf')", file=sys.stderr)
+        print("geotech_extract.config.ConfigError: names secret_name.pdf", file=sys.stderr)
+        print("WARNING after the traceback", file=sys.stderr)
+    sys.exit(1)
 print("out line", args)
 print("err line", args, file=sys.stderr)
 sys.exit(3 if "fail" in args else 0)
@@ -460,3 +471,53 @@ def test_the_bots_code_names_no_dangerous_option() -> None:
     block = text[start:end]
     for option in commands.REFUSED_OPTIONS:
         assert option in block
+
+
+def test_no_errors_are_given_when_no_child_ran(
+    settings: BotSettings, fake: Path, tmp_path: Path
+) -> None:
+    bot = make(settings, fake, tmp_path)
+    assert bot.errors_of_last_child() == ()
+
+
+def test_only_the_error_lines_of_the_last_child_are_given(
+    settings: BotSettings, fake: Path, tmp_path: Path
+) -> None:
+    bot = make(settings, fake, tmp_path)
+    assert bot.output("noisy")[0] == 1
+    assert bot.errors_of_last_child() == (
+        "Error: not in the first child",
+        "Error: the refusal",
+    )
+    assert bot.step("index", tmp_path / "w") == 0
+    assert bot.errors_of_last_child() == ()
+    assert bot.output("noisy")[0] == 1
+    assert len(bot.errors_of_last_child()) == 2
+
+
+def test_a_traceback_is_given_as_its_class_only(
+    settings: BotSettings, fake: Path, tmp_path: Path
+) -> None:
+    bot = make(settings, fake, tmp_path)
+    assert bot.output("noisy", "tb")[0] == 1
+    assert bot.errors_of_last_child() == (
+        "Error: not in the first child",
+        "Error: the refusal",
+        "a Traceback: see the log (geotech_extract.config.ConfigError)",
+    )
+    assert "secret_name" not in "".join(bot.errors_of_last_child())
+
+
+def test_a_traceback_with_no_class_line_is_given_without_a_class(
+    settings: BotSettings, tmp_path: Path
+) -> None:
+    script = tmp_path / "tb.py"
+    script.write_text(
+        "import sys\n"
+        "print('Traceback (most recent call last):', file=sys.stderr)\n"
+        "print('  File \"x\", line 1', file=sys.stderr)\n"
+        "sys.exit(1)\n"
+    )
+    bot = make(settings, script, tmp_path)
+    bot.step("index", tmp_path / "w")
+    assert bot.errors_of_last_child() == ("a Traceback: see the log",)
