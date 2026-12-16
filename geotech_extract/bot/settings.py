@@ -16,6 +16,8 @@ kind of database that may go up is a name in ``ALLOWED_FILES``. Be careful:
 ``as_extracted.db`` is not in that list, and must never be.
 """
 
+import hashlib
+import json
 import re
 import tomllib
 from dataclasses import dataclass, fields
@@ -115,6 +117,25 @@ class Storage:
     files: tuple[str, ...]
     mirror_copy: str | None = None
     mirror_copy_through: str | None = None
+
+    def upload_target(self) -> str:
+        """Identify the version settings without saving paths in the memory.
+
+        This does not read rclone's configuration. The account behind a
+        remote name must stay the same while an upload is pending.
+
+        Returns
+        -------
+        str
+            SHA-256 of the program, configuration path, folder and file list.
+        """
+        chosen = [
+            self.rclone,
+            str(self.rclone_config),
+            self.versions.rstrip("/"),
+            sorted(self.files),
+        ]
+        return hashlib.sha256(json.dumps(chosen).encode()).hexdigest()
 
 
 @dataclass(frozen=True)

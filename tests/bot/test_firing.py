@@ -1123,7 +1123,10 @@ def test_the_copy_comes_before_the_take_up_of_a_version_that_is_not_yet_up(
 ) -> None:
     with_a_copy(bench)
     gone = Pending(bench.settings.builds / "no-such-build", NAME, 0)
-    bench.remember(not_yet_up=gone)
+    assert bench.settings.storage is not None
+    bench.remember(
+        not_yet_up=gone, upload_target=bench.settings.storage.upload_target()
+    )
     assert bench.fire() == 0
     kept = bench.memory()
     assert kept.not_yet_up == dataclasses.replace(gone, tries=1)
@@ -1474,3 +1477,51 @@ def test_reader_without_a_note_gets_the_usual_wait(quiet: Bench) -> None:
     assert "sync_run" not in quiet.commands.kinds()
     assert quiet.memory().firings_held == 1
     assert quiet.note() is None
+
+
+@pytest.mark.parametrize("failure", [1, 2, 4])
+def test_retry_stays_at_the_original_destination(bench: Bench, failure: int) -> None:
+    bench.fail_rclone_call(failure)
+    assert bench.fire() == 0
+    kept = bench.memory()
+    assert kept.not_yet_up is not None or kept.latest_behind is not None
+    other = bench.world / "other" / NAME
+    other.mkdir(parents=True)
+    original = other / "curated.db"
+    original.write_bytes(b"existing version")
+    before = bench.rclone_calls()
+    assert bench.settings.storage is not None
+    bench.settings = dataclasses.replace(
+        bench.settings,
+        storage=dataclasses.replace(bench.settings.storage, versions="made-up:other"),
+    )
+    bench.commands.clock += DAY
+    assert bench.fire() == 1
+    assert original.read_bytes() == b"existing version"
+    assert bench.rclone_calls() == before
+    assert bench.memory().not_yet_up == kept.not_yet_up
+    assert bench.memory().latest_behind == kept.latest_behind
+    note = bench.note()
+    assert (
+        note is not None
+        and note.read == "docs/the-bot.md#the-upload-destination-changed"
+    )
+
+
+def test_removing_storage_does_not_lose_a_pending_upload(bench: Bench) -> None:
+    bench.fail_rclone_call(2)
+    assert bench.fire() == 0
+    pending = bench.memory().not_yet_up
+    assert pending is not None
+    bench.no_storage()
+    bench.commands.clock += DAY
+    assert bench.fire() == 1
+    assert bench.memory().not_yet_up == pending
+    assert bench.memory().last_version is None
+
+
+def test_an_older_pending_upload_without_a_target_needs_a_person(quiet: Bench) -> None:
+    quiet.remember(not_yet_up=Pending(quiet.settings.builds / TODAY, NAME, 1, True))
+    assert quiet.fire() == 1
+    assert not quiet.commands.calls
+    assert quiet.note() is not None

@@ -14,6 +14,15 @@ numbers of a version say what a release means for you:
 
 ### Added
 
+- While a version or an update of `latest` is not yet up, the bot keeps a new key,
+  `upload_target`, in `state.json`: a hash of the program of rclone, its configuration file, the
+  folder of the versions and the list `files`. Before the sync, each firing checks that the
+  settings still give that hash. If they do not, or the storage is gone, or the work was begun by
+  an earlier release that saved no hash, the bot asks for a person (`docs/the-bot.md`, "The upload
+  destination changed"). The key is cleared when the work ends. `gex bot status` does not show it. The format of
+  `state.json` is still 1, but earlier code refuses the new key: finish every upload that is not
+  yet up before you change to this release. Nothing else that the package stores changes.
+
 - The bot keeps the group's storage copy of the sync's mirror and archive current. Two new keys of
   `[storage]` in `bot.toml`, `mirror_copy` and `mirror_copy_through`, go together; with neither, the
   bot keeps no copy. After each run that ended as done, the bot adds to the copy the files that the

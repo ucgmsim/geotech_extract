@@ -173,6 +173,9 @@ class Memory:
         True after ``gex bot resume``: the next run that the bot gives is let
         past the stops by count and by age (rows 7 and 8 of ``decide.py``),
         once. The firing sets it False right before it gives that run.
+    upload_target : str or None
+        A hash of the settings for the pending upload or update of latest.
+        None when there is no pending work or an earlier bot left no hash.
     """
 
     format: int = FORMAT
@@ -188,6 +191,7 @@ class Memory:
     storage_copy_through: str | None = None
     storage_copy_tries: int = 0
     one_run_allowed: bool = False
+    upload_target: str | None = None
 
 
 def _plain(value: Any) -> Any:

@@ -435,6 +435,46 @@ person, to be sure that no safeguard is passed over.
 
 **Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once you know why the run stopped. The next run that the bot gives ends that run and lists NZGD again from the start.
 
+### The upload destination changed
+
+**What the bot saw.** A version, or an update of `latest`, is not yet up
+(`gex bot status` says `A version that is not yet up` or `A latest that is
+behind`). The settings of the storage in `bot.toml` are not those that the
+bot had when it began that upload, or they are not there. The bot stopped
+before the sync. It wrote nothing on the storage.
+
+**What it means.** The bot saves a hash of the program of rclone, the file of
+its configuration, the folder of the versions and the list `files`, with the
+work that is not done. It cannot say that the new settings point to the same
+place, and a dated folder that it began in one place must not be finished in
+another. The hash does not see a change inside the rclone configuration: a
+remote name may now point to another account. A pending upload that an
+earlier release of the bot began has no hash, so it stops the bot too.
+
+**What to do.**
+
+1. Check that `bot.toml` still names the original program, configuration
+   file, folder of the versions and list `files`, and that the remote still
+   uses the same account and folder. Do not edit `state.json`.
+2. If the settings were changed by mistake, put the original ones back. Then
+   give `gex bot resume "<bot folder>/bot.toml"`, as the bot. The next firing
+   finishes the upload at the old place.
+3. If the original settings cannot be put back (the old storage is gone, or
+   the pending upload came from an earlier release), give up the version that
+   waits. Follow the steps of [The bot's memory cannot be read](#the-bots-memory-cannot-be-read),
+   but in its step 4 give for `last_build_by_hand` the `workspace` of
+   `last_version`, the last version that IS up. Where the memory holds no
+   `last_version`, leave `last_build_by_hand` as it is. The empty memory holds
+   no pending upload and no hash, so the bot no longer asks for the old place.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. The bot builds
+again when a build is next due (as for an empty memory, see the end of
+[The bot's memory cannot be read](#the-bots-memory-cannot-be-read)), and puts
+that version up at the new place. The build that was given up stays in the
+folder `builds`. The bot never takes it as the last build: it compares the next
+build with `last_build_by_hand` only, and with nothing from the folder `builds`.
+Delete nothing there, and nothing on the storage.
+
 ### The upload failed twice
 
 **What the bot saw.** A version was built and checked, and the copy to the

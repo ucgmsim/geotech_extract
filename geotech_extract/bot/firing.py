@@ -125,6 +125,7 @@ _PAGE = "docs/the-bot.md#"
 _SLUGS = (
     "another-command-holds-the-lock-each-week",
     "the-upload-failed-twice",
+    "the-upload-destination-changed",
     "latest-could-not-be-brought-up",
     "the-last-build-cannot-be-read",
     "the-disk-is-nearly-full",
@@ -340,6 +341,16 @@ class _Firing:
         try:
             if note is not None:
                 return self._waiting()
+            if self.memory.not_yet_up or self.memory.latest_behind:
+                storage = self.settings.storage
+                if (
+                    storage is None
+                    or storage.upload_target() != self.memory.upload_target
+                ):
+                    raise _person(
+                        "the-upload-destination-changed",
+                        "The bot cannot confirm the original settings for a pending upload.",
+                    )
             self._sync()
             return self._end(self._after_a_done_run(), 0)
         except _EndedError as end:
@@ -907,7 +918,7 @@ class _Firing:
                     pending.workspace,
                     "a folder of this version's name was on the storage already",
                 )
-                self._save(not_yet_up=None)
+                self._save(not_yet_up=None, upload_target=None)
                 raise _person(
                     "the-version-is-on-the-storage-already",
                     f"A folder named {pending.name} was on the storage before "
@@ -992,7 +1003,7 @@ class _Firing:
             self._save(latest_behind=dataclasses.replace(behind, tries=tries))
             self._upload_failed("bringing latest up to date", tries, error, latest=True)
         else:
-            self._save(latest_behind=None)
+            self._save(latest_behind=None, upload_target=None)
 
     def _last_build(self) -> Path:
         """Give the workspace of the last good build.
@@ -1295,7 +1306,10 @@ class _Firing:
                 "so nothing went up"
             )
         staged = self._stage(workspace, name, version, commit, checked, files)
-        self._save(not_yet_up=Pending(workspace, name, 0))
+        self._save(
+            not_yet_up=Pending(workspace, name, 0),
+            upload_target=storage.upload_target(),
+        )
         try:
             self._try_to_put_up(staged, storage)
         except UploadError as error:
