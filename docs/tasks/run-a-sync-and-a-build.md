@@ -415,14 +415,17 @@ Log: /srv/geotech_data/nzgd/state/runs/20261210T051719Z-1/run.log
      not know.
    - It gives no `gex sync run` and no `gex sync verify` before a wait of
      more than an hour that NZGD asked for has passed. It reads
-     `nzgd_wait_until`, the latest end of such a wait, and compares it
-     with its own clock: status reads no clock. Such a wait alone does not
-     make `needs_a_person` true. It remembers the latest end of a wait that
-     it has read, and gives no command before that time, even if a later
+     `nzgd_wait_until`, the latest end of such a wait, read from every
+     stop since the last run that ended as done, and compares it with its
+     own clock: status reads no clock. Such a wait alone does not make
+     `needs_a_person` true. It remembers the latest end of a wait that it
+     has read, and gives no command before that time, even if a later
      status shows the wait no longer: a store that was replaced, or a
      status that cannot be read, must not hide a wait. It wakes a person
      when `nzgd_wait_unknown` is `true`: no clock can show the end of a
-     wait that NZGD asked for.
+     wait that NZGD asked for. The person finds out from NZGD what is
+     wrong, then gives a `gex sync run`; once a run has ended as done, the
+     key is false again.
    - It wakes a person when `runs_since_last_done` reaches 3, or when
      `last_done.ended_at` is older than the longest time that the mirror
      may be out of date: each of those runs may have stopped by itself, but

@@ -179,7 +179,7 @@ it was first brought into line with the listing (2 December), and of the first r
   The lines of status read the wait only from the stop that ended the last call: an end by hand,
   or a command given too early and cut off while it holds back, takes the wait out of those
   lines, and the wait still holds. The key `nzgd_wait_until` of `gex sync status --json` is read
-  from every stop, and keeps it.
+  from every stop since the last run that ended as done, and keeps it.
 - **The archive only grows.** What it keeps, and for how long, is the work of people.
 
 ## Decisions

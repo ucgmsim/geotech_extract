@@ -1885,9 +1885,10 @@ def test_a_run_ended_by_hand_after_a_long_wait_hides_the_wait(
     )
 
 
-# The key nzgd_wait_until, for a program. It reads every stop that the store
-# keeps, not the last one alone, so it keeps the wait in each case above
-# where the lines for a person name it no longer.
+# The key nzgd_wait_until, for a program. It reads every stop since the last
+# run that ended as done, not the last one alone, so it keeps the wait in each
+# case above where the lines for a person name it no longer. A run that ended
+# as done after a stop asked NZGD and was answered: it clears the stop.
 
 
 def _a_run_stops_at_a_wait(
@@ -1945,25 +1946,74 @@ def test_the_wait_key_keeps_a_wait_that_a_cut_off_command_hid(
     assert _wait_key(found) == (utc_text(NOW + 4 * HOUR), False)
 
 
-def test_the_wait_key_keeps_a_verifys_wait_after_a_run_began(
+def test_a_verifys_wait_is_kept_while_no_run_ended_as_done_after_it(
     copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path
 ) -> None:
+    # The verify stops after the last run that ended as done.
     workspace, config = copy("done")
+    done_at = _read(workspace, config)["last_done"]["ended_at"]
     name = _verify_stopped(_layout(workspace, config), tmp_path, at=NOW + HOUR)
-    # A run is given before the verify's wait of two hours has passed.
-    states.go_on(workspace, config, now=NOW + 2 * HOUR)
+    assert utc_seconds(done_at) < NOW + HOUR
+    # A run is given before the verify's wait of two hours has passed, and is
+    # cut off (Ctrl-C) in its listing: it does not end as done.
+    with (
+        unittest.mock.patch.object(sync_run, "list_all", side_effect=KeyboardInterrupt),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        states.go_on(workspace, config, now=NOW + 2 * HOUR)
 
     found = _read(workspace, config, now=NOW + 2 * HOUR + 1)
 
     # The lines for a person name no wait: a run began after the verify
-    # stopped.
-    assert found["state"] == "done"
+    # stopped, and its last stop is the Ctrl-C.
+    assert found["state"] == "next_run_takes_it_up"
+    assert found["last_done"]["ended_at"] == done_at
     assert found["unfinished_verify"]["name"] == name
-    lines = status.status_lines(found)
-    assert lines[1] == "State: the last run ended as done."
-    assert not any(line.startswith("Read:") for line in lines)
+    assert found["run"]["stopped_by"] == "KeyboardInterrupt"
+    assert not any(line.startswith("Read:") for line in status.status_lines(found))
     # The key still gives the end of the verify's wait.
     assert _wait_key(found) == (utc_text(NOW + 3 * HOUR), False)
+
+
+@pytest.mark.parametrize("kind", ["run", "verify"])
+def test_the_wait_key_leaves_out_a_stop_before_the_last_run_that_ended_as_done(
+    copy: Callable[[str], tuple[Workspace, RunConfig]], tmp_path: Path, kind: str
+) -> None:
+    # A run, or a verify, stops at NZGD's wait of two hours.
+    if kind == "run":
+        workspace, config = _stopped_by_a_site(copy, _slowed_down("429 7200"))
+    else:
+        workspace, config = copy("done")
+        _verify_stopped(_layout(workspace, config), tmp_path, at=NOW + HOUR)
+    before = _read(workspace, config, now=NOW + 2 * HOUR)
+    assert _wait_key(before) == (utc_text(NOW + 3 * HOUR), False)
+    # A run given after the wait asks NZGD, is answered, and ends as done.
+    states.go_on(workspace, config, now=NOW + 4 * HOUR)
+
+    found = _read(workspace, config, now=NOW + 4 * HOUR + 1)
+
+    assert found["state"] == "done"
+    assert found["last_done"]["ended_at"] == utc_text(NOW + 4 * HOUR)
+    assert _wait_key(found) == (None, False)
+
+
+def test_an_unknown_wait_is_cleared_by_a_run_that_ends_as_done(
+    copy: Callable[[str], tuple[Workspace, RunConfig]],
+) -> None:
+    # NZGD asks for the most seconds the client reads: no clock shows the end.
+    seconds = "9" * 20
+    workspace, config = _stopped_by_a_site(copy, _slowed_down(f"429 {seconds}"))
+    before = _read(workspace, config, now=NOW + 2 * HOUR)
+    assert _wait_key(before) == (None, True)
+    # A person finds out from NZGD what is wrong, then gives a run, which
+    # takes the stopped run up and ends as done.
+    states.go_on(workspace, config, now=NOW + 3 * HOUR)
+
+    found = _read(workspace, config, now=NOW + 3 * HOUR + 1)
+
+    assert found["state"] == "done"
+    assert found["last_done"]["name"] == before["run"]["name"]
+    assert _wait_key(found) == (None, False)
 
 
 @pytest.mark.parametrize("kind", ["run", "verify"])

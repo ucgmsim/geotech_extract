@@ -788,9 +788,10 @@ once a command given too early is cut off (Ctrl-C, a closed terminal, a
 kill) while it holds back: that command has asked NZGD nothing. The wait
 still holds in both cases. If you did not write the time down,
 `gex sync status "$SYNC" --json` still gives it, in the key
-`nzgd_wait_until`, which is read from every stop. The report of the run
-or the verify gives it too: its list `Events` keeps every stop, with its
-time and the seconds that NZGD asked for.
+`nzgd_wait_until`, which is read from every stop since the last run that
+ended as done. The report of the run or the verify gives it too: its list
+`Events` keeps every stop, with its time and the seconds that NZGD asked
+for.
 
 #### `10 failures in a row`
 

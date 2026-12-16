@@ -775,7 +775,8 @@ def _read_store(
             "stop_words": _first_sentence(words) or None,
             "stopped_at": stopped_at,
         }
-    status["nzgd_wait_until"], status["nzgd_wait_unknown"] = _nzgd_wait(store)
+    done_at = None if done is None else done["ended_at"]
+    status["nzgd_wait_until"], status["nzgd_wait_unknown"] = _nzgd_wait(store, done_at)
     baseline = _run_row(store, "kind = ? AND ended_at IS NULL", model.KIND_BASELINE)
     if baseline is None:
         return None, by_itself
@@ -905,21 +906,30 @@ def _stop_parts(words: str) -> tuple[str, str]:
     return stopped_by, said
 
 
-def _nzgd_wait(store: sqlite3.Connection) -> tuple[str | None, bool]:
+def _nzgd_wait(
+    store: sqlite3.Connection, done_at: str | None
+) -> tuple[str | None, bool]:
     """Find the end of the latest wait of more than an hour that NZGD asked for.
 
-    It reads every stop that the store keeps, of runs and of verifies, ended
-    or not: also a stop after which a call took the run up, the next run
-    ended it, or a person ended it by hand. A wait holds from the time NZGD
-    asked for it, whatever happened to the run since. So the end is kept in
-    the three cases in which the lines for a person name the wait no longer
-    (:func:`_long_wait`). No clock is read: the end is given also when it
-    has passed.
+    It reads every stop since the last run that ended as done, of runs and
+    of verifies, ended or not: also a stop after which a call took the run
+    up, the next run ended it, or a person ended it by hand. None of these
+    ended as done, and a wait holds from the time NZGD asked for it,
+    whatever happened to the run since. So the end is kept in the three
+    cases in which the lines for a person name the wait no longer
+    (:func:`_long_wait`). A run that ended as done after a stop asked NZGD
+    and was answered: the older stop's wait no longer tells anything, and
+    is left out. So a wait whose end no clock can show is cleared by such a
+    run too. No clock is read: the end is given also when it has passed.
 
     Parameters
     ----------
     store : sqlite3.Connection
         The store, open read-only.
+    done_at : str or None
+        When the last run of kind ``run`` that ended as done ended, in UTC
+        (``last_done.ended_at``): only the stops later than it are read.
+        None where no run ended as done: then every stop is read.
 
     Returns
     -------
@@ -934,9 +944,11 @@ def _nzgd_wait(store: sqlite3.Connection) -> tuple[str | None, bool]:
     sqlite3.Error
         If it cannot be read.
     """
+    # Times are kept as YYYY-MM-DDTHH:MM:SSZ, so later text is a later time.
     rows = store.execute(
-        "SELECT at, words FROM event WHERE kind = ? ORDER BY event_id",
-        (common.EVENT_STOPPED,),
+        "SELECT at, words FROM event WHERE kind = ? AND (? IS NULL OR at > ?)"
+        " ORDER BY event_id",
+        (common.EVENT_STOPPED, done_at, done_at),
     ).fetchall()
     ends, unknown = [], False
     for at, words in rows:
@@ -1460,7 +1472,8 @@ def _long_wait(status: Mapping[str, Any]) -> _Wait | None:
     cannot see", and the report keeps every stop in its list of events.
 
     A program reads the key ``nzgd_wait_until`` instead (:func:`_nzgd_wait`):
-    it is read from every stop, and keeps the wait in each of these cases.
+    it is read from every stop since the last run that ended as done, and
+    keeps the wait in each of these cases until a run ends as done.
 
     Parameters
     ----------
