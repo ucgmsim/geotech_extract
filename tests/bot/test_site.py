@@ -72,3 +72,13 @@ def test_a_copy_is_a_site_of_its_own(made_site: site.Site, tmp_path: Path) -> No
 
     assert copied.run_once(site.DAY_AFTER) == 0
     assert len(copied.fake.nzgd.records) == len(made_site.fake.nzgd.records) + 1
+
+
+def test_a_copy_keeps_one_clock_for_the_site_and_its_file_store(
+    made_site: site.Site, tmp_path: Path
+) -> None:
+    copied = made_site.copy(tmp_path / "copy")
+
+    assert copied.fake.blobs.time is copied.time
+    assert copied.time is not made_site.time
+    assert copied.fake.blobs.time is not made_site.fake.blobs.time

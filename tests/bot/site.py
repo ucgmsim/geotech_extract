@@ -226,7 +226,10 @@ class Site:
             The copy, which shares nothing with this site.
         """
         shutil.copytree(self.folder, folder)
-        return Site(folder, copy.deepcopy(self.fake), copy.deepcopy(self.time))
+        # One deep copy, so that the file store and the site keep sharing
+        # one clock.
+        fake, time = copy.deepcopy((self.fake, self.time))
+        return Site(folder, fake, time)
 
 
 def make(folder: Path) -> Site:
