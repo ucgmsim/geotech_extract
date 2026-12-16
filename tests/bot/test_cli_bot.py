@@ -275,6 +275,7 @@ STATUS_KEYS = (
     "firings_held",
     "firings_waiting",
     "resumed",
+    "storage_copy",
     "key_file",
 )
 
@@ -302,6 +303,30 @@ def test_status_json_holds_every_key_the_readme_lists(toml: Path) -> None:
     assert full["last_version"]["name"] == "2026-12-01_gex-1.0.0"
     assert full["not_yet_up"]["tries"] == 1
     assert full["firings_held"] == 2 and full["wait_until"] == FULL.wait_until
+
+
+def test_status_shows_the_storage_copy_only_where_the_settings_keep_one(
+    toml: Path,
+) -> None:
+    def shown() -> dict[str, Any]:
+        return json.loads(
+            runner.invoke(app, ["bot", "status", str(toml), "--json"]).stdout
+        )
+
+    assert shown()["storage_copy"] is None
+    toml.write_text(
+        TOML
+        + '[storage]\nversions = "r:v"\nmirror_copy = "r:c"\n'
+        + 'mirror_copy_through = "20261201T000000Z-3"\n'
+    )
+    assert shown()["storage_copy"] == {"through": "20261201T000000Z-3", "tries": 0}
+    memory.write(
+        toml.parent,
+        Memory(storage_copy_through="20261208T000000Z-4", storage_copy_tries=1),
+    )
+    assert shown()["storage_copy"] == {"through": "20261208T000000Z-4", "tries": 1}
+    out = runner.invoke(app, ["bot", "status", str(toml)]).stdout
+    assert "20261208T000000Z-4" in out
 
 
 # ---- gex bot resume --------------------------------------------------------

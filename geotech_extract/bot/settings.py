@@ -16,6 +16,7 @@ kind of database that may go up is a name in ``ALLOWED_FILES``. Be careful:
 ``as_extracted.db`` is not in that list, and must never be.
 """
 
+import re
 import tomllib
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -37,7 +38,16 @@ ALLOWED_FILES = (
 
 DEFAULT_FILES = ("curated.db", "site_context.db", "vs30_estimates.db")
 """The databases that go up when ``[storage]`` names no files."""
-_STORAGE_KEYS = ("rclone", "rclone_config", "versions", "files")
+_STORAGE_KEYS = (
+    "rclone",
+    "rclone_config",
+    "versions",
+    "files",
+    "mirror_copy",
+    "mirror_copy_through",
+)
+RUN_NAME = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9]+")
+"""The form of the name of a run of the sync, and of its folder under ``state/runs/``."""
 _TABLES = ("limits", "storage")
 
 
@@ -90,12 +100,21 @@ class Storage:
         the bot adds that name itself.
     files : tuple[str, ...]
         The databases of ``databases/`` that go up.
+    mirror_copy : str or None
+        ``<remote>:<folder>``: the folder on the storage that holds the copy
+        of the sync's folder, with ``mirror/`` and ``archive/`` in it. None:
+        the bot keeps no copy. It is set together with ``mirror_copy_through``.
+    mirror_copy_through : str or None
+        The name of the last run of the sync whose moves are in that copy on
+        the day the bot is set up. None where ``mirror_copy`` is None.
     """
 
     rclone: str
     rclone_config: Path | None
     versions: str
     files: tuple[str, ...]
+    mirror_copy: str | None = None
+    mirror_copy_through: str | None = None
 
 
 @dataclass(frozen=True)
@@ -263,6 +282,66 @@ def _files(value: object, where: Path) -> tuple[str, ...]:
     return tuple(value)
 
 
+def _mirror_copy(
+    table: dict[str, Any], versions: str, where: Path
+) -> tuple[str | None, str | None]:
+    """Check ``storage.mirror_copy`` and ``storage.mirror_copy_through``.
+
+    Parameters
+    ----------
+    table : dict[str, Any]
+        What the file holds under ``storage``.
+    versions : str
+        The checked ``storage.versions``.
+    where : Path
+        The file, for the message.
+
+    Returns
+    -------
+    tuple[str | None, str | None]
+        The two values, both None where both are left out.
+
+    Raises
+    ------
+    ConfigError
+        If only one is given, ``mirror_copy`` is not ``<remote>:<folder>``,
+        it is the folder of the versions or lies inside it (or the other
+        way round), or ``mirror_copy_through`` is not the name of a run.
+    """
+    copy = table.get("mirror_copy")
+    through = table.get("mirror_copy_through")
+    if copy is None and through is None:
+        return None, None
+    if copy is None or through is None:
+        left_out = "mirror_copy" if copy is None else "mirror_copy_through"
+        raise ConfigError(
+            f"{where}: storage.{left_out} is missing; "
+            "storage.mirror_copy and storage.mirror_copy_through go together"
+        )
+    text = copy if isinstance(copy, str) else ""
+    remote, _, folder = text.partition(":")
+    if ":" not in text or not folder.strip("/"):
+        raise ConfigError(
+            f"{where}: storage.mirror_copy must be <remote>:<folder of the copy>"
+        )
+    other_remote, _, other_folder = versions.partition(":")
+    mine = folder.strip("/")
+    theirs = other_folder.strip("/")
+    if remote == other_remote and (
+        mine == theirs or mine.startswith(theirs + "/") or theirs.startswith(mine + "/")
+    ):
+        raise ConfigError(
+            f"{where}: storage.mirror_copy must not be the folder of "
+            "storage.versions, nor inside it, nor hold it"
+        )
+    if not isinstance(through, str) or not RUN_NAME.fullmatch(through):
+        raise ConfigError(
+            f"{where}: storage.mirror_copy_through must be the name of a run "
+            "of the sync, for example 20261201T000000Z-3"
+        )
+    return text, through
+
+
 def _storage(table: object, where: Path) -> Storage:
     """Read ``[storage]``.
 
@@ -295,6 +374,8 @@ def _storage(table: object, where: Path) -> Storage:
     if not isinstance(rclone, str) or not rclone:
         raise ConfigError(f"{where}: storage.rclone must be a non-empty text")
     config = table.get("rclone_config")
+    versions = _versions(table.get("versions"), where)
+    copy, through = _mirror_copy(table, versions, where)
     return Storage(
         rclone=rclone,
         rclone_config=(
@@ -302,8 +383,10 @@ def _storage(table: object, where: Path) -> Storage:
             if config is None
             else _full_path(config, "storage.rclone_config", where)
         ),
-        versions=_versions(table.get("versions"), where),
+        versions=versions,
         files=_files(table.get("files", list(DEFAULT_FILES)), where),
+        mirror_copy=copy,
+        mirror_copy_through=through,
     )
 
 
@@ -326,7 +409,8 @@ def load(path: Path) -> BotSettings:
         If the file is not there or is not TOML, has a key that is unknown,
         lacks one of the four paths, has a path that is not a full path, a
         limit below 1, a name of a database that may not go up, or a
-        ``storage.versions`` that has no ``:`` or ends with ``latest``.
+        ``storage.versions`` that has no ``:`` or ends with ``latest``, or a
+        wrong ``storage.mirror_copy`` or ``storage.mirror_copy_through``.
     """
     try:
         with path.open("rb") as handle:

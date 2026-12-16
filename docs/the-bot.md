@@ -29,6 +29,7 @@ Put the names of your machine in their place:
 | `<bot>` | The bot's account. |
 | `<readers>` | The group of the people who may read the data. |
 | `<remote>:<folder of the versions>` | Where the versions go on the group's storage. |
+| `<remote>:<folder of the copy>` | Where the storage copy of the mirror and the archive is, if the bot keeps one. |
 
 ## What the bot does
 
@@ -40,17 +41,32 @@ One firing, in this order (the code is `geotech_extract/bot/firing.py`):
 4. It reads the status of the sync, and asks the table of `geotech_extract/bot/decide.py` what to do.
 5. It gives `gex sync run` while the table says so, at most 4 times.
 6. After a run that ended as done, it marks a build that an earlier firing cut off.
-7. It takes up a version that is built and not yet up, and brings `latest` up to date.
-8. It asks whether a build is due. If not, the firing ends.
-9. It checks the free disk and the bot's own code.
-10. It makes a new workspace, gives the steps of the build, and checks the build.
-11. It keeps a dated copy of the registry of ids.
-12. It puts the version up, and brings `latest` up to date. Every end writes the memory.
+7. Where `bot.toml` sets a storage copy of the mirror, it adds to that copy the files that the runs since the last copy fetched, renamed or archived. A copy that fails once does not hold anything back; the next firing tries again.
+8. It takes up a version that is built and not yet up, and brings `latest` up to date.
+9. It asks whether a build is due. If not, the firing ends.
+10. It checks the free disk and the bot's own code.
+11. It makes a new workspace, gives the steps of the build, and checks the build.
+12. It keeps a dated copy of the registry of ids.
+13. It puts the version up, and brings `latest` up to date. Every end writes the memory.
 
 **A version** is a dated folder on the storage, such as
 `2027-01-09_gex-1.0.0`. Once it is whole, nobody changes it. `latest` is a
 folder that the bot makes equal to the newest version, so that one share
 link always gives the newest. It is the one place where the bot writes over.
+
+**The storage copy of the mirror and the archive.** The sync keeps the
+files of NZGD in its `mirror/`, and moves a file that NZGD withdraws or
+changes into `archive/<run>/`: after that, the archive is the only place
+where that file still is. The group keeps a copy of both on its storage
+(`mirror_copy` in `bot.toml`). After each run that ended as done, the bot
+adds to it the files that the runs since the last copy fetched, renamed or
+archived, and checks them. It only adds and writes over. It never deletes
+or renames on the storage. So a file that NZGD renamed is there under both
+names, and a file that NZGD withdrew stays. The copy is everything the
+group ever had, not an exact copy of the mirror. It is never in the folder
+of the versions. The list of the names of the files is a file in the bot's
+folder that only the bot can read, and it is removed when the copy ends.
+`gex bot status` says how far the copy has come (the line `The storage copy`).
 
 A build is due when both are true. The mirror or the catalog changed since
 the last build. The last version is at least 28 days old (the limit
@@ -405,6 +421,29 @@ rclone --config "<bot folder>/secret/rclone.conf" lsf "<remote>:<folder of the v
 
 **Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. The next firing brings `latest` up to date.
 
+### The storage copy of the mirror failed twice
+
+**What the bot saw.** Adding the files of the last runs to the storage copy
+of the mirror and the archive failed 2 times in a row. `gex bot status`
+says `The storage copy of the mirror holds the moves up to the run ...;
+failed tries in a row: 2`.
+
+**What it means.** `rclone` could not copy or check: the storage cannot be
+reached, the token of the storage ran out, or there is no room. The sync
+itself is fine. A file that NZGD withdrew is now on one disk only (the
+archive of this machine), until the copy is made. The bot has not copied any
+later run either: the next copy takes all the runs since the last good one.
+
+**What to do.**
+
+1. Read the last log in the folder `log` of the bot's folder. It holds the words of `rclone`.
+2. As the bot, try the storage: `rclone --config <bot folder>/secret/rclone.conf lsf <remote>:<folder of the copy>`.
+3. If the storage does not answer, or the token ran out, the person who owns the account renews it. The file rclone.conf is then copied again (see [Set the bot up on a machine](#set-the-bot-up-on-a-machine)).
+4. Look whether the storage has room for the files.
+5. Delete nothing on the storage, and change nothing in the copy by hand.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the storage answers. The next firing copies what the runs since the last good copy moved.
+
 ### The last build cannot be read
 
 **What the bot saw.** The bot could not tell whether a build is due. The
@@ -667,6 +706,20 @@ export UV_CACHE_DIR="<bot folder>/tools/uv-cache"
 **The storage.**
 
 13. A person makes the folder of the versions on the storage, once.
+
+    Where the bot also keeps the storage copy of the mirror and the archive,
+    a person makes its folder on the storage too, once (`<remote>:<folder of the copy>`),
+    and it may not be the folder of the versions nor inside it. The group's copy
+    of the mirror and the archive is put there by hand first. Then two settings go
+    into `bot.toml`, and they go together. `mirror_copy` is
+    `<remote>:<folder of the copy>`: the folder that holds `mirror/` and `archive/`.
+    `mirror_copy_through` is the name of the last run of the sync whose moves are
+    already in that copy on the day of the set-up. It must be that run exactly. A
+    name that is too early copies runs again (nothing is lost). A name that is too
+    late leaves files out of the copy for good. A run's name is the name of its
+    folder under `<data folder>/nzgd/state/runs/`; `gex sync status --json` names the last
+    run that ended as done (the key `last_done.name`). Leave both settings
+    out where the bot keeps no copy.
 14. After the first version is up, a person whose account stays makes ONE share link to `latest`, once.
 
 **The units.**

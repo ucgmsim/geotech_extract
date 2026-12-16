@@ -102,6 +102,8 @@ def test_the_bot_toml_template_loads_once_its_placeholders_are_filled(
     assert loaded.storage.files == settings.DEFAULT_FILES
     assert loaded.storage.versions == "made-up:versions"
     assert loaded.storage.rclone_config == tmp_path / "bot" / "secret" / "rclone.conf"
+    assert loaded.storage.mirror_copy is None
+    assert loaded.storage.mirror_copy_through is None
     # Every key that ``load`` knows is named, each with a comment above it.
     keys = {
         *settings.PATH_KEYS,
@@ -109,8 +111,12 @@ def test_the_bot_toml_template_loads_once_its_placeholders_are_filled(
         *settings._STORAGE_KEYS,
     }
     lines = template.splitlines()
+    optional = {"mirror_copy", "mirror_copy_through"}
     for key in keys:
-        found = [n for n, line in enumerate(lines) if line.startswith(f"{key} =")]
+        start = "# " if key in optional else ""
+        found = [
+            n for n, line in enumerate(lines) if line.startswith(f"{start}{key} =")
+        ]
         assert len(found) == 1, key
         assert lines[found[0] - 1].startswith("#"), key
     for table in ("limits", "storage"):

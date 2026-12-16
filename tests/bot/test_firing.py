@@ -820,3 +820,115 @@ def test_a_refusal_before_any_folder_is_made_marks_nothing(
     before = sorted(p.name for p in bench.settings.builds.iterdir())
     assert bench.fire() == 1
     assert sorted(p.name for p in bench.settings.builds.iterdir()) == before
+
+
+# ---- the storage copy of the mirror and the archive ------------------------
+
+
+def with_a_copy(bench: Bench, through: str = "20200101T000000Z-1") -> None:
+    """Let the settings keep a copy; the copy holds the moves up to ``through``."""
+    storage = bench.settings.storage
+    assert storage is not None
+    bench.settings = dataclasses.replace(
+        bench.settings,
+        storage=dataclasses.replace(
+            storage, mirror_copy="made-up:copy", mirror_copy_through=through
+        ),
+    )
+
+
+def the_runs(bench: Bench) -> list[str]:
+    runs = source_layout(bench.site.sync, bench.site.config).runs
+    return sorted(p.name for p in runs.iterdir())
+
+
+def the_copy(bench: Bench) -> dict[str, bytes]:
+    folder = bench.world / "copy"
+    return {
+        str(p.relative_to(folder)): p.read_bytes()
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+def is_a_copy_call(call: tuple[str, ...]) -> bool:
+    return call[0] == "outside" and "--files-from-raw" in call
+
+
+def test_a_done_run_that_moved_files_brings_the_storage_copy_up(bench: Bench) -> None:
+    with_a_copy(bench)
+    assert bench.fire() == 0
+    got = the_copy(bench)
+    assert any(place.startswith(f"mirror/{site.NEW_RECORD}/") for place in got)
+    assert any(place.startswith("archive/") for place in got)
+    root = source_layout(bench.site.sync, bench.site.config).root
+    assert all((root / place).read_bytes() == data for place, data in got.items())
+    kept = bench.memory()
+    assert kept.storage_copy_through == the_runs(bench)[-1]
+    assert kept.storage_copy_tries == 0
+    # The copy comes before every step of the build, and no list is left behind.
+    kinds = bench.commands.calls
+    first_copy = next(n for n, call in enumerate(kinds) if is_a_copy_call(call))
+    assert first_copy < kinds.index(next(c for c in kinds if c[0] == "step"))
+    assert not [p for p in bench.folder.iterdir() if p.name.startswith("copy-list")]
+
+
+def test_with_no_mirror_copy_set_nothing_is_copied(bench: Bench) -> None:
+    assert bench.fire() == 0
+    assert not (bench.world / "copy").exists()
+    assert not [c for c in bench.commands.calls if is_a_copy_call(c)]
+    kept = bench.memory()
+    assert kept.storage_copy_through is None and kept.storage_copy_tries == 0
+    assert "storage copy" not in last_firing(bench).did
+
+
+def test_a_copy_that_fails_once_does_not_hold_the_build_back(bench: Bench) -> None:
+    with_a_copy(bench)
+    bench.remember(last_version=old_version(bench, 30))
+    bench.fail_rclone_call(1)
+    assert bench.fire() == 0
+    kept = bench.memory()
+    assert kept.storage_copy_tries == 1 and kept.storage_copy_through is None
+    assert kept.last_version is not None and kept.last_version.name == NAME
+    assert (bench.versions() / NAME).is_dir()
+    assert bench.note() is None
+    assert "copy" in last_firing(bench).did and "again" in last_firing(bench).did
+    assert not (bench.world / "copy").exists()
+    bench.commands.clock += DAY
+    assert bench.fire() == 0
+    kept = bench.memory()
+    assert kept.storage_copy_tries == 0
+    assert kept.storage_copy_through == the_runs(bench)[-1]
+    got = the_copy(bench)
+    first, second = the_runs(bench)[0], the_runs(bench)[1]
+    assert first < second
+    root = source_layout(bench.site.sync, bench.site.config).root
+    layout_runs = root / "state" / "runs"
+    for run in (first, second):
+        moved = upload.what_runs_moved(root, [run])
+        assert moved and set(moved) <= set(got), (layout_runs / run).name
+
+
+def test_a_copy_that_fails_twice_needs_a_person(bench: Bench) -> None:
+    with_a_copy(bench)
+    bench.remember(storage_copy_tries=1)
+    bench.fail_rclone_call(1)
+    assert bench.fire() == 1
+    note = bench.note()
+    assert note is not None
+    assert note.read == ("docs/the-bot.md#the-storage-copy-of-the-mirror-failed-twice")
+    assert bench.memory().storage_copy_tries == 2
+    assert bench.commands.steps == []
+    assert not (bench.versions() / NAME).exists()
+
+
+def test_told_to_stop_during_the_copy_writes_no_note_and_counts_no_try(
+    bench: Bench,
+) -> None:
+    with_a_copy(bench)
+    bench.remember(storage_copy_tries=1)
+    bench.commands.kill_when = lambda call: is_a_copy_call(call) and call[2] == "copy"
+    assert bench.fire() == 143
+    _stopped_cleanly(bench)
+    kept = bench.memory()
+    assert kept.storage_copy_tries == 1 and kept.storage_copy_through is None

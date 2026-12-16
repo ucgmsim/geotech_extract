@@ -38,3 +38,12 @@ rclone_config = "<bot folder>/secret/rclone.conf"
 versions = "<remote>:<folder of the versions>"
 # The databases that go up with each version.
 files = ["curated.db", "site_context.db", "vs30_estimates.db"]
+# Optional: the storage copy of the sync's mirror and archive. Set both keys
+# or neither. Remove the "#" at the start of each of the two lines to use them.
+# The folder of the copy on the storage, with mirror/ and archive/ in it. It may
+# not be the folder of the versions, nor inside it.
+# mirror_copy = "<remote>:<folder of the copy>"
+# The name of the last run of the sync whose moves are already in that copy on
+# the day of the set-up: a folder of <data folder>/nzgd/state/runs/. Find it
+# with gex sync status.
+# mirror_copy_through = "<name of a run>"

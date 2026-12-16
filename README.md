@@ -2210,6 +2210,7 @@ not there is `null`:
 - `firings_held`: firings in a row that another command held the lock.
 - `firings_waiting`: firings since the note was written.
 - `resumed`: who gave the last `gex bot resume`, or `null`. It holds `by` and `at`.
+- `storage_copy`: the storage copy of the mirror, or `null` where `bot.toml` sets no `mirror_copy`. It holds `through` (the name of the last run whose moves are copied) and `tries` (failed tries in a row).
 - `key_file`: `set`, `not set` or `not for you to read`.
 
 The page for the person who looks after the bot is [The bot](docs/the-bot.md):

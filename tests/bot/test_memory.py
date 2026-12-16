@@ -122,3 +122,26 @@ def test_a_note_that_cannot_be_read_is_refused(tmp_path: Path) -> None:
     )
     with pytest.raises(memory.BotMemoryError, match="NEEDS_A_PERSON"):
         memory.needs_a_person(tmp_path)
+
+
+def test_the_storage_copy_is_written_and_read(tmp_path: Path) -> None:
+    """The run that the copy has reached and the failed tries are kept."""
+    kept = memory.Memory(
+        storage_copy_through="20261201T000000Z-3", storage_copy_tries=1
+    )
+    memory.write(tmp_path, kept)
+    assert memory.read(tmp_path) == kept
+    assert memory.Memory().storage_copy_through is None
+    assert memory.Memory().storage_copy_tries == 0
+
+
+def test_an_older_file_without_the_storage_copy_reads_with_the_defaults(
+    tmp_path: Path,
+) -> None:
+    """The format stays 1: a file that lacks the two fields is still read."""
+    (tmp_path / "state.json").write_text(
+        json.dumps({"format": 1, "firings_held": 2}), encoding="utf-8"
+    )
+    got = memory.read(tmp_path)
+    assert got.firings_held == 2
+    assert got.storage_copy_through is None and got.storage_copy_tries == 0

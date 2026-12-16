@@ -1335,6 +1335,15 @@ def _bot_shown(
         "firings_held": kept.firings_held,
         "firings_waiting": kept.firings_waiting,
         "resumed": plain(kept.resumed),
+        "storage_copy": (
+            None
+            if settings.storage is None or settings.storage.mirror_copy is None
+            else {
+                "through": kept.storage_copy_through
+                or settings.storage.mirror_copy_through,
+                "tries": kept.storage_copy_tries,
+            }
+        ),
         "key_file": _bot_key_file(settings.folder),
     }
 
@@ -1401,6 +1410,12 @@ def _bot_lines(shown: dict[str, Any], toml: Path) -> list[str]:
     lines.append(
         f"Firings in a row that another command held the lock: {shown['firings_held']}."
     )
+    copy = shown["storage_copy"]
+    if copy is not None:
+        lines.append(
+            f"The storage copy of the mirror holds the moves up to the run "
+            f"{copy['through']}; failed tries in a row: {copy['tries']}."
+        )
     resumed = shown["resumed"]
     if resumed is not None:
         lines.append(f"Last gex bot resume: by {resumed['by']}, at {resumed['at']}.")

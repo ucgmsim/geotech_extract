@@ -14,6 +14,15 @@ numbers of a version say what a release means for you:
 
 ### Added
 
+- The bot keeps the group's storage copy of the sync's mirror and archive current. Two new keys of
+  `[storage]` in `bot.toml`, `mirror_copy` and `mirror_copy_through`, go together; with neither, the
+  bot keeps no copy. After each run that ended as done, the bot adds to the copy the files that the
+  runs since the last copy fetched, renamed or archived, and checks them. It only adds and writes
+  over, and never deletes or renames on the storage, so the copy is everything the group ever had,
+  not an exact mirror. A copy that fails once is tried again by the next firing; at the second
+  failure in a row the bot asks for a person (`docs/the-bot.md`, "The storage copy of the mirror
+  failed twice"). `gex bot status` shows how far the copy has come, and its `--json` has the new key
+  `storage_copy`. Nothing that the package stores changes.
 - `gex sync status --json` has two keys more, for a program that runs the sync with no one at the
   screen. `nzgd_wait_until` is the latest end, in UTC, of a wait of more than an hour that NZGD
   asked for: each wait counted from its stop, over every stop of a run or a verify since the last

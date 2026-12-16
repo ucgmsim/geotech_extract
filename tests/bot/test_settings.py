@@ -158,3 +158,67 @@ def test_a_missing_file_and_bad_toml_are_refused(tmp_path: Path) -> None:
         settings.load(tmp_path / "bot.toml")
     with pytest.raises(ConfigError, match="not valid TOML"):
         settings.load(write(tmp_path, "this is = = not toml"))
+
+
+COPY = (
+    '[storage]\nversions = "remote:team/versions"\n'
+    'mirror_copy = "remote:team/nzgd"\n'
+    'mirror_copy_through = "20261201T000000Z-3"\n'
+)
+
+
+def test_the_storage_copy_keys_are_read_together(tmp_path: Path) -> None:
+    """Both keys left out: no copy. Both given: they are read as they are."""
+    plain = settings.load(
+        write(tmp_path, MINIMAL + '[storage]\nversions = "r:t"\n')
+    ).storage
+    assert plain is not None
+    assert plain.mirror_copy is None and plain.mirror_copy_through is None
+    both = settings.load(write(tmp_path, MINIMAL + COPY)).storage
+    assert both is not None
+    assert both.mirror_copy == "remote:team/nzgd"
+    assert both.mirror_copy_through == "20261201T000000Z-3"
+
+
+@pytest.mark.parametrize(
+    "lines, key",
+    [
+        ('mirror_copy = "remote:team/nzgd"\n', "storage.mirror_copy_through"),
+        ('mirror_copy_through = "20261201T000000Z-3"\n', "storage.mirror_copy"),
+        (
+            'mirror_copy = "no_colon"\nmirror_copy_through = "20261201T000000Z-3"\n',
+            "storage.mirror_copy",
+        ),
+        (
+            'mirror_copy = "remote:"\nmirror_copy_through = "20261201T000000Z-3"\n',
+            "storage.mirror_copy",
+        ),
+        (
+            (
+                'mirror_copy = "remote:team/versions"\n'
+                'mirror_copy_through = "20261201T000000Z-3"\n'
+            ),
+            "storage.mirror_copy",
+        ),
+        (
+            (
+                'mirror_copy = "remote:team/versions/inside"\n'
+                'mirror_copy_through = "20261201T000000Z-3"\n'
+            ),
+            "storage.mirror_copy",
+        ),
+        (
+            'mirror_copy = "remote:team"\nmirror_copy_through = "20261201T000000Z-3"\n',
+            "storage.mirror_copy",
+        ),
+        (
+            'mirror_copy = "remote:team/nzgd"\nmirror_copy_through = "last week"\n',
+            "storage.mirror_copy_through",
+        ),
+    ],
+)
+def test_a_wrong_storage_copy_is_refused(tmp_path: Path, lines: str, key: str) -> None:
+    """One key alone, a bad folder, or a folder of the versions: a sentence with the key."""
+    text = MINIMAL + '[storage]\nversions = "remote:team/versions"\n' + lines
+    with pytest.raises(ConfigError, match=key):
+        settings.load(write(tmp_path, text))

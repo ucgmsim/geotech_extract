@@ -4,9 +4,15 @@ A version goes into a new folder, named by its date and the release of the
 package, for example ``2027-01-09_gex-1.0.0``. The folder is never touched
 again. Beside the dated folders stands one folder, ``latest``, that is made
 equal to the newest version, so that one share link always gives the newest.
-``latest`` is the only place on the storage where the bot writes over
-anything. The bot never deletes on the storage: no call of this module is
-``sync``, ``delete``, ``purge``, ``move``, ``rmdir`` or ``rmdirs``.
+``latest`` is the only place on the storage where the bot writes over a
+version. The bot never deletes on the storage: no call of this module is
+``sync``, ``delete``, ``purge``, ``move``, ``moveto``, ``rmdir`` or ``rmdirs``.
+
+A second job is the storage copy of the sync's mirror and archive
+(:func:`copy_what_runs_moved`). After a run of the sync, the files that the
+runs since the last copy fetched, renamed or archived are added to a copy
+on the storage. The copy only grows: it is everything the group ever had,
+not an exact mirror. It never goes into the folder of the versions.
 
 The outside program ``rclone`` does the copying; the bot starts it through
 :class:`~geotech_extract.bot.commands.Commands`.
@@ -17,16 +23,24 @@ A new call of ``rclone`` must go through :func:`_target`, which is the one
 place that builds the place where the bot writes.
 """
 
+import contextlib
 import os
 import re
+import secrets
 import shutil
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from geotech_extract.bot.commands import Commands
-from geotech_extract.bot.settings import ALLOWED_FILES, Storage
+from geotech_extract.bot.settings import ALLOWED_FILES, RUN_NAME, Storage
 from geotech_extract.fileio import sha256_file, writing_text
+from geotech_extract.sync import model, plan
+from geotech_extract.sync.apply import archive_place
+from geotech_extract.sync.common import PLAN_FILE
+from geotech_extract.sync.errors import SyncStop
+from geotech_extract.sync.layout import SourceLayout
 
 LATEST = "latest"
 """The name of the folder that is equal to the newest version."""
@@ -509,3 +523,200 @@ def bring_latest(name: str, storage: Storage, commands: Commands) -> None:
         f"{latest}/{NOTE}",
     )
     _rclone(storage, commands, "check latest", "check", source, latest)
+
+
+def runs_to_copy(sync_folder: Path, *, after: str, through: str) -> list[str]:
+    """Name the runs of the sync whose moves the storage copy may still lack.
+
+    A run's name begins with its start time, so the order of the names is
+    the order of the runs.
+
+    Parameters
+    ----------
+    sync_folder : Path
+        The sync's folder (``data_folder`` of ``gex sync status``).
+    after : str
+        The last run that the copy holds. It is left out.
+    through : str
+        The last run to copy. It is taken in.
+
+    Returns
+    -------
+    list[str]
+        The names of the folders of ``state/runs/`` that sort after
+        ``after`` and not after ``through``, in order. A folder whose name
+        is not of the form of a run's name is passed over.
+    """
+    runs = SourceLayout(sync_folder).runs
+    if not runs.is_dir():
+        return []
+    return sorted(
+        entry.name
+        for entry in runs.iterdir()
+        if RUN_NAME.fullmatch(entry.name) and after < entry.name <= through
+    )
+
+
+def what_runs_moved(sync_folder: Path, runs: Sequence[str]) -> list[str]:
+    """Name the files that the plans of some runs put into the mirror or the archive.
+
+    A fetch and a rename leave a file at the target of their action, in the
+    mirror. An archive leaves it in ``archive/<run>/``, at the place that
+    the sync's own :func:`~geotech_extract.sync.apply.archive_place` gives.
+    A mark leaves no file. A run that has no plan is passed over. No file of
+    the mirror is read: the function only asks whether it is there.
+
+    Parameters
+    ----------
+    sync_folder : Path
+        The sync's folder.
+    runs : Sequence[str]
+        The names of the runs.
+
+    Returns
+    -------
+    list[str]
+        Each place once, relative to the sync's folder, sorted, and only
+        those that are a file there now. A file that a later run moved on,
+        or that was never fetched, is not there and is left out.
+
+    Raises
+    ------
+    UploadError
+        If the plan of a run cannot be read.
+    """
+    layout = SourceLayout(sync_folder)
+    places: set[str] = set()
+    for name in runs:
+        path = layout.run_dir(name) / PLAN_FILE
+        if not path.is_file():
+            continue
+        try:
+            actions = plan.read_plan(path)
+            run = model.Run(0, model.KIND_RUN, name, model.PLAN, "", ())
+            for action in actions:
+                if action.kind in (model.FETCH, model.RENAME) and action.target:
+                    places.add(action.target)
+                elif action.kind == model.ARCHIVE and action.source:
+                    places.add(archive_place(run, action.source))
+        except (ValueError, OSError, SyncStop):
+            raise UploadError(
+                f"The plan of the run {name} could not be read."
+            ) from None
+    return sorted(
+        place
+        for place in places
+        if "\n" not in place and "\r" not in place and (sync_folder / place).is_file()
+    )
+
+
+def _copy_target(storage: Storage) -> str:
+    """Build the place of the storage copy. The only builder of it.
+
+    Parameters
+    ----------
+    storage : Storage
+        The storage.
+
+    Returns
+    -------
+    str
+        ``storage.mirror_copy``, with no ``/`` at its end.
+
+    Raises
+    ------
+    UploadError
+        If the storage keeps no copy.
+    """
+    if storage.mirror_copy is None:
+        raise UploadError("The storage keeps no copy of the mirror.")
+    return storage.mirror_copy.rstrip("/")
+
+
+def _write_the_list(places: Sequence[str], folder: Path) -> Path:
+    """Write the places, one a line, into a new file that only its owner reads.
+
+    Parameters
+    ----------
+    places : Sequence[str]
+        The places.
+    folder : Path
+        The folder of the new file.
+
+    Returns
+    -------
+    Path
+        The new file. Its name holds the time and random letters.
+    """
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    name = f"copy-list-{stamp}-{secrets.token_hex(8)}.txt"
+    path = folder / name
+    descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(places) + "\n")
+    return path
+
+
+def copy_what_runs_moved(
+    sync_folder: Path,
+    places: Sequence[str],
+    storage: Storage,
+    commands: Commands,
+    *,
+    list_folder: Path,
+) -> None:
+    """Add some files of the mirror and the archive to the storage copy, and check them.
+
+    It adds and writes over, and never deletes or renames on the storage.
+    The list of places is a file in ``list_folder`` that only its owner can
+    read, and it is removed when the calls end, also when one fails or
+    raises. The names of the files go into no error.
+
+    Parameters
+    ----------
+    sync_folder : Path
+        The sync's folder: the places are relative to it.
+    places : Sequence[str]
+        The places to copy. With none, nothing is done.
+    storage : Storage
+        The storage. Its ``mirror_copy`` is the target.
+    commands : Commands
+        How the bot starts ``rclone``.
+    list_folder : Path
+        The folder where the list of places is written.
+
+    Raises
+    ------
+    UploadError
+        If the storage keeps no copy, or the copy or the check fails. The
+        check is not called after a copy that failed.
+    """
+    if not places:
+        return
+    target = _copy_target(storage)
+    listed = _write_the_list(places, list_folder)
+    try:
+        _rclone(
+            storage,
+            commands,
+            "copy the files of the runs",
+            "copy",
+            "--files-from-raw",
+            str(listed),
+            "--no-traverse",
+            str(sync_folder),
+            target,
+        )
+        _rclone(
+            storage,
+            commands,
+            "check the files of the runs",
+            "check",
+            "--files-from-raw",
+            str(listed),
+            str(sync_folder),
+            target,
+        )
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            listed.unlink()

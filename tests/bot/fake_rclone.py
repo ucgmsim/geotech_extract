@@ -3,7 +3,13 @@
 A test writes a small executable file that runs :func:`main`, and gives its
 path as ``Storage.rclone``. The program knows ``lsf`` (with
 ``--max-depth 1``), ``copy`` (with ``--exclude NAME``), ``copyto`` and
-``check``, and the option ``--config PATH``, which it only notes. A remote
+``check``, and the option ``--config PATH``, which it only notes. ``copy``
+and ``check`` also know ``--files-from-raw FILE`` (only the files named in the
+file, one a line, are copied or compared; a named file that is not in the
+source makes ``copy`` end with 1 after it has copied the others, as the real
+one reports an error) and ``--no-traverse`` (noted only). The file's path
+and its mode at that moment are added as one JSON line to
+``<root>/lists.jsonl``. A remote
 ``made-up:some/folder`` stands for ``<FAKE_RCLONE_ROOT>/some/folder``.
 
 Each call is added as one JSON line to ``<root>/calls.jsonl``. A file
@@ -56,14 +62,23 @@ def _damaged(data: bytes) -> bytes:
     return bytes([data[0] ^ 1]) + data[1:]
 
 
-def _copy(source: Path, target: Path, excluded: list[str]) -> int:
+def _only(files: dict[str, bytes], names: list[str] | None) -> dict[str, bytes]:
+    """Keep the files that a list names; all of them where there is no list."""
+    if names is None:
+        return files
+    return {path: data for path, data in files.items() if path in names}
+
+
+def _copy(
+    source: Path, target: Path, excluded: list[str], names: list[str] | None = None
+) -> int:
     """Copy the files of a folder into another; never delete."""
     damage = _root() / "damage"
     name = damage.read_text().strip() if damage.exists() else None
     if not source.is_dir():
         print("directory not found", file=sys.stderr)
         return 3
-    for path, data in _files(source).items():
+    for path, data in _only(_files(source), names).items():
         if Path(path).name in excluded:
             continue
         if Path(path).name == name:
@@ -73,15 +88,20 @@ def _copy(source: Path, target: Path, excluded: list[str]) -> int:
             continue
         (target / path).write_bytes(data)
     target.mkdir(parents=True, exist_ok=True)
-    return 0
+    missing = [name for name in names or [] if not (source / name).is_file()]
+    return 1 if missing else 0
 
 
-def _check(first: Path, second: Path) -> int:
+def _check(first: Path, second: Path, names: list[str] | None = None) -> int:
     """Compare two folders both ways, by content."""
     if not first.is_dir() or not second.is_dir():
         print("directory not found", file=sys.stderr)
         return 3
-    one, two = _files(first), _files(second)
+    one, two = _only(_files(first), names), _only(_files(second), names)
+    for name in names or []:
+        if name not in one and name not in two:
+            print(f"ERROR : {name}: not found", file=sys.stderr)
+            return 1
     for path in sorted(one.keys() | two.keys()):
         if one.get(path) != two.get(path):
             print(f"ERROR : {path}: differs or is missing", file=sys.stderr)
@@ -122,15 +142,25 @@ def run(arguments: list[str]) -> int:
         return 1
     rest = list(arguments)
     options: dict[str, list[str]] = {"exclude": []}
+    names: list[str] | None = None
     positional: list[str] = []
     while rest:
         word = rest.pop(0)
-        if word in ("--config", "--max-depth", "--exclude"):
+        if word == "--no-traverse":
+            options[word] = []
+        elif word in ("--config", "--max-depth", "--exclude", "--files-from-raw"):
             if not rest:
                 return _refuse(word)
             value = rest.pop(0)
             if word == "--exclude":
                 options["exclude"].append(value)
+            elif word == "--files-from-raw":
+                listed = Path(value)
+                with (root / "lists.jsonl").open("a") as handle:
+                    mode = listed.stat().st_mode & 0o777
+                    handle.write(json.dumps({"list": value, "mode": mode}) + "\n")
+                names = listed.read_text(encoding="utf-8").splitlines()
+                options[word] = [value]
             else:
                 options[word] = [value]
         elif word.startswith("-"):
@@ -142,6 +172,10 @@ def run(arguments: list[str]) -> int:
     command, places = positional[0], [_place(p) for p in positional[1:]]
     if command not in ("lsf", "copy", "copyto", "check"):
         return _refuse(command)
+    if command not in ("copy", "check") and (
+        "--files-from-raw" in options or "--no-traverse" in options
+    ):
+        return _refuse(f"{command} with a list of files")
     if command == "lsf":
         if len(places) != 1 or options.get("--max-depth") != ["1"]:
             return _refuse("lsf needs --max-depth 1 and one folder")
@@ -155,7 +189,7 @@ def run(arguments: list[str]) -> int:
     if "--max-depth" in options:
         return _refuse(f"{command} --max-depth")
     if command == "copy":
-        return _copy(places[0], places[1], options["exclude"])
+        return _copy(places[0], places[1], options["exclude"], names)
     if command == "copyto":
         if not places[0].is_file():
             print("file not found", file=sys.stderr)
@@ -167,7 +201,7 @@ def run(arguments: list[str]) -> int:
             data = _damaged(data)
         places[1].write_bytes(data)
         return 0
-    return _check(places[0], places[1])
+    return _check(places[0], places[1], names)
 
 
 def main() -> None:

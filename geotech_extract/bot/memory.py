@@ -159,6 +159,11 @@ class Memory:
         The last firing.
     resumed : Resumed or None
         Who last took away the note.
+    storage_copy_through : str or None
+        The name of the last run of the sync whose moves the bot has copied
+        to the storage copy of the mirror.
+    storage_copy_tries : int
+        Failed tries of that copy in a row.
     """
 
     format: int = FORMAT
@@ -171,6 +176,8 @@ class Memory:
     unfinished_build: str | None = None
     last_firing: Firing | None = None
     resumed: Resumed | None = None
+    storage_copy_through: str | None = None
+    storage_copy_tries: int = 0
 
 
 def _plain(value: Any) -> Any:

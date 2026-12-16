@@ -24,16 +24,20 @@ The order of one firing, as :func:`fire` does it:
 5. After a run that ended as done, in this order:
 
    a. mark a build that an earlier firing began and did not end;
-   b. take up a version that is built and not yet up;
-   c. bring ``latest`` up to date;
-   d. ask whether a build is due; if not, the firing ends;
-   e. check the free disk;
-   f. check the bot's own code, and read its version and commit;
-   g. make the new workspace, and note it as unfinished;
-   h. give the steps of the build;
-   i. check the build;
-   j. keep a copy of the registry of ids;
-   k. stage the version and put it up, then bring ``latest`` up to date.
+   b. where the settings keep a storage copy of the mirror, add to it what
+      the runs since the last copy fetched, renamed or archived (a copy
+      that fails once is tried again by the next firing, and the steps
+      below go on; at the second failure a person is asked);
+   c. take up a version that is built and not yet up;
+   d. bring ``latest`` up to date;
+   e. ask whether a build is due; if not, the firing ends;
+   f. check the free disk;
+   g. check the bot's own code, and read its version and commit;
+   h. make the new workspace, and note it as unfinished;
+   i. give the steps of the build;
+   j. check the build;
+   k. keep a copy of the registry of ids;
+   l. stage the version and put it up, then bring ``latest`` up to date.
 
 6. Every end writes the memory with the firing's one line, and says that
    line on standard output.
@@ -95,7 +99,8 @@ MAX_RUNS = 4
 """The most runs of the sync that one firing gives."""
 
 TRIES_OF_AN_UPLOAD = 2
-"""Failed tries of one upload (or of ``latest``) after which a person is asked."""
+"""Failed tries of one upload (or of ``latest``, or of the storage copy of the
+mirror) after which a person is asked."""
 
 _PAGE = "docs/the-bot.md#"
 
@@ -113,6 +118,7 @@ _SLUGS = (
     "the-firing-gave-too-many-runs",
     "the-version-could-not-be-staged",
     "the-folder-of-the-builds-is-not-there",
+    "the-storage-copy-of-the-mirror-failed-twice",
 )
 READS = tuple(_PAGE + slug for slug in _SLUGS)
 """Every ``read`` that the firing itself gives: the page and a heading of it."""
@@ -289,6 +295,7 @@ class _Firing:
         self.memory = Memory()
         self.status: dict[str, Any] = {}
         self.said: list[str] = []
+        self.copy_failed = ""
         self.began = ""
         self.today = ""
 
@@ -353,6 +360,8 @@ class _Firing:
             ``exit_status``.
         """
         ended = utc_text(self.commands.now())
+        if self.copy_failed:
+            did = f"{did} {self.copy_failed}"
         self.memory = dataclasses.replace(
             self.memory, last_firing=Firing(self.began, ended, did, exit_status)
         )
@@ -598,7 +607,7 @@ class _Firing:
     # ---- after a done run (step 5 of the list above) ---------------------
 
     def _after_a_done_run(self) -> str:
-        """Do the steps a to k of step 5 of the module's list.
+        """Do the steps a to l of step 5 of the module's list.
 
         Returns
         -------
@@ -614,6 +623,7 @@ class _Firing:
         """
         self.today = utc_text(self.commands.now())[:10]
         self._mark_a_cut_off_build()
+        self._copy_the_moves()
         self._take_up_the_version()
         self._bring_latest()
         last = self._last_build()
@@ -662,6 +672,55 @@ class _Firing:
         if folder.is_dir() and not (folder / NOT_TO_BE_USED).exists():
             self._mark(folder, "a firing was cut off while it built here")
         self._save(unfinished_build=None)
+
+    def _copy_the_moves(self) -> None:
+        """Add what the runs since the last copy moved to the storage copy (b).
+
+        The copy goes through the last run that the status names as done.
+        A failure is counted in the memory and never holds the next steps
+        back, but at the second failure in a row.
+
+        Raises
+        ------
+        _NeedsAPersonError
+            At the second failed try in a row.
+        """
+        storage = self.settings.storage
+        if storage is None or storage.mirror_copy is None:
+            return
+        done = self.status.get("last_done")
+        through = done.get("name") if isinstance(done, dict) else None
+        data = self.status.get("data_folder")
+        if not isinstance(through, str) or not isinstance(data, str):
+            return
+        after = self.memory.storage_copy_through or storage.mirror_copy_through or ""
+        folder = Path(data)
+        try:
+            with self._watched():
+                runs = upload.runs_to_copy(folder, after=after, through=through)
+                places = upload.what_runs_moved(folder, runs)
+                upload.copy_what_runs_moved(
+                    folder,
+                    places,
+                    storage,
+                    self.commands,
+                    list_folder=self.settings.folder,
+                )
+        except UploadError as error:
+            tries = self.memory.storage_copy_tries + 1
+            self._save(storage_copy_tries=tries)
+            if tries >= TRIES_OF_AN_UPLOAD:
+                raise _person(
+                    "the-storage-copy-of-the-mirror-failed-twice",
+                    f"The storage copy of the mirror failed {tries} times: "
+                    f"{_sentence(str(error))}",
+                ) from None
+            self.copy_failed = (
+                f"The storage copy of the mirror failed: {_sentence(str(error))} "
+                "The next firing tries again."
+            )
+        else:
+            self._save(storage_copy_through=through, storage_copy_tries=0)
 
     def _upload_failed(
         self, what: str, tries: int, error: Exception, *, latest: bool = False
