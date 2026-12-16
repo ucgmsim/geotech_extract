@@ -7,9 +7,11 @@ starts child processes. A test gives the logic another form of it.
 
 The rule: only the sync run gets the API key of NZGD. The steps of a build
 read files that anyone can upload to NZGD, with libraries for PDF and
-spreadsheets. If one of them were made to run code, that code must not find
-the key. So every child has an environment without it, and only
-:meth:`RealCommands.sync_run` adds it. The steps cannot be given the
+spreadsheets. So every child has an environment without the key, and only
+:meth:`RealCommands.sync_run` adds it. This guards against a leak by chance
+(a step that logs its environment, a crash report). It is NOT a wall against
+code that a harmful source file might make a step run: that code runs as the
+bot's account, which can read the key file. The steps cannot be given the
 options in ``REFUSED_OPTIONS``: a person gives those, never the bot.
 
 When you would change it: a new step of a build is a name in ``STEPS``.
@@ -75,19 +77,27 @@ def take_the_key(environ: MutableMapping[str, str]) -> str | None:
     """Remove the API key from a mapping of the environment, and give it.
 
     ``gex bot run`` calls this on ``os.environ`` as its first act, so that
-    no later child can inherit the key by chance.
+    no later child can inherit the key by chance. A name that differs from
+    the variable's only by letter case is removed too, so that no child that
+    starts with this environment (``git`` of ``provenance``, for one) finds
+    the key under it.
 
     Parameters
     ----------
     environ : MutableMapping[str, str]
-        The environment. It loses the variable of the key.
+        The environment. It loses the variable of the key, under every
+        letter case.
 
     Returns
     -------
     str or None
-        The key, or None if it was not set.
+        The value of the exact name ``NZGD_API_KEY``, or None if it was not
+        set under that name.
     """
-    return environ.pop(KEY_VARIABLE, None)
+    key = environ.pop(KEY_VARIABLE, None)
+    for name in [name for name in environ if name.upper() == KEY_VARIABLE]:
+        del environ[name]
+    return key
 
 
 def errors_in(text: str) -> tuple[str, ...]:

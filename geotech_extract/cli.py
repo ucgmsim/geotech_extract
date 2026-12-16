@@ -62,6 +62,7 @@ from geotech_extract.bot import commands as bot_commands
 from geotech_extract.bot import firing as bot_firing
 from geotech_extract.bot import memory as bot_memory
 from geotech_extract.bot import settings as bot_settings
+from geotech_extract.bot import words as bot_words
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.credentials import MissingSecretError, redact
 from geotech_extract.errors import PipelineError
@@ -1344,8 +1345,29 @@ def _bot_shown(
                 "tries": kept.storage_copy_tries,
             }
         ),
+        "one_run_allowed": kept.one_run_allowed,
         "key_file": _bot_key_file(settings.folder),
     }
+
+
+def _bot_tries(tries: int) -> str:
+    """Say how many tries failed, in plain words.
+
+    Parameters
+    ----------
+    tries : int
+        The failed tries.
+
+    Returns
+    -------
+    str
+        For example ``tried once and failed``.
+    """
+    if tries == 0:
+        return "no try has failed yet"
+    if tries == 1:
+        return "tried once and failed"
+    return f"tried {tries} times and failed"
 
 
 def _bot_lines(shown: dict[str, Any], toml: Path) -> list[str]:
@@ -1387,7 +1409,7 @@ def _bot_lines(shown: dict[str, Any], toml: Path) -> list[str]:
             f"Last firing: began {last['began']}, ended {last['ended']}, "
             f"exit status {last['exit_status']}."
         )
-        lines.append(f"  It did: {last['did']}")
+        lines.append(f"  It did: {bot_words.plain_did(last['did'])}")
     up = shown["last_version"]
     if up is None:
         lines.append("Last version that is up: none yet.")
@@ -1402,9 +1424,7 @@ def _bot_lines(shown: dict[str, Any], toml: Path) -> list[str]:
     ):
         owed = shown[key]
         if owed is not None:
-            lines.append(
-                f"{what}: {owed['name']}, tried {owed['tries']} times and failed."
-            )
+            lines.append(f"{what}: {owed['name']}, {_bot_tries(owed['tries'])}.")
     if shown["wait_until"] is not None:
         lines.append(f"A wait that NZGD asked for ends: {shown['wait_until']}.")
     lines.append(
@@ -1419,6 +1439,10 @@ def _bot_lines(shown: dict[str, Any], toml: Path) -> list[str]:
     resumed = shown["resumed"]
     if resumed is not None:
         lines.append(f"Last gex bot resume: by {resumed['by']}, at {resumed['at']}.")
+    lines.append(
+        "The next run is let past the stops by count and by age: "
+        f"{'yes' if shown['one_run_allowed'] else 'no'}."
+    )
     lines.append(f"The key file {BOT_KEY_FILE}: {shown['key_file']}.")
     return lines
 
@@ -1431,7 +1455,8 @@ def _bot_lines(shown: dict[str, Any], toml: Path) -> list[str]:
     "page to read); the last firing; the last version that is up; a version that "
     "is not yet up or a latest that is behind; a wait that NZGD asked for; how "
     "many firings in a row another command held the lock; who gave the last gex "
-    "bot resume; and whether the key file of the bot is set. It writes nothing, "
+    "bot resume; whether the next run is let past the stops by count and by age; "
+    "and whether the key file of the bot is set. It writes nothing, "
     "starts no child, never opens the key file and never shows the key. With "
     "--json, one JSON object for a program. Exit status 0 when the settings and "
     "the memory were read, whatever they say; 1 when they cannot be read.",
@@ -1478,8 +1503,9 @@ def bot_status_command(
     help="Take away the note NEEDS_A_PERSON, so that the next firing goes on. "
     "Give it only after you have read the note, found the cause and mended it: "
     "the bot never mends anything. It notes who gave it (the account named in "
-    "SUDO_USER, else the account's own name) and when, and sets the counts of "
-    "waiting and held firings to 0. It gives no run and starts no child. It holds "
+    "SUDO_USER, else the account's own name) and when, sets the counts of "
+    "waiting and held firings to 0, and lets the next run that the bot gives go "
+    "past the stops by count and by age, once. It gives no run and starts no child. It holds "
     "the bot's lock while it works: while a firing works, it is refused with "
     "status 1. Where no note is there, it says so and writes nothing.",
 )
@@ -1516,6 +1542,7 @@ def bot_resume_command(bot_toml: BotTomlArgument) -> None:
                     resumed=bot_memory.Resumed(who, utc_text(time.time())),
                     firings_waiting=0,
                     firings_held=0,
+                    one_run_allowed=True,
                 ),
             )
             try:

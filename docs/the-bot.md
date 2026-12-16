@@ -101,10 +101,11 @@ Waits for a person: yes, since 2027-03-06T22:41:07Z; 2 firings have passed since
   Read: docs/the-bot.md#the-upload-failed-twice
   When you have looked: gex bot resume <bot folder>/bot.toml
 Last firing: began 2027-03-13T22:00:03Z, ended 2027-03-13T22:00:03Z, exit status 1.
-  It did: needs_a_person: the note is there, and no command was given
+  It did: a person is needed: the note is there, and no command was given
 Last version that is up: 2027-02-06_gex-1.0.0, since 2027-02-06T23:10:41Z, built in <bot folder>/builds/2027-02-06.
 A version that is not yet up: 2027-03-06_gex-1.0.0, tried 2 times and failed.
 Firings in a row that another command held the lock: 0.
+The next run is let past the stops by count and by age: no.
 The key file secret/nzgd.env: set.
 ```
 
@@ -120,8 +121,18 @@ The log of each firing is a file in the folder `log` of the bot's folder,
 named by its start time.
 
 **Nothing tells you when the bot stops.** It sends no message. Look once a
-month: give `gex bot status`, and read the date in the note of `latest` on
-the storage (the file `README.txt` in the folder `latest`).
+month, as yourself:
+
+```bash
+gex bot status "<bot folder>/bot.toml"
+systemctl status gex-bot.timer gex-bot.service
+```
+
+The line `Last firing` of `gex bot status` should be at most 8 days old. If it
+is older, the service did not start (for example the key file is gone, or the
+drive is not mounted): read the journal with `journalctl -u gex-bot.service`.
+Then read the date in the note of `latest` on the storage (the file
+`README.txt` in the folder `latest`).
 
 ## It stopped
 
@@ -133,6 +144,9 @@ The note names one heading below. Find the heading, do its steps, and only
 then give the last command (`gex bot resume`, as the bot: see
 [Act as the bot](#act-as-the-bot)). The bot never mends. If you resume
 before the cause is mended, the bot meets it again and stops again.
+`gex bot resume` also lets the next run that the bot gives go past the two
+stops by count and by age ([Too many runs did not end](#too-many-runs-did-not-end)
+and [No done run for too long](#no-done-run-for-too-long)), once.
 
 **A wait that NZGD asked for is not a stop.** The bot gives no command and
 no note, and tries again at the next firing. Only a wait with no end that a
@@ -189,7 +203,7 @@ and the bot reads it from the status at every firing.
 2. Read in that copy the key `last_version`: its `workspace` is the build of the last version that is up. Read the key `not_yet_up` too, if it holds a name.
 3. Move `state.json` aside to a second name with the date. The bot then begins with an empty memory.
 4. In `bot.toml`, set `last_build_by_hand` to that `workspace`, so that the next build is compared with it and not with an older one.
-5. If a version was not yet up, its dated folder on the storage may be half filled. A person looks at it. Delete nothing: the next build makes a version of a later date. A build made on the same date would meet that folder and stop.
+5. If a version was not yet up, its dated folder on the storage may be half filled. A person looks at it. Delete nothing: the next build makes a version of a later date. A build made on the same date would meet that folder, write nothing into it, and ask for a person: see [The version is on the storage already](#the-version-is-on-the-storage-already).
 6. Give `gex bot status "<bot folder>/bot.toml"`. It must print its lines.
 
 An empty memory also forgets how far the storage copy of the mirror has come,
@@ -227,17 +241,15 @@ was ever given in the folder that the bot looks at.
 stopped, and none ended as done since.
 
 **What it means.** Something stops each run. The bot reads the same numbers
-from `gex sync status` at each firing, and stops before any run, so `gex bot
-resume` alone does not help here.
+from `gex sync status` at each firing, and stops before any run until a
+person has mended the cause and given `gex bot resume`.
 
 **What to do.**
 
 1. As the bot, give `gex sync status "<bot folder>/sync"` and read the line `Why:`, and the reports of the last runs.
 2. Find that message in the page on recovery, and mend its cause: [find the run and read what it says](tasks/recover-a-stopped-sync.md#1-find-the-run-and-read-what-it-says).
-3. When nothing is wrong any more, give ONE `gex sync run` by hand, as the bot, with the key ([Act as the bot](#act-as-the-bot)).
-4. If that run stops again, its message is what to mend.
 
-**Then:** when `gex sync status` says `done`, `gex bot resume "<bot folder>/bot.toml"`, as the bot.
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, when nothing is wrong any more. The next run that the bot gives is let past this stop once. If it ends as done, the bot goes on. If not, the bot stops here again, and the message of that run is what to mend. Give no run by hand.
 
 ### No done run for too long
 
@@ -247,17 +259,16 @@ done, and the unfinished run began that long ago.
 
 **What it means.** Either the firings did not run (the machine was off, the
 drive was not there), or each run stopped. The bot looks at the same dates at
-each firing and stops before any run, so `gex bot resume` alone does not help here.
+each firing and stops before any run until a person has mended the cause and
+given `gex bot resume`.
 
 **What to do.**
 
 1. As root, give `systemctl list-timers gex-bot.timer`, and read the last log in the folder `log` of the bot's folder.
 2. As the bot, give `gex sync status "<bot folder>/sync"` and read the lines `Run:` and `Why:`, and the reports of the last runs.
 3. Mend what you find: [find the run and read what it says](tasks/recover-a-stopped-sync.md#1-find-the-run-and-read-what-it-says).
-4. When nothing is wrong any more (the machine was off, NZGD was down), give ONE `gex sync run` by hand, as the bot, with the key ([Act as the bot](#act-as-the-bot)).
-5. If that run stops again, its message is what to mend.
 
-**Then:** when `gex sync status` says `done`, `gex bot resume "<bot folder>/bot.toml"`, as the bot.
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, when nothing is wrong any more (the machine was off, NZGD was down). The next run that the bot gives is let past this stop once. If it ends as done, the bot goes on. If not, the bot stops here again, and the message of that run is what to mend. Give no run by hand.
 
 ### The disk is nearly full
 
@@ -387,6 +398,29 @@ the firing does not go on for ever.
 
 **Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once a run has ended as done.
 
+### The run is more than a day old and did not end
+
+**What the bot saw.** The bot gave a run of the sync, and after it the status
+says `next_run_ends_it`: a run that has not ended, and that the next run would
+end and replace.
+
+**What it means.** The sync gives this state when the run that has not ended
+began 24 hours ago or more and is before its fetch, or when it kept other types
+than those configured now. The sync itself says that no person is needed: the
+next `gex sync run` ends that run and lists NZGD again from the start. But the
+bot's own run should not be old and unfinished. A run that stopped at a
+safeguard of its plan is before its fetch too, and once it is a day old the
+status reads it this way and does not name the safeguard. So the bot asks for a
+person, to be sure that no safeguard is passed over.
+
+**What to do.**
+
+1. As the bot, give `gex sync status "<bot folder>/sync"` and read the lines `State:`, `Why:` and `Do:`, then the report and the log of the last run: why did it stop?
+2. Where a safeguard of the plan stopped it, follow [the run stopped at its plan](tasks/recover-a-stopped-sync.md#the-run-stopped-at-its-plan-a-safeguard).
+3. If the types in `config.toml` were changed during the run, check that they are the types that you want.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once you know why the run stopped. The next run that the bot gives ends that run and lists NZGD again from the start.
+
 ### The upload failed twice
 
 **What the bot saw.** A version was built and checked, and the copy to the
@@ -404,6 +438,26 @@ storage may hold half the files.
 4. Delete nothing on the storage. The bot finishes a half copied dated folder itself.
 
 **Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the storage answers. The next firing takes the version up.
+
+### The version is on the storage already
+
+**What the bot saw.** The bot built a version, and a folder of that version's
+name was on the storage before the bot wrote anything there. The bot wrote
+nothing into it. The build's folder is marked with the file
+`NOT_TO_BE_USED.txt`.
+
+**What it means.** The bot never writes into a dated folder that it did not
+make. There are two usual causes. The memory of the bot was moved aside (see
+[The bot's memory cannot be read](#the-bots-memory-cannot-be-read)), and a build
+fell on the date of an earlier version. Or a person made a folder of that name.
+
+**What to do.**
+
+1. Look at the folder on the storage: `rclone --config <bot folder>/secret/rclone.conf lsf <remote>:<folder of the versions>/<name of the version>`, and read its `README.txt`.
+2. Never delete or rename a folder that holds a version.
+3. Keep the marked build in the folder `builds`. A person may remove it once the cause is understood.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. The bot builds again when a build is next due, on a later day, and puts that version up under that day's name. The build that was not put up stays in the folder `builds` with its mark.
 
 ### `latest` could not be brought up
 
@@ -595,22 +649,28 @@ there already, or a file could not be linked.
 
 **Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot. The next firing makes a new build.
 
-## After a firing ended with a traceback
+### The bot met an error it does not know
 
-An error that the bot does not know ends the firing with status 1, and no
-note. The next firing runs again. Where its traceback is depends on who
-failed. A traceback of a step (a child that the bot started) is in the log
-file of the firing, the newest file in the folder `log` of the bot's folder.
-A traceback of the bot itself is in the journal of the service:
+**What the bot saw.** An error that the bot's program does not expect ended
+the firing. The note holds the name of the error's class (for example
+`FileExistsError`) and nothing more: the error's own words can name a path, so
+the bot keeps them out. The firing ended with status 1, and the traceback is in
+the journal of the bot's service.
 
-```bash
-journalctl -u gex-bot.service
-```
+**What it means.** Something that the bot's program cannot judge went wrong.
+The usual causes are a folder that is not there or cannot be written, a
+`state.json` that was changed by hand, and a full disk.
 
-Read it before the next Saturday. Also read the journal when `gex bot
-status` ends with one line `Error:`: then `bot.toml` or the memory cannot be
-read. Give the traceback to the people who look after the code. A traceback
-that repeats at each firing is a fault of the package, not of the data.
+**What to do.**
+
+1. Read the traceback in the journal: `journalctl -u gex-bot.service`. The traceback of a step (a child that the bot started) is in the log file of the firing, the newest file in the folder `log` of the bot's folder.
+2. Find the cause, and mend it. Do not edit `state.json` by hand; where it is damaged, follow [The bot's memory cannot be read](#the-bots-memory-cannot-be-read).
+3. A traceback that comes at each firing after you mended the cause is a fault of the package: give the traceback to the people who look after the code.
+
+Also read the journal when `gex bot status` ends with one line `Error:`: then
+`bot.toml` or the memory cannot be read.
+
+**Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the cause is mended.
 
 ## Give the bot a new release of the code
 

@@ -5,6 +5,7 @@ A whole firing is tested in ``test_firing.py``. Here ``firing.fire`` and
 test starts a child.
 """
 
+import dataclasses
 import getpass
 import json
 import os
@@ -282,6 +283,7 @@ STATUS_KEYS = (
     "firings_waiting",
     "resumed",
     "storage_copy",
+    "one_run_allowed",
     "key_file",
 )
 
@@ -431,6 +433,54 @@ def test_resume_is_refused_while_a_firing_works(toml: Path) -> None:
     assert result.exit_code == 1
     assert result.stderr.startswith("Error:") and len(result.stderr.splitlines()) == 1
     assert memory.needs_a_person(toml.parent) is not None
+
+
+def test_resume_lets_one_run_past_the_stops_by_count_and_by_age(toml: Path) -> None:
+    memory.ask_for_a_person(toml.parent, NOTE)
+    assert memory.read(toml.parent).one_run_allowed is False
+    assert runner.invoke(app, ["bot", "resume", str(toml)]).exit_code == 0
+    assert memory.read(toml.parent).one_run_allowed is True
+    shown = json.loads(
+        runner.invoke(app, ["bot", "status", str(toml), "--json"]).stdout
+    )
+    assert shown["one_run_allowed"] is True
+    plain = runner.invoke(app, ["bot", "status", str(toml)]).stdout
+    assert "let past the stops by count and by age: yes" in plain
+    memory.write(toml.parent, Memory())
+    plain = runner.invoke(app, ["bot", "status", str(toml)]).stdout
+    assert "let past the stops by count and by age: no" in plain
+
+
+def test_resume_with_no_note_does_not_set_the_mark(toml: Path) -> None:
+    assert runner.invoke(app, ["bot", "resume", str(toml)]).exit_code == 0
+    assert memory.read(toml.parent).one_run_allowed is False
+
+
+def test_status_says_tried_once_and_tried_n_times(toml: Path) -> None:
+    owed = Pending(Path("/made/up/b2"), "2026-12-17_gex-1.0.0", 1)
+    memory.write(toml.parent, Memory(not_yet_up=owed))
+    out = runner.invoke(app, ["bot", "status", str(toml)]).stdout
+    assert "tried once and failed." in out and "1 times" not in out
+    memory.write(
+        toml.parent,
+        Memory(not_yet_up=dataclasses.replace(owed, tries=2), latest_behind=owed),
+    )
+    out = runner.invoke(app, ["bot", "status", str(toml)]).stdout
+    assert "tried 2 times and failed." in out and "tried once and failed." in out
+    memory.write(toml.parent, Memory(not_yet_up=dataclasses.replace(owed, tries=0)))
+    out = runner.invoke(app, ["bot", "status", str(toml)]).stdout
+    assert "no try has failed yet" in out
+
+
+def test_status_says_what_the_last_firing_did_in_plain_words(toml: Path) -> None:
+    memory.write(toml.parent, FULL)
+    out = runner.invoke(app, ["bot", "status", str(toml)]).stdout
+    assert "It did: a person is needed: x" in out
+    assert "needs_a_person: x" not in out
+    shown = json.loads(
+        runner.invoke(app, ["bot", "status", str(toml), "--json"]).stdout
+    )
+    assert shown["last_firing"]["did"] == "needs_a_person: x"
 
 
 # ---- every command ---------------------------------------------------------

@@ -1803,7 +1803,11 @@ should read their reports. The state is one of:
   it and begins a new run: it began 24 hours ago or more and is before its
   fetch, or it kept other types than those configured now. No person is
   needed: the old stop no longer matters, and the new run meets every
-  safeguard again.
+  safeguard again. The bot is the one exception: where its own run leaves
+  this state, the bot asks for a person (`docs/the-bot.md`, "The run is more
+  than a day old and did not end"), because its own run should not be old and
+  unfinished, and a stop at a safeguard of the plan reads this way once the run
+  is a day old.
 - `half_applied`: a run has not ended and is at its apply or its catalog:
   its plan is half carried out, `gex index` and `gex extract` are refused
   until it is finished, and the next `gex sync run` finishes it, with no
@@ -2160,8 +2164,10 @@ bot's own folder. They take no other option, but `--json` of `gex bot status`.
   firing takes it up). Exit status 1: a person is needed (the note is there, or the
   firing wrote it), or `bot.toml` or the memory cannot be read, with one line
   `Error: ...` in the last two cases. Exit status 1 is also what an error that
-  the bot does not know gives: no note is written, and the next firing runs
-  again. The traceback of a step (a child that the bot started) is in the log
+  the bot does not know gives: the bot writes the note first (with the name of
+  the error's class only, never its words, which can name a path), and then
+  raises the same error again, so that the journal keeps the traceback. The
+  next firing only counts. The traceback of a step (a child that the bot started) is in the log
   of the firing, in `log/`; the traceback of the bot itself is in the journal of
   its service (`journalctl -u gex-bot.service`). Exit status 143: the bot was told to
   stop (SIGTERM, SIGINT or SIGHUP); the firing ended after the child that
@@ -2172,7 +2178,8 @@ bot's own folder. They take no other option, but `--json` of `gex bot status`.
   is up; a version that is not yet up, or a `latest` that is behind, with the
   tries that failed; a wait that NZGD asked for and its end; how many firings
   in a row another command held the lock; who gave the last `gex bot resume`
-  and when; and whether the key file is `set`, `not set`, or `not for you to
+  and when; whether the next run is let past the stops by count and by age;
+  and whether the key file is `set`, `not set`, or `not for you to
   read`. It writes nothing, starts no child and needs no key. It never opens
   the key file: it asks the file system for its size only, and never shows a
   value of the key. Exit status 0 whatever the bot stands in; 1, with one line
@@ -2180,8 +2187,12 @@ bot's own folder. They take no other option, but `--json` of `gex bot status`.
 - `gex bot resume` takes away the note `NEEDS_A_PERSON`, after a person has
   read it and mended its cause. It notes who gave it (the account named in
   `SUDO_USER`, else the account's own name) and when, sets the counts of
-  waiting and held firings to 0, and says that the next firing goes on. It
-  gives no run and starts no child. It holds the bot's `lock`: while a firing
+  waiting and held firings to 0, and lets the next run that the bot gives go past
+  the stops by count and by age (the limits `runs_not_done` and
+  `days_without_a_done_run`), once: the firing takes the mark away right before
+  it gives that run. Every other stop holds as before, a wait that NZGD asked
+  for above all. It says that the next firing goes on. It gives no run and
+  starts no child. It holds the bot's `lock`: while a firing
   works it is refused, with exit status 1 and one line `Error: ...`. Where
   no note is there, it says so and writes nothing; exit status 0.
 
@@ -2211,6 +2222,7 @@ not there is `null`:
 - `firings_held`: firings in a row that another command held the lock.
 - `firings_waiting`: firings since the note was written.
 - `resumed`: who gave the last `gex bot resume`, or `null`. It holds `by` and `at`.
+- `one_run_allowed`: `true` after `gex bot resume`, until the bot gives its next run: that run is let past the stops by count and by age.
 - `storage_copy`: the storage copy of the mirror, or `null` where `bot.toml` sets no `mirror_copy`. It holds `through` (the name of the last run whose moves are copied) and `tries` (failed tries in a row).
 - `key_file`: `set`, `not set` or `not for you to read`.
 

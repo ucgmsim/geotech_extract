@@ -20,7 +20,14 @@ The order of one firing, as :func:`fire` does it:
    asked for in the memory; ask ``decide.before_a_run``. A holder of the
    sync's lock: sleep and ask again, up to ``tries_for_a_holder`` times.
    A run is given, the status read again, and ``decide.after_a_run`` asked.
-   At most 4 runs are given in one firing.
+   At most 4 runs are given in one firing. Right before a run, if the memory
+   holds the mark ``one_run_allowed`` (``gex bot resume`` sets it), the firing
+   saves it as False first, so that one run at most is let past the stops by
+   count and by age.
+   Every other end that the bot has not foreseen (an error of this program)
+   writes the note too, with the class of the error only, and then raises the
+   same error again, so that the journal of the service keeps its traceback.
+
 5. After a run that ended as done, in this order:
 
    a. mark a build that an earlier firing began and did not end;
@@ -29,7 +36,9 @@ The order of one firing, as :func:`fire` does it:
       manifests of their archives (a copy that fails once is tried again by
       the next firing in which a run ends as done, and the steps below go
       on; at the second failure a person is asked);
-   c. take up a version that is built and not yet up;
+   c. take up a version that is built and not yet up (a version whose dated
+      folder was on the storage before the bot's first write is never written:
+      a person is asked at once);
    d. bring ``latest`` up to date;
    e. ask whether a build is due; if not, the firing ends;
    f. check that the folder of the builds is there, and the free disk;
@@ -38,7 +47,8 @@ The order of one firing, as :func:`fire` does it:
    i. give the steps of the build;
    j. check the build;
    k. keep a copy of the registry of ids;
-   l. stage the version and put it up, then bring ``latest`` up to date.
+   l. stage the version and put it up (the same look and the same writes as
+      in c), then bring ``latest`` up to date.
 
 6. Every end writes the memory with the firing's one line, and says that
    line on standard output.
@@ -83,7 +93,8 @@ from geotech_extract.bot.memory import (
     Version,
 )
 from geotech_extract.bot.settings import BotSettings
-from geotech_extract.bot.upload import UploadError
+from geotech_extract.bot.settings import Storage as BotStorage
+from geotech_extract.bot.upload import UploadError, VersionIsThereError
 from geotech_extract.credentials import redact
 from geotech_extract.fileio import writing_text
 from geotech_extract.locks import LockHeldError
@@ -120,6 +131,8 @@ _SLUGS = (
     "the-version-could-not-be-staged",
     "the-folder-of-the-builds-is-not-there",
     "the-storage-copy-of-the-mirror-failed-twice",
+    "the-version-is-on-the-storage-already",
+    "the-bot-met-an-error-it-does-not-know",
 )
 READS = tuple(_PAGE + slug for slug in _SLUGS)
 """Every ``read`` that the firing itself gives: the page and a heading of it."""
@@ -329,6 +342,33 @@ class _Firing:
             return self._ask(person)
         except _ToldToStopError:
             return self._end(_TOLD, 143)
+        except Exception as error:
+            self._leave_a_note_for(error)
+            raise
+
+    def _leave_a_note_for(self, error: Exception) -> None:
+        """Write the note and the memory for an error that the bot does not know.
+
+        The caller raises the same error again. What fails here is swallowed:
+        the first error must reach the journal, and it is the one that counts.
+        The note holds the class of the error only, never its words, which
+        can name a path.
+
+        Parameters
+        ----------
+        error : Exception
+            The error that nothing foresaw.
+        """
+        person = _person(
+            "the-bot-met-an-error-it-does-not-know",
+            f"The bot met an error that it does not know: {type(error).__name__}. "
+            "Its traceback is in the journal of the bot's service.",
+        )
+        with contextlib.suppress(Exception):
+            self._write_the_note(person)
+        with contextlib.suppress(Exception):
+            self.memory = dataclasses.replace(self.memory, firings_waiting=0)
+            self._end(words.line_for(person.decision), 1)
 
     def _waiting(self) -> int:
         """A note is there: count the firing, give no command, end with 1.
@@ -383,20 +423,45 @@ class _Firing:
         int
             1.
         """
-        decision = person.decision
+        self._write_the_note(person)
+        self.memory = dataclasses.replace(self.memory, firings_waiting=0)
+        return self._end(words.line_for(person.decision), 1)
+
+    def _the_state(self) -> str | None:
+        """Give the state of the sync for the note, only if the bot knows it.
+
+        Returns
+        -------
+        str or None
+            None if no status was read; the state if it is a known one; else
+            ``unknown``, so that no free text of the status reaches the note.
+        """
         state = self.status.get("state")
+        if state is None:
+            return None
+        if isinstance(state, str) and state in decide.KNOWN_STATES:
+            return state
+        return "unknown"
+
+    def _write_the_note(self, person: _NeedsAPersonError) -> None:
+        """Write the note, never over one that is there.
+
+        Parameters
+        ----------
+        person : _NeedsAPersonError
+            Why, and the words for the note.
+        """
+        decision = person.decision
         memory.ask_for_a_person(
             self.settings.folder,
             Note(
                 at=utc_text(self.commands.now()),
                 reason=decision.why,
-                state=state if isinstance(state, str) else None,
+                state=self._the_state(),
                 words=person.said,
                 read=decision.read,
             ),
         )
-        self.memory = dataclasses.replace(self.memory, firings_waiting=0)
-        return self._end(words.line_for(decision), 1)
 
     def _look(self) -> None:
         """Stop the firing if the bot was told to stop.
@@ -551,6 +616,10 @@ class _Firing:
         # Changed in memory only; it reaches the disk when the status after
         # the run is read (``_read_status`` writes the memory).
         self.memory = dataclasses.replace(self.memory, firings_held=0)
+        if self.memory.one_run_allowed:
+            # One run at most is let past the stops by count and by age, also
+            # a run that is cut off: the mark is on the disk before the run.
+            self._save(one_run_allowed=False)
         before = self.status
         code = self.commands.sync_run()
         self.said = list(self.commands.errors_of_last_child())
@@ -772,6 +841,77 @@ class _Firing:
             last_version=up, not_yet_up=None, latest_behind=Pending(workspace, name, 0)
         )
 
+    def _try_to_put_up(self, staged: Path, storage: BotStorage) -> None:
+        """Try once to put up the version that the memory holds as not yet up.
+
+        The one method of the first try and of the take-up. While the bot has
+        not made sure that the dated folder is absent (``began`` is False), it
+        looks first. A folder that is there was not made by the bot: nothing is
+        written, the build is marked, and a person is asked. A failed look is
+        a failed try, and ``began`` stays False. After a good look the memory
+        says ``began`` before the next call, so a cut-off copy is finished by
+        the next try, which then makes no look.
+
+        Parameters
+        ----------
+        staged : Path
+            The folder to upload.
+        storage : BotStorage
+            The storage.
+
+        Raises
+        ------
+        UploadError
+            If a step failed: the caller counts a try.
+        _NeedsAPersonError
+            If a folder of the version's name was on the storage before the
+            bot's first write.
+        """
+        pending = self.memory.not_yet_up
+        assert pending is not None
+        with self._watched():
+            upload.check_staged(staged)
+        if not pending.began:
+            try:
+                with self._watched():
+                    upload.refuse_if_there(pending.name, storage, self.commands)
+            except VersionIsThereError:
+                self._mark(
+                    pending.workspace,
+                    "a folder of this version's name was on the storage already",
+                )
+                self._save(not_yet_up=None)
+                raise _person(
+                    "the-version-is-on-the-storage-already",
+                    f"A folder named {pending.name} was on the storage before "
+                    "the bot wrote anything there. The bot wrote nothing into it.",
+                ) from None
+            pending = dataclasses.replace(pending, began=True)
+            self._save(not_yet_up=pending)
+        with self._watched():
+            upload.put_up(staged, pending.name, storage, self.commands, resume=True)
+
+    def _count_a_failed_try(self, error: UploadError) -> NoReturn:
+        """Count a failed try of the version that is not yet up, and end or ask.
+
+        Parameters
+        ----------
+        error : UploadError
+            What failed.
+
+        Raises
+        ------
+        _NeedsAPersonError
+            At the second failed try.
+        _EndedError
+            At the first.
+        """
+        pending = self.memory.not_yet_up
+        assert pending is not None
+        tries = pending.tries + 1
+        self._save(not_yet_up=dataclasses.replace(pending, tries=tries))
+        self._upload_failed("the upload of a version", tries, error)
+
     def _take_up_the_version(self) -> None:
         """A version that is not yet up: put it up again (c).
 
@@ -780,7 +920,8 @@ class _Firing:
         _EndedError
             At the first failed try.
         _NeedsAPersonError
-            At the second.
+            At the second, or where a folder of the version's name was on
+            the storage before the bot wrote anything.
         """
         pending = self.memory.not_yet_up
         storage = self.settings.storage
@@ -788,12 +929,9 @@ class _Firing:
             return
         staged = pending.workspace / "upload" / pending.name
         try:
-            with self._watched():
-                upload.put_up(staged, pending.name, storage, self.commands, resume=True)
+            self._try_to_put_up(staged, storage)
         except UploadError as error:
-            tries = pending.tries + 1
-            self._save(not_yet_up=dataclasses.replace(pending, tries=tries))
-            self._upload_failed("the upload of a version", tries, error)
+            self._count_a_failed_try(error)
         else:
             self._version_is_up(pending.workspace, pending.name)
 
@@ -1108,7 +1246,8 @@ class _Firing:
         _EndedError
             If an upload fails the first time.
         _NeedsAPersonError
-            If the version cannot be staged.
+            If the version cannot be staged, or a folder of its name was on
+            the storage before the bot wrote anything.
         """
         name = upload.name_of(self.today, version)
         storage = self.settings.storage
@@ -1123,11 +1262,9 @@ class _Firing:
         staged = self._stage(workspace, name, version, commit, checked, files)
         self._save(not_yet_up=Pending(workspace, name, 0))
         try:
-            with self._watched():
-                upload.put_up(staged, name, storage, self.commands)
+            self._try_to_put_up(staged, storage)
         except UploadError as error:
-            self._save(not_yet_up=Pending(workspace, name, 1))
-            self._upload_failed("the upload of a version", 1, error)
+            self._count_a_failed_try(error)
         self._version_is_up(workspace, name)
         self._bring_latest()
         return f"the version {name} was built, checked and put up, and latest is equal"

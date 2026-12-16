@@ -28,7 +28,7 @@ is a new name in ``_PATH_OF_THE_MIRROR``.
 
 import re
 
-from geotech_extract.bot.decide import Decision
+from geotech_extract.bot.decide import Act, Decision
 from geotech_extract.credentials import redact
 
 KEPT_BACK = "(a line that names a file of the mirror is kept back: see the log)"
@@ -101,3 +101,37 @@ def line_for(decision: Decision) -> str:
     """
     line = " ".join(f"{decision.act.value}: {decision.why}".split())
     return line[:MAX_CHARS]
+
+
+ACT_WORDS = {
+    Act.GIVE_A_RUN: "gave a run",
+    Act.TRY_LATER: "tried later",
+    Act.END_QUIETLY: "ended quietly",
+    Act.WAIT_FOR_NZGD: "waits for NZGD",
+    Act.GO_ON: "went on",
+    Act.NEEDS_A_PERSON: "a person is needed",
+}
+"""What each act is called in the lines of ``gex bot status``."""
+
+
+def plain_did(did: str) -> str:
+    """Give the line of a firing with the code name of its act in plain words.
+
+    The firing's line is kept as ``<act>: <why>`` in the memory. A person who
+    reads ``gex bot status`` should not have to know the code names.
+
+    Parameters
+    ----------
+    did : str
+        The line that a firing kept.
+
+    Returns
+    -------
+    str
+        The line with a leading ``<act>: `` replaced by the words of
+        :data:`ACT_WORDS`; any other line as it is.
+    """
+    for act, plain in ACT_WORDS.items():
+        if did.startswith(f"{act.value}: "):
+            return f"{plain}: {did[len(act.value) + 2 :]}"
+    return did

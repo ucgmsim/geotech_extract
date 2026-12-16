@@ -9,6 +9,7 @@ about, so that every other key is as the package gives it.
 """
 
 import copy
+import dataclasses
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -133,13 +134,23 @@ GIVEN = {
 
 
 def before_cases(
-    real: dict[str, dict[str, Any]], mark: Callable[[dict[str, Any]], dict[str, Any]]
+    real: dict[str, dict[str, Any]],
+    mark: Callable[[dict[str, Any]], dict[str, Any]],
+    *,
+    one_run_allowed: bool = False,
 ) -> dict[str, Callable[[], Decision]]:
-    """Every case of the rows before a run, as a call that gives its decision."""
+    """Every case of the rows before a run, as a call that gives its decision.
+
+    With ``one_run_allowed``, the memory of each case holds the mark that
+    ``gex bot resume`` sets.
+    """
     done = real["done"]
     cases: dict[str, Callable[[], Decision]] = {}
 
     def case(name: str, status: dict[str, Any], **given: Any) -> None:
+        if one_run_allowed:
+            kept = given.get("memory", Memory())
+            given["memory"] = dataclasses.replace(kept, one_run_allowed=True)
         cases[name] = lambda: before(mark(status), **given)
 
     for kind in sync_status.ERROR_KINDS:
@@ -701,12 +712,39 @@ def test_after_exit_0_and_a_state_other_than_done(
     assert decision.read == "docs/the-bot.md#the-bot-does-not-know-what-it-sees"
 
 
-def test_after_a_state_that_no_row_has_is_needs_a_person(
+def test_after_a_run_that_leaves_next_run_ends_it_is_a_person_with_its_own_page(
     real: dict[str, dict[str, Any]],
 ) -> None:
-    decision = after_cases(real, same)["after:ends_it_exit1"]()
+    """A run of the bot that is old and did not end: a person, never a quiet end."""
+    cases = after_cases(real, same)
+    decision = cases["after:ends_it_exit1"]()
     assert decision.act is Act.NEEDS_A_PERSON
-    assert decision.read == "docs/the-bot.md#the-bot-does-not-know-what-it-sees"
+    assert decision.read == (
+        "docs/the-bot.md#the-run-is-more-than-a-day-old-and-did-not-end"
+    )
+    assert "next_run_ends_it" in decision.why
+    fetch, done = real["interrupted-in-fetch"], real["done"]
+    ends = in_state(done, "next_run_ends_it", "end_it_and_begin_a_new_run")
+    for code in (0, 1):
+        found = after(fetch, code, ends)
+        assert found.read == decision.read, code
+
+
+def test_the_row_of_next_run_ends_it_comes_after_the_rows_that_ask_first(
+    real: dict[str, dict[str, Any]],
+) -> None:
+    """A wait that holds, a count or an age that is over: those rows decide first."""
+    fetch, done = real["interrupted-in-fetch"], real["done"]
+    ends = in_state(done, "next_run_ends_it", "end_it_and_begin_a_new_run")
+    wait = utc_text(NOW + 2 * HOUR)
+    assert after(fetch, 1, change(ends, nzgd_wait_until=wait)).act is (
+        Act.WAIT_FOR_NZGD
+    )
+    many = change(ends, runs_since_last_done=LIMITS.runs_not_done)
+    assert after(fetch, 1, many).read == ("docs/the-bot.md#too-many-runs-did-not-end")
+    assert after(fetch, 1, change(ends, needs_a_person=True)).read == (
+        "docs/the-bot.md#the-sync-needs-a-person"
+    )
 
 
 def test_a_run_that_changed_nothing_is_not_taken_for_a_stop_that_ends_quietly(
@@ -901,3 +939,84 @@ def test_no_function_raises_for_any_dict_or_memory(
                     )
                     assert isinstance(found, Decision)
             decide.wait_to_remember(status, memory, now=NOW)
+
+
+# ---- gex bot resume lets ONE run past the rows of count and age -------------
+
+COUNT_AND_AGE = (
+    "docs/the-bot.md#too-many-runs-did-not-end",
+    "docs/the-bot.md#no-done-run-for-too-long",
+)
+
+
+def test_with_the_mark_every_row_but_count_and_age_decides_as_without_it(
+    real: dict[str, dict[str, Any]],
+) -> None:
+    without_mark = before_cases(real, same)
+    with_mark = before_cases(real, same, one_run_allowed=True)
+    assert without_mark.keys() == with_mark.keys()
+    for name, ask in without_mark.items():
+        plain = ask()
+        if plain.read in COUNT_AND_AGE:
+            continue
+        assert with_mark[name]() == plain, name
+
+
+def test_with_the_mark_the_rows_of_count_and_age_give_what_the_next_row_gives(
+    real: dict[str, dict[str, Any]],
+) -> None:
+    without_mark = before_cases(real, same)
+    with_mark = before_cases(real, same, one_run_allowed=True)
+    stopped = [
+        name for name, ask in without_mark.items() if ask().read in COUNT_AND_AGE
+    ]
+    assert {
+        "runs_not_done",
+        "last_done_old",
+        "never_done_old",
+        "runs_and_wait",
+        "runs_and_holder",
+        "old_and_wait",
+        "old_and_holder",
+    } <= set(stopped)
+    expected = {
+        "runs_not_done": Act.GIVE_A_RUN,
+        "last_done_old": Act.GIVE_A_RUN,
+        "never_done_old": Act.GIVE_A_RUN,
+        "runs_and_wait": Act.WAIT_FOR_NZGD,
+        # The case sets its own clock far on, so its wait has passed.
+        "old_and_wait": Act.GIVE_A_RUN,
+        "runs_and_holder": Act.TRY_LATER,
+        "old_and_holder": Act.TRY_LATER,
+    }
+    for name in stopped:
+        assert with_mark[name]().act is expected[name], name
+
+
+def test_with_the_mark_the_disk_the_wait_and_the_person_still_hold(
+    real: dict[str, dict[str, Any]],
+) -> None:
+    done = real["done"]
+    allowed = Memory(one_run_allowed=True)
+    many = change(done, runs_since_last_done=LIMITS.runs_not_done)
+    low = before(many, memory=allowed, free_bytes=0)
+    assert low.read == "docs/the-bot.md#the-disk-is-nearly-full"
+    unknown = before(change(many, nzgd_wait_unknown=True), memory=allowed)
+    assert unknown.read == "docs/the-bot.md#nzgd-asked-for-a-wait-that-has-no-end"
+    person = before(change(many, needs_a_person=True), memory=allowed)
+    assert person.read == "docs/the-bot.md#the-sync-needs-a-person"
+    remembered = Memory(one_run_allowed=True, wait_until=utc_text(NOW + HOUR))
+    assert before(many, memory=remembered).act is Act.WAIT_FOR_NZGD
+
+
+def test_the_rows_after_a_run_do_not_read_the_mark(
+    real: dict[str, dict[str, Any]],
+) -> None:
+    """A run that was let through and did not end meets the rows after a run."""
+    fetch = real["interrupted-in-fetch"]
+    many = change(stopped_again(fetch), runs_since_last_done=LIMITS.runs_not_done)
+    allowed = Memory(one_run_allowed=True)
+    assert after(fetch, 1, many, memory=allowed) == after(fetch, 1, many)
+    assert after(fetch, 1, many, memory=allowed).read == (
+        "docs/the-bot.md#too-many-runs-did-not-end"
+    )

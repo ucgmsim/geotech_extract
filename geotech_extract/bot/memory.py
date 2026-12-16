@@ -15,7 +15,7 @@ file of a newer format, on purpose.
 """
 
 import json
-from dataclasses import dataclass, fields
+from dataclasses import MISSING, dataclass, fields
 from pathlib import Path
 from typing import Any
 
@@ -63,11 +63,16 @@ class Pending:
         The name of its version.
     tries : int
         How many times the step has failed.
+    began : bool
+        True once the bot made sure that the dated folder was not on the
+        storage, and so may have written into it. A record that is read
+        without this key has False: the side that asks a person.
     """
 
     workspace: Path
     name: str
     tries: int
+    began: bool = False
 
 
 @dataclass(frozen=True)
@@ -164,6 +169,10 @@ class Memory:
         to the storage copy of the mirror.
     storage_copy_tries : int
         Failed tries of that copy in a row.
+    one_run_allowed : bool
+        True after ``gex bot resume``: the next run that the bot gives is let
+        past the stops by count and by age (rows 7 and 8 of ``decide.py``),
+        once. The firing sets it False right before it gives that run.
     """
 
     format: int = FORMAT
@@ -178,6 +187,7 @@ class Memory:
     resumed: Resumed | None = None
     storage_copy_through: str | None = None
     storage_copy_tries: int = 0
+    one_run_allowed: bool = False
 
 
 def _plain(value: Any) -> Any:
@@ -220,15 +230,23 @@ def _record(kind: Any, data: Any, where: str) -> Any:
     Raises
     ------
     BotMemoryError
-        If ``data`` is not an object with exactly the record's fields.
+        If ``data`` is not an object with the record's fields. A field that
+        has a default may be left out; no other key may be left out or added.
     """
     if data is None:
         return None
     names = [f.name for f in fields(kind)]
-    if not isinstance(data, dict) or sorted(data) != sorted(names):
+    needed = [f.name for f in fields(kind) if f.default is MISSING]
+    if (
+        not isinstance(data, dict)
+        or not set(data) <= set(names)
+        or not set(needed) <= set(data)
+    ):
         raise BotMemoryError(f"{where} is not in a form that this bot reads")
     values = {
-        name: Path(data[name]) if name == "workspace" else data[name] for name in names
+        name: Path(data[name]) if name == "workspace" else data[name]
+        for name in names
+        if name in data
     }
     return kind(**values)
 

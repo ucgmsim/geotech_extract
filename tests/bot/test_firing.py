@@ -10,6 +10,7 @@ a done run is made once for the module and copied for each test.
 import contextlib
 import dataclasses
 import json
+import os
 import re
 import shutil
 import unittest.mock
@@ -499,7 +500,7 @@ def test_told_to_stop_during_an_upload_counts_no_try(bench: Bench) -> None:
     assert bench.fire() == 143
     assert bench.note() is None
     kept = bench.memory()
-    assert kept.not_yet_up == Pending(bench.settings.builds / TODAY, NAME, 0)
+    assert kept.not_yet_up == Pending(bench.settings.builds / TODAY, NAME, 0, True)
     assert kept.unfinished_build is None
 
 
@@ -714,7 +715,8 @@ def test_a_stop_during_the_upload_of_a_version_taken_up_again_counts_no_try(
     bench.commands.clock += DAY
     assert bench.fire() == 143
     _stopped_cleanly(bench)
-    assert bench.memory().not_yet_up == owed
+    # The look passed before the copy: the bot may have written into the folder.
+    assert bench.memory().not_yet_up == dataclasses.replace(owed, began=True)
 
 
 def test_a_stop_while_latest_is_brought_up_counts_no_try(bench: Bench) -> None:
@@ -731,17 +733,164 @@ def test_a_stop_while_latest_is_brought_up_counts_no_try(bench: Bench) -> None:
     assert kept.last_version is not None and kept.last_version.name == NAME
 
 
-def test_a_first_upload_never_writes_into_a_dated_folder_that_is_there(
-    bench: Bench,
-) -> None:
+SLUG_THERE = "docs/the-bot.md#the-version-is-on-the-storage-already"
+
+
+def _a_dated_folder_of_another_hand(bench: Bench) -> tuple[Path, dict[str, bytes]]:
     dated = bench.versions() / NAME
     dated.mkdir(parents=True)
     (dated / "curated.db").write_bytes(b"other bytes")
     (dated / "other.txt").write_bytes(b"more")
-    before = {p.name: p.read_bytes() for p in dated.iterdir()}
+    return dated, {p.name: p.read_bytes() for p in dated.iterdir()}
+
+
+def test_a_first_upload_never_writes_into_a_dated_folder_that_is_there(
+    bench: Bench,
+) -> None:
+    dated, before = _a_dated_folder_of_another_hand(bench)
+    assert bench.fire() == 1
+    assert {p.name: p.read_bytes() for p in dated.iterdir()} == before
+    note = bench.note()
+    assert note is not None and note.read == SLUG_THERE
+    assert "is not there" not in note.reason
+    kept = bench.memory()
+    assert kept.not_yet_up is None and kept.last_version is None
+    assert kept.latest_behind is None
+    marked = (bench.settings.builds / TODAY / "NOT_TO_BE_USED.txt").read_text()
+    assert marked.strip() == (
+        "a folder of this version's name was on the storage already"
+    )
+    assert not (bench.versions() / "latest").exists()
+    assert [
+        c[2]
+        for c in bench.commands.calls
+        if c[0] == "outside" and c[1] != "git" and c[1] != "uv"
+    ] == ["lsf"]
+
+
+def test_that_folder_is_never_written_by_a_later_firing(bench: Bench) -> None:
+    dated, before = _a_dated_folder_of_another_hand(bench)
+    assert bench.fire() == 1
+    for _ in range(2):
+        memory.resume(bench.folder)
+        assert bench.fire() == 1
+        assert {p.name: p.read_bytes() for p in dated.iterdir()} == before
+        note = bench.note()
+        assert note is not None and note.read == SLUG_THERE
+        kept = bench.memory()
+        assert kept.last_version is None and kept.not_yet_up is None
+    marks = sorted(
+        p.parent.name for p in bench.settings.builds.rglob("NOT_TO_BE_USED.txt")
+    )
+    assert marks == [TODAY, f"{TODAY}b", f"{TODAY}c"]
+
+
+def test_a_build_of_a_later_day_goes_up_under_its_own_name(bench: Bench) -> None:
+    dated, before = _a_dated_folder_of_another_hand(bench)
+    assert bench.fire() == 1
+    memory.resume(bench.folder)
+    bench.commands.clock += DAY
     assert bench.fire() == 0
     assert {p.name: p.read_bytes() for p in dated.iterdir()} == before
+    kept = bench.memory()
+    later = utc_text(bench.commands.clock)[:10]
+    assert kept.last_version is not None
+    assert kept.last_version.name == f"{later}_gex-1.0.0"
+    assert (bench.versions() / kept.last_version.name / "curated.db").is_file()
+
+
+def test_a_listing_that_failed_at_the_first_try_then_a_folder_there_is_a_person(
+    bench: Bench,
+) -> None:
+    bench.fail_rclone_call(1)
+    assert bench.fire() == 0
     assert bench.memory().not_yet_up == Pending(bench.settings.builds / TODAY, NAME, 1)
+    dated, before = _a_dated_folder_of_another_hand(bench)
+    bench.commands.clock += DAY
+    assert bench.fire() == 1
+    assert {p.name: p.read_bytes() for p in dated.iterdir()} == before
+    note = bench.note()
+    assert note is not None and note.read == SLUG_THERE
+    kept = bench.memory()
+    assert kept.not_yet_up is None and kept.last_version is None
+    assert (bench.settings.builds / TODAY / "NOT_TO_BE_USED.txt").is_file()
+
+
+def test_a_listing_that_fails_is_a_failed_try_and_began_stays_false(
+    bench: Bench,
+) -> None:
+    bench.fail_rclone_call(1)
+    assert bench.fire() == 0
+    owed = bench.memory().not_yet_up
+    assert owed is not None and owed.began is False
+    bench.fail_rclone_call(bench.rclone_calls() + 1)
+    bench.commands.clock += DAY
+    assert bench.fire() == 1
+    note = bench.note()
+    assert note is not None and note.read == "docs/the-bot.md#the-upload-failed-twice"
+    assert bench.memory().not_yet_up == Pending(bench.settings.builds / TODAY, NAME, 2)
+
+
+def test_a_cut_between_the_look_and_the_save_is_looked_at_again(bench: Bench) -> None:
+    """Pending with ``began`` False and nothing on the storage: a first upload."""
+    bench.commands.kill_when = lambda call: _is_rclone(call, "lsf")
+    assert bench.fire() == 143
+    owed = Pending(bench.settings.builds / TODAY, NAME, 0)
+    assert bench.memory().not_yet_up == owed and owed.began is False
+    assert not (bench.versions() / NAME).exists()
+    bench.commands.kill_when = None
+    bench.commands.told_to_stop = False
+    bench.commands.clock += DAY
+    assert bench.fire() == 0
+    kept = bench.memory()
+    assert kept.last_version is not None and kept.last_version.name == NAME
+    assert kept.not_yet_up is None
+    kinds = [
+        c[2]
+        for c in bench.commands.calls
+        if c[0] == "outside" and c[1] not in ("git", "uv")
+    ]
+    assert kinds[:4] == ["lsf", "lsf", "copy", "check"]
+
+
+def test_a_folder_that_the_bot_began_is_taken_up_without_a_new_look(
+    bench: Bench,
+) -> None:
+    bench.commands.stop_after_rclone = 2
+    assert bench.fire() == 143
+    bench.commands.stop_after_rclone = None
+    bench.commands.told_to_stop = False
+    bench.commands.clock += DAY
+    before = bench.rclone_calls()
+    assert bench.fire() == 0
+    made = [
+        json.loads(line)
+        for line in (bench.world / "calls.jsonl").read_text().splitlines()
+    ]
+    assert [c[0] for c in made[before : before + 2]] == ["copy", "check"]
+    assert bench.memory().last_version is not None
+
+
+def test_a_damaged_file_of_the_same_size_in_a_dated_folder_is_mended_by_the_resumed_upload(
+    bench: Bench,
+) -> None:
+    bench.commands.stop_after_rclone = 2
+    assert bench.fire() == 143
+    dated = bench.versions() / NAME
+    source = bench.settings.builds / TODAY / "upload" / NAME / "curated.db"
+    target = dated / "curated.db"
+    data = source.read_bytes()
+    target.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+    seen = source.stat()
+    os.utime(target, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+    bench.commands.stop_after_rclone = None
+    bench.commands.told_to_stop = False
+    bench.commands.clock += DAY
+    assert bench.fire() == 0
+    assert target.read_bytes() == data
+    kept = bench.memory()
+    assert kept.last_version is not None and kept.last_version.name == NAME
+    assert kept.not_yet_up is None
 
 
 def test_an_upload_cut_off_at_its_copy_is_finished_by_the_next_firing(
@@ -749,7 +898,9 @@ def test_an_upload_cut_off_at_its_copy_is_finished_by_the_next_firing(
 ) -> None:
     bench.commands.stop_after_rclone = 2
     assert bench.fire() == 143
-    assert bench.memory().not_yet_up == Pending(bench.settings.builds / TODAY, NAME, 0)
+    assert bench.memory().not_yet_up == Pending(
+        bench.settings.builds / TODAY, NAME, 0, True
+    )
     bench.commands.stop_after_rclone = None
     bench.commands.told_to_stop = False
     bench.commands.clock += DAY
@@ -999,3 +1150,248 @@ def test_a_status_with_no_last_done_run_is_a_failed_try_and_the_second_asks(
     note = bench.note()
     assert note is not None
     assert note.read == "docs/the-bot.md#the-storage-copy-of-the-mirror-failed-twice"
+
+
+# ---- gex bot resume lets ONE run past the stops by count and by age ---------
+
+TOO_LONG = "docs/the-bot.md#no-done-run-for-too-long"
+
+
+def _long_after_the_last_done_run(bench: Bench) -> None:
+    """Set the clock past the limit of days without a done run."""
+    days = bench.settings.limits.days_without_a_done_run + 1
+    bench.commands.clock = START + days * DAY
+
+
+def test_without_the_mark_a_run_that_is_too_old_is_a_person(quiet: Bench) -> None:
+    _long_after_the_last_done_run(quiet)
+    assert quiet.fire() == 1
+    note = quiet.note()
+    assert note is not None and note.read == TOO_LONG
+    assert "sync_run" not in quiet.commands.kinds()
+
+
+def test_after_a_resume_the_next_firing_gives_one_run_and_the_mark_is_off_by_then(
+    quiet: Bench,
+) -> None:
+    _long_after_the_last_done_run(quiet)
+    assert quiet.fire() == 1
+    memory.resume(quiet.folder)
+    quiet.remember(one_run_allowed=True)
+    seen: list[bool] = []
+    quiet.commands.on_sync_run = lambda: seen.append(quiet.memory().one_run_allowed)
+    assert quiet.fire() == 0
+    assert seen == [False]
+    assert quiet.commands.kinds().count("sync_run") == 1
+    assert quiet.memory().one_run_allowed is False
+    assert quiet.note() is None
+
+
+def test_a_run_that_was_let_through_and_did_not_end_stops_the_bot_again(
+    quiet: Bench,
+) -> None:
+    _long_after_the_last_done_run(quiet)
+    first: dict[str, Any] = {}
+
+    def not_done(found: dict[str, Any]) -> None:
+        if not first and "last_done" in found and isinstance(found["last_done"], dict):
+            first.update(found["last_done"])
+        if "sync_run" in quiet.commands.kinds():
+            found["state"] = "next_run_takes_it_up"
+            found["next_action"] = "take_it_up"
+            found["needs_a_person"] = False
+            found["last_done"] = dict(first)
+
+    quiet.commands.edit_status = not_done
+    quiet.remember(one_run_allowed=True)
+    assert quiet.fire() == 1
+    note = quiet.note()
+    assert note is not None and note.read == TOO_LONG
+    assert quiet.memory().one_run_allowed is False
+    assert quiet.commands.kinds().count("sync_run") == 1
+    # A resume gives the mark again; a person who only removes the note does not.
+    memory.resume(quiet.folder)
+    assert quiet.fire() == 1
+    assert quiet.commands.kinds().count("sync_run") == 1
+    note = quiet.note()
+    assert note is not None and note.read == TOO_LONG
+
+
+def test_a_wait_that_holds_gives_no_run_and_the_mark_stays(quiet: Bench) -> None:
+    _long_after_the_last_done_run(quiet)
+    quiet.remember(
+        one_run_allowed=True, wait_until=utc_text(quiet.commands.clock + 3600.0)
+    )
+    assert quiet.fire() == 0
+    assert "sync_run" not in quiet.commands.kinds()
+    assert last_firing(quiet).did.startswith("wait_for_nzgd")
+    assert quiet.memory().one_run_allowed is True
+
+
+def test_a_holder_of_the_lock_gives_no_run_and_the_mark_stays(quiet: Bench) -> None:
+    _long_after_the_last_done_run(quiet)
+    quiet.remember(one_run_allowed=True)
+    with _hold_the_sync(quiet):
+        assert quiet.fire() == 0
+    assert "sync_run" not in quiet.commands.kinds()
+    assert quiet.memory().one_run_allowed is True
+
+
+def test_the_mark_is_set_off_before_each_run_that_the_bot_gives(quiet: Bench) -> None:
+    """Also a run that is cut off: the mark is gone before the run begins."""
+    quiet.remember(one_run_allowed=True)
+    quiet.commands.kill_when = lambda call: call == ("sync_run",)
+    assert quiet.fire() == 143
+    assert quiet.memory().one_run_allowed is False
+
+
+# ---- an error that the bot does not know leaves a note (F3) -----------------
+
+UNKNOWN = "docs/the-bot.md#the-bot-met-an-error-it-does-not-know"
+
+
+def _the_registry_copies_are_a_file(bench: Bench) -> None:
+    bench.settings.registry_copies.write_text("a file, not a folder")
+
+
+def test_an_error_that_the_bot_does_not_know_leaves_a_note_and_goes_up(
+    bench: Bench,
+) -> None:
+    _the_registry_copies_are_a_file(bench)
+    with pytest.raises(FileExistsError):
+        bench.fire()
+    note = bench.note()
+    assert note is not None and note.read == UNKNOWN
+    assert note.reason == (
+        "The bot met an error that it does not know: FileExistsError. "
+        "Its traceback is in the journal of the bot's service."
+    )
+    assert note.words == ""
+    assert (
+        str(bench.settings.registry_copies)
+        not in (bench.folder / "NEEDS_A_PERSON").read_text()
+    )
+    last = last_firing(bench)
+    assert last.exit_status == 1 and last.did.startswith("needs_a_person: ")
+    assert str(bench.settings.registry_copies) not in last.did
+    assert bench.memory().unfinished_build is None
+
+
+def test_the_next_firing_after_an_unknown_error_only_counts(bench: Bench) -> None:
+    _the_registry_copies_are_a_file(bench)
+    with pytest.raises(FileExistsError):
+        bench.fire()
+    bench.commands.calls.clear()
+    assert bench.fire() == 1
+    assert bench.commands.calls == []
+    assert bench.memory().firings_waiting == 1
+
+
+def test_if_the_note_cannot_be_written_the_first_error_still_goes_up(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _the_registry_copies_are_a_file(bench)
+
+    def refuse(*arguments: Any) -> Any:
+        raise OSError("made up: the note cannot be written")
+
+    monkeypatch.setattr(memory, "ask_for_a_person", refuse)
+    with pytest.raises(FileExistsError):
+        bench.fire()
+    assert bench.note() is None
+    assert last_firing(bench).exit_status == 1
+
+
+def test_if_the_memory_cannot_be_written_the_first_error_still_goes_up(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _the_registry_copies_are_a_file(bench)
+    real = memory.write
+    broken = {"on": False}
+
+    def write(folder: Path, kept: Memory) -> None:
+        if broken["on"]:
+            raise OSError("made up: the disk is full")
+        real(folder, kept)
+
+    def ask(folder: Path, note: Note) -> None:
+        broken["on"] = True
+        raise OSError("made up: the note cannot be written")
+
+    monkeypatch.setattr(memory, "write", write)
+    monkeypatch.setattr(memory, "ask_for_a_person", ask)
+    with pytest.raises(FileExistsError):
+        bench.fire()
+
+
+def test_a_note_that_is_there_is_not_written_over_by_the_unknown_error_handler(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*arguments: Any) -> Any:
+        memory.ask_for_a_person(
+            bench.folder, Note("2025-11-25T00:00:00Z", "made up", None, "", None)
+        )
+        raise RuntimeError("made up")
+
+    monkeypatch.setattr(firing._Firing, "_sync", boom)
+    with pytest.raises(RuntimeError):
+        bench.fire()
+    note = bench.note()
+    assert note is not None and note.reason == "made up"
+
+
+def test_an_error_of_the_memory_before_it_is_read_writes_nothing(
+    quiet: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The memory that was not read is never written over by the handler."""
+    (quiet.folder / "state.json").write_text("this is not json")
+    assert quiet.fire() == 1
+    assert (quiet.folder / "state.json").read_text() == "this is not json"
+    assert quiet.note() is None
+
+
+def test_a_runs_folder_that_cannot_be_listed_is_a_counted_try_of_the_copy(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_a_copy(bench)
+
+    def refuse(self: Path) -> Any:
+        raise PermissionError(13, "made up", str(self))
+
+    real = Path.iterdir
+
+    def iterdir(self: Path) -> Any:
+        if self.name == "runs" and self.parent.name == "state":
+            return refuse(self)
+        return real(self)
+
+    monkeypatch.setattr(Path, "iterdir", iterdir)
+    assert bench.fire() == 0
+    kept = bench.memory()
+    assert kept.storage_copy_tries == 1
+    assert "PermissionError" in last_firing(bench).did
+    assert bench.note() is None
+
+
+# ---- the note holds a state that the bot knows (F8) -------------------------
+
+
+def test_a_state_that_the_bot_does_not_know_is_not_copied_into_the_note(
+    quiet: Bench,
+) -> None:
+    def odd(found: dict[str, Any]) -> None:
+        found["state"] = "MARKER-a-state-nobody-knows"
+
+    quiet.commands.edit_status = odd
+    assert quiet.fire() == 1
+    note = quiet.note()
+    assert note is not None and note.state == "unknown"
+    assert "MARKER" not in (quiet.folder / "NEEDS_A_PERSON").read_text()
+
+
+def test_a_state_that_the_bot_knows_is_kept_in_the_note(quiet: Bench) -> None:
+    quiet.site.change(site.DAY_AFTER)
+    _break_the_types(quiet)
+    assert quiet.fire() == 1
+    note = quiet.note()
+    assert note is not None and note.state in decide.KNOWN_STATES

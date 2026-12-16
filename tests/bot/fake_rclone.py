@@ -13,6 +13,12 @@ only). The file's path, its mode at that moment and the names in it are added
 as one JSON line to ``<root>/lists.jsonl``. A remote
 ``made-up:some/folder`` stands for ``<FAKE_RCLONE_ROOT>/some/folder``.
 
+``copy`` and ``copyto`` know ``--checksum``. As the real rclone does, ``copy``
+gives a written file the time of its source; it passes over a file that is on
+the target with the same size and the same time, unless ``--checksum`` is
+given (then only a file with the same bytes is passed over); and it passes
+over a file with the same bytes.
+
 Each call is added as one JSON line to ``<root>/calls.jsonl``. A file
 ``<root>/fail`` that holds a number ``n`` makes the nth call exit with 1 and
 do nothing. A file ``<root>/damage`` that holds a file name makes ``copy``
@@ -70,8 +76,24 @@ def _only(files: dict[str, bytes], names: list[str] | None) -> dict[str, bytes]:
     return {path: data for path, data in files.items() if path in names}
 
 
+def _alike(source: Path, target: Path, data: bytes, checksum: bool) -> bool:
+    """Say whether the real rclone would pass over a file that is on the target."""
+    if not target.is_file():
+        return False
+    if target.read_bytes() == data:
+        return True
+    if checksum:
+        return False
+    seen, there = source.stat(), target.stat()
+    return seen.st_size == there.st_size and seen.st_mtime_ns == there.st_mtime_ns
+
+
 def _copy(
-    source: Path, target: Path, excluded: list[str], names: list[str] | None = None
+    source: Path,
+    target: Path,
+    excluded: list[str],
+    names: list[str] | None = None,
+    checksum: bool = False,
 ) -> int:
     """Copy the files of a folder into another; never delete."""
     damage = _root() / "damage"
@@ -85,9 +107,11 @@ def _copy(
         if Path(path).name == name:
             data = _damaged(data)
         (target / path).parent.mkdir(parents=True, exist_ok=True)
-        if (target / path).is_file() and (target / path).read_bytes() == data:
+        if _alike(source / path, target / path, data, checksum):
             continue
         (target / path).write_bytes(data)
+        seen = (source / path).stat()
+        os.utime(target / path, ns=(seen.st_atime_ns, seen.st_mtime_ns))
     target.mkdir(parents=True, exist_ok=True)
     return 0
 
@@ -142,7 +166,7 @@ def run(arguments: list[str]) -> int:
     positional: list[str] = []
     while rest:
         word = rest.pop(0)
-        if word == "--no-traverse":
+        if word in ("--no-traverse", "--checksum"):
             options[word] = []
         elif word in ("--config", "--max-depth", "--exclude", "--files-from-raw"):
             if not rest:
@@ -185,8 +209,16 @@ def run(arguments: list[str]) -> int:
         return _refuse(f"{command} --exclude")
     if "--max-depth" in options:
         return _refuse(f"{command} --max-depth")
+    if "--checksum" in options and command not in ("copy", "copyto"):
+        return _refuse(f"{command} --checksum")
     if command == "copy":
-        return _copy(places[0], places[1], options["exclude"], names)
+        return _copy(
+            places[0],
+            places[1],
+            options["exclude"],
+            names,
+            checksum="--checksum" in options,
+        )
     if command == "copyto":
         if not places[0].is_file():
             print("file not found", file=sys.stderr)

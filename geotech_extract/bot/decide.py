@@ -22,10 +22,12 @@ are tried. The first row that fits decides::
      5. state is no_run_yet                             NEEDS_A_PERSON
      6. needs_a_person is true                          NEEDS_A_PERSON
      7. runs_since_last_done >= limits.runs_not_done    NEEDS_A_PERSON
+        (passed over while memory.one_run_allowed)
      8. the last run that ended as done (else, if none
         did, the run that has not ended) began or ended
         more than limits.days_without_a_done_run days
         ago                                             NEEDS_A_PERSON
+        (passed over while memory.one_run_allowed)
      9. free_bytes < limits.free_gb_before_a_run GB     NEEDS_A_PERSON
     10. nzgd_wait_unknown is true                       NEEDS_A_PERSON
     11. the later of nzgd_wait_until and
@@ -76,6 +78,19 @@ run means that another command took the lock between the bot's status and
 its run: the package then gives every ``run`` key as null, so ``before`` is
 not compared. A run that exited with status 0 and left the state ``working``
 fits no row: a person.
+
+Rows 7 and 8 are the only rows that ``memory.one_run_allowed`` changes.
+``gex bot resume`` sets it, because a person looks seldom and nearly every stop
+is then older than the limit of days: the next run is let past these two rows,
+once. The firing sets it False right before it gives that run. Every other
+row holds as before, the wait rows and the disk above all, and the rows after
+a run do not read it: a run that was let through and did not end meets them.
+
+Row A17: a run of the bot that leaves the state ``next_run_ends_it`` was
+unfinished and old when the status was read again (it began 24 hours ago or
+more, before its fetch), or it kept other types than those configured now.
+The sync says that no person is needed, but the bot's own run should not have
+left it, so a person is asked.
 
 Row A10 is in front of A12 to A15 on purpose: finishing a half applied run
 asks NZGD nothing, and it frees the readers of the mirror.
@@ -170,6 +185,7 @@ READS = tuple(
         "the-lock-stays-held",
         "the-apply-does-not-finish",
         "the-bot-does-not-know-what-it-sees",
+        "the-run-is-more-than-a-day-old-and-did-not-end",
     )
 )
 """Every ``read`` that a decision can give: the page and a heading of it."""
@@ -708,7 +724,8 @@ def before_a_run(
     status : Mapping[str, Any]
         The JSON of ``gex sync status``.
     memory : Memory
-        What the bot remembers; its ``wait_until`` counts.
+        What the bot remembers; its ``wait_until`` counts, and so does
+        ``one_run_allowed``, which passes rows 7 and 8 over.
     limits : Limits
         The limits.
     now : float
@@ -743,7 +760,10 @@ def before_a_run(
             f"The sync needs a person: its state is {seen.state}.",
         )
     # 7-8. Too many runs did not end, or no done run for too long: a person.
-    if (decision := _count_and_age(seen, limits, now)) is not None:
+    # While the mark of ``gex bot resume`` is set, these two rows are passed over.
+    if not memory.one_run_allowed and (
+        (decision := _count_and_age(seen, limits, now)) is not None
+    ):
         return decision
     # 9. free_bytes < limits.free_gb_before_a_run GB: a person.
     if free_bytes < limits.free_gb_before_a_run * GB:
@@ -913,5 +933,13 @@ def after_a_run(
         return Decision(
             Act.END_QUIETLY, "The run stopped where the next run takes it up."
         )
-    # A17. Anything else, exit status 0 and a state other than done among it: a person.
+    # A17. next_run_ends_it: the bot's own run is old and did not end: a person.
+    if seen.state == "next_run_ends_it":
+        return _needs(
+            "the-run-is-more-than-a-day-old-and-did-not-end",
+            "The run did not end, and the state is next_run_ends_it: the run "
+            "began 24 hours ago or more and is before its fetch, or it kept "
+            "other types than those configured now.",
+        )
+    # A18. Anything else, exit status 0 and a state other than done among it: a person.
     return _unknown(seen, exit_status)

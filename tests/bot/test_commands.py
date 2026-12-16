@@ -168,6 +168,21 @@ def test_take_the_key_leaves_none_in_the_environment() -> None:
     assert commands.take_the_key(environ) is None
 
 
+def test_take_the_key_removes_the_key_under_every_letter_case() -> None:
+    """``provenance`` starts ``git`` with the bot's own environment."""
+    environ = {
+        "NZGD_API_KEY": KEY,
+        "nzgd_api_key": "second",
+        "Nzgd_Api_Key": "third",
+        "PATH": "/bin",
+    }
+    assert commands.take_the_key(environ) == KEY
+    assert environ == {"PATH": "/bin"}
+    only_lower = {"nzgd_api_key": "second", "PATH": "/bin"}
+    assert commands.take_the_key(only_lower) is None
+    assert only_lower == {"PATH": "/bin"}
+
+
 def test_a_step_outside_the_list_is_refused(
     settings: BotSettings, fake: Path, tmp_path: Path, record: Path
 ) -> None:

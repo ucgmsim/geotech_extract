@@ -553,18 +553,54 @@ def test_resume_on_a_folder_that_is_not_there_is_a_first_upload(
 ) -> None:
     folder = staged_folder(tmp_path)
     upload.put_up(folder, NAME, storage, THE_COMMANDS[0], resume=True)
-    assert lsf_calls(world) == ["lsf", "copy", "check"]
+    assert lsf_calls(world) == ["copy", "check"]
     assert listing(world / "versions" / NAME) == listing(folder)
 
 
-def test_resume_still_needs_the_listing_to_work(
+def test_resume_does_not_list_the_versions(
     tmp_path: Path, world: Path, storage: Storage
 ) -> None:
+    """The look is the caller's (``refuse_if_there``); ``resume`` makes none."""
+    (world / "versions" / NAME).mkdir()
+    upload.put_up(staged_folder(tmp_path), NAME, storage, THE_COMMANDS[0], resume=True)
+    assert "lsf" not in lsf_calls(world)
+
+
+def test_refuse_if_there_is_silent_where_the_folder_is_not_there(
+    world: Path, storage: Storage
+) -> None:
+    (world / "versions" / N2).mkdir()
+    upload.refuse_if_there(NAME, storage, THE_COMMANDS[0])
+    assert lsf_calls(world) == ["lsf"]
+
+
+def test_refuse_if_there_refuses_a_folder_that_is_there_with_its_own_error(
+    world: Path, storage: Storage
+) -> None:
+    (world / "versions" / NAME).mkdir()
+    with pytest.raises(upload.VersionIsThereError) as caught:
+        upload.refuse_if_there(NAME, storage, THE_COMMANDS[0])
+    assert isinstance(caught.value, upload.UploadError)
+    assert lsf_calls(world) == ["lsf"]
+
+
+def test_refuse_if_there_with_a_listing_that_fails_is_a_plain_upload_error(
+    world: Path, storage: Storage
+) -> None:
     shutil.rmtree(world / "versions")
-    with pytest.raises(upload.UploadError):
-        upload.put_up(
-            staged_folder(tmp_path), NAME, storage, THE_COMMANDS[0], resume=True
-        )
+    with pytest.raises(upload.UploadError) as caught:
+        upload.refuse_if_there(NAME, storage, THE_COMMANDS[0])
+    assert not isinstance(caught.value, upload.VersionIsThereError)
+    with pytest.raises(ValueError):
+        upload.refuse_if_there("latest", storage, THE_COMMANDS[0])
+
+
+def test_put_up_without_resume_uses_the_same_refusal(
+    tmp_path: Path, world: Path, storage: Storage
+) -> None:
+    (world / "versions" / NAME).mkdir()
+    with pytest.raises(upload.VersionIsThereError):
+        put(storage, staged_folder(tmp_path), NAME)
     assert lsf_calls(world) == ["lsf"]
 
 
@@ -1124,3 +1160,165 @@ def test_a_listed_file_that_is_not_there_is_passed_over_by_both_rclones(
     assert sorted(p.name for p in target.iterdir()) == ["here.txt", "only_there.txt"]
     assert rclone("check", "--files-from-raw", str(neither), str(source), place) == 0
     assert rclone("check", "--files-from-raw", str(only), str(source), place) != 0
+
+
+# ---- every copy compares by hash (F5) ---------------------------------------
+
+
+def _same_size_same_time_other_bytes(target: Path, source: Path) -> None:
+    """Damage a file of the target so that only its bytes differ from the source."""
+    damaged = bytes([source.read_bytes()[0] ^ 1]) + source.read_bytes()[1:]
+    target.write_bytes(damaged)
+    seen = source.stat()
+    os.utime(target, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+    assert target.stat().st_size == seen.st_size
+    assert target.stat().st_mtime_ns == seen.st_mtime_ns
+
+
+def _a_storage_for(
+    which: str, tmp_path: Path, storage: Storage, world: Path
+) -> tuple[Storage, Path, Path]:
+    """Give the storage, the folder of its versions and the folder of its copy."""
+    if which == "real":
+        if shutil.which("rclone") is None:
+            pytest.skip("rclone is not installed")
+        config = tmp_path / "empty.conf"
+        config.write_text("")
+        versions, copied = tmp_path / "real_versions", tmp_path / "real_copy"
+        versions.mkdir()
+        copied.mkdir()
+        return (
+            Storage(
+                "rclone",
+                config,
+                ":local:" + str(versions),
+                FILES,
+                mirror_copy=":local:" + str(copied),
+                mirror_copy_through="20200101T000000Z-1",
+            ),
+            versions,
+            copied,
+        )
+    (world / "copy").mkdir(exist_ok=True)
+    return (
+        dataclasses.replace(
+            storage,
+            mirror_copy="made-up:copy",
+            mirror_copy_through="20200101T000000Z-1",
+        ),
+        world / "versions",
+        world / "copy",
+    )
+
+
+@pytest.mark.parametrize("which", ["made-up", "real"])
+def test_a_damaged_file_of_the_same_size_and_time_is_mended_by_the_version_copy(
+    which: str, tmp_path: Path, world: Path, storage: Storage
+) -> None:
+    chosen, versions, _ = _a_storage_for(which, tmp_path, storage, world)
+    folder = staged_folder(tmp_path)
+    put(chosen, folder, NAME)
+    _same_size_same_time_other_bytes(
+        versions / NAME / "curated.db", folder / "curated.db"
+    )
+    upload.put_up(folder, NAME, chosen, THE_COMMANDS[0], resume=True)
+    assert listing(versions / NAME) == listing(folder)
+
+
+@pytest.mark.parametrize("which", ["made-up", "real"])
+def test_a_damaged_file_of_the_same_size_and_time_is_mended_by_latest(
+    which: str, tmp_path: Path, world: Path, storage: Storage
+) -> None:
+    chosen, versions, _ = _a_storage_for(which, tmp_path, storage, world)
+    put(chosen, staged_folder(tmp_path), NAME)
+    bring(chosen, NAME)
+    _same_size_same_time_other_bytes(
+        versions / "latest" / "curated.db", versions / NAME / "curated.db"
+    )
+    bring(chosen, NAME)
+    assert listing(versions / "latest") == listing(versions / NAME)
+
+
+@pytest.mark.parametrize("which", ["made-up", "real"])
+def test_a_damaged_file_of_the_same_size_and_time_is_mended_by_the_storage_copy(
+    which: str, tmp_path: Path, world: Path, storage: Storage
+) -> None:
+    chosen, _, copied = _a_storage_for(which, tmp_path, storage, world)
+    folder = sync_folder(tmp_path, {"mirror/1/a.xlsx": "one", "mirror/1/b.xlsx": "two"})
+    copy(folder, ["mirror/1/a.xlsx"], chosen, tmp_path / "bot")
+    _same_size_same_time_other_bytes(
+        copied / "mirror" / "1" / "a.xlsx", folder / "mirror" / "1" / "a.xlsx"
+    )
+    copy(folder, ["mirror/1/a.xlsx"], chosen, tmp_path / "bot")
+    assert (copied / "mirror" / "1" / "a.xlsx").read_bytes() == b"one"
+
+
+def test_every_copy_of_the_module_asks_for_the_hash(
+    tmp_path: Path, world: Path, storage: Storage
+) -> None:
+    folder = staged_folder(tmp_path)
+    put(storage, folder, NAME)
+    bring(storage, NAME)
+    synced = sync_folder(tmp_path, {"mirror/1/a.xlsx": "one"})
+    copying = dataclasses.replace(
+        storage, mirror_copy="made-up:copy", mirror_copy_through="20200101T000000Z-1"
+    )
+    copy(synced, ["mirror/1/a.xlsx"], copying, tmp_path / "bot")
+    copies = [c for c in calls(world) if c[0] == "copy"]
+    assert len(copies) == 3
+    assert all("--checksum" in c for c in copies)
+
+
+# ---- the removal of stale lists (F6) ---------------------------------------
+
+
+def test_the_name_of_a_new_list_has_the_form_that_the_removal_matches() -> None:
+    for _ in range(5):
+        assert upload._LIST_NAME.fullmatch(upload._a_list_name())
+
+
+def test_a_stale_list_is_removed_only_by_its_exact_form(
+    tmp_path: Path, world: Path, storage: Storage
+) -> None:
+    bot = tmp_path / "bot"
+    bot.mkdir()
+    stay = [
+        "copy-list-notes.txt",
+        "copy-list-.txt",
+        "copy-list-20261201T010000Z-0123456789abcdef.txt.bak",
+        "copy-list-20261201T010000Z-0123456789ABCDEF.txt",
+        "copy-list-20261201T010000Z-0123456789abcde.txt",
+        "xcopy-list-20261201T010000Z-0123456789abcdef.txt",
+    ]
+    for name in stay:
+        (bot / name).write_text("a person's file")
+    gone = bot / "copy-list-20261201T010000Z-0123456789abcdef.txt"
+    gone.write_text("stale")
+    upload.copy_what_runs_moved(
+        tmp_path,
+        [],
+        dataclasses.replace(storage, mirror_copy="made-up:copy"),
+        THE_COMMANDS[0],
+        list_folder=bot,
+    )
+    assert not gone.exists()
+    assert all((bot / name).read_text() == "a person's file" for name in stay)
+
+
+# ---- the runs folder (ledger line 257) --------------------------------------
+
+
+def test_a_runs_folder_that_cannot_be_listed_is_an_upload_error_with_the_class_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "state" / "runs").mkdir(parents=True)
+
+    def refuse(self: Path) -> Any:
+        raise PermissionError(13, "made up", str(self))
+
+    monkeypatch.setattr(Path, "iterdir", refuse)
+    with pytest.raises(upload.UploadError) as caught:
+        upload.runs_to_copy(tmp_path, after="", through="20261201T010000Z-1")
+    assert "PermissionError" in str(caught.value)
+    assert str(tmp_path) not in str(caught.value)
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__

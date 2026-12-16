@@ -145,3 +145,45 @@ def test_an_older_file_without_the_storage_copy_reads_with_the_defaults(
     got = memory.read(tmp_path)
     assert got.firings_held == 2
     assert got.storage_copy_through is None and got.storage_copy_tries == 0
+
+
+def test_a_pending_record_keeps_began_and_reads_without_it_as_false(
+    tmp_path: Path,
+) -> None:
+    """``began`` says that the bot may have written into the dated folder."""
+    assert memory.Pending(Path("/b/2"), "v2", 0).began is False
+    kept = memory.Memory(not_yet_up=memory.Pending(Path("/b/2"), "v2", 1, began=True))
+    memory.write(tmp_path, kept)
+    assert memory.read(tmp_path) == kept
+    old = {
+        "format": 1,
+        "not_yet_up": {"workspace": "/b/2", "name": "v2", "tries": 1},
+        "latest_behind": {"workspace": "/b/2", "name": "v2", "tries": 0},
+    }
+    (tmp_path / "state.json").write_text(json.dumps(old), encoding="utf-8")
+    got = memory.read(tmp_path)
+    assert got.not_yet_up == memory.Pending(Path("/b/2"), "v2", 1, began=False)
+    assert got.latest_behind is not None and got.latest_behind.began is False
+
+
+def test_a_pending_record_with_a_key_that_is_not_known_or_a_missing_name_is_refused(
+    tmp_path: Path,
+) -> None:
+    """Only the key with a default may be left out."""
+    for record in (
+        {"workspace": "/b/2", "name": "v2", "tries": 1, "colour": 3},
+        {"workspace": "/b/2", "name": "v2"},
+    ):
+        text = json.dumps({"format": 1, "not_yet_up": record})
+        (tmp_path / "state.json").write_text(text, encoding="utf-8")
+        with pytest.raises(memory.BotMemoryError, match="state.json"):
+            memory.read(tmp_path)
+
+
+def test_one_run_allowed_is_written_read_and_false_by_default(tmp_path: Path) -> None:
+    """The mark that ``gex bot resume`` sets for one run."""
+    assert memory.Memory().one_run_allowed is False
+    kept = memory.Memory(one_run_allowed=True)
+    memory.write(tmp_path, kept)
+    assert memory.read(tmp_path) == kept
+    assert json.loads((tmp_path / "state.json").read_text())["one_run_allowed"] is True

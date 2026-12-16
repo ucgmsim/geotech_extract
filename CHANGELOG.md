@@ -41,6 +41,17 @@ numbers of a version say what a release means for you:
   stays: every other key and its value, the lines for a person (in the three cases they still
   name no wait), and what a run and a verify do. Nothing that is stored changes. The proof is by
   the tests on the made-up NZGD (`tests/sync/test_status.py`, `tests/sync/test_verify.py`).
+- The bot, as it is built for the first release, in short. It asks for a person, with a page of
+  `docs/the-bot.md` to read, in two more cases: a folder of the version's name was on the storage
+  before the bot wrote anything there (it writes nothing into it, marks the build, and a person
+  looks), and an error that the program does not expect (the note names the error's class only, and
+  the same error goes on to the journal of the service). The first upload of a version and the
+  take-up of one that is not yet up are one method: the bot looks first, saves that it began, and
+  only then writes. Every `rclone copy` of the bot compares by hash, so a damaged file of the same
+  size and time is written again. `gex bot resume` lets the next run that the bot gives go past
+  the stops by count and by age, once (the key `one_run_allowed` of `gex bot status --json`).
+  A run of the bot that leaves the state `next_run_ends_it` asks for a person. Nothing that the
+  package stores changes.
 - Three commands for the bot, the program that a timer starts once a week to run the sync and to
   build and put up a new version of the databases: `gex bot run` does one firing, `gex bot status`
   (with `--json`) says how the bot stands and writes nothing, and `gex bot resume` takes away the

@@ -15,7 +15,9 @@ on the storage. The copy only grows: it is everything the group ever had,
 not an exact mirror. It never goes into the folder of the versions.
 
 The outside program ``rclone`` does the copying; the bot starts it through
-:class:`~geotech_extract.bot.commands.Commands`.
+:class:`~geotech_extract.bot.commands.Commands`. Every ``rclone copy`` that
+the bot gives has ``--checksum``: without it, rclone passes over a file of the
+same size and time on the target, and a file damaged so would never be mended.
 
 When you would change it: a new kind of file in a version is a name in
 ``ALLOWED_FILES`` (``settings.py``), and a line in :func:`write_the_note`.
@@ -81,6 +83,14 @@ FILE_WORDS = {
 
 class UploadError(Exception):
     """A step of the upload failed. The words say which step and the status."""
+
+
+class VersionIsThereError(UploadError):
+    """A folder of the version's name is on the storage, and the bot did not make it.
+
+    The bot wrote nothing into it. It is a different case from a failed try:
+    a person must look at the folder.
+    """
 
 
 def name_of(built_on: str, version: str) -> str:
@@ -388,7 +398,7 @@ def _rclone(
     return status, output
 
 
-def _check_staged(staged: Path) -> None:
+def check_staged(staged: Path) -> None:
     """Refuse a staged folder that holds more or less than it should.
 
     Parameters
@@ -412,6 +422,47 @@ def _check_staged(staged: Path) -> None:
         raise UploadError("The folder to upload lacks its note or its sums.")
 
 
+def refuse_if_there(name: str, storage: Storage, commands: Commands) -> None:
+    """Refuse a version whose dated folder is on the storage already.
+
+    This is the one look "is the folder there". It writes nothing.
+
+    Parameters
+    ----------
+    name : str
+        The name of the version, of the form that :func:`name_of` builds.
+    storage : Storage
+        The storage.
+    commands : Commands
+        How the bot starts ``rclone``.
+
+    Raises
+    ------
+    ValueError
+        If the name is not of the form of a version's name.
+    VersionIsThereError
+        If the folder is listed. Nothing was written.
+    UploadError
+        If the versions cannot be listed.
+    """
+    _check_name(name)
+    _, listed = _rclone(
+        storage,
+        commands,
+        "list the versions",
+        "lsf",
+        "--max-depth",
+        "1",
+        storage.versions.rstrip("/") + "/",
+    )
+    if f"{name}/" in listed.splitlines():
+        raise VersionIsThereError(
+            f"The version {name} is there already on the storage, maybe half "
+            "copied by an earlier run that failed; nothing was written. "
+            "A person must look at that folder."
+        )
+
+
 def put_up(
     staged: Path,
     name: str,
@@ -423,8 +474,11 @@ def put_up(
     """Copy a staged folder into a dated folder, and check it.
 
     A dated folder is written until its first whole check, and never after.
-    ``resume`` is for the one version that the memory of the bot holds as
-    not yet up: the folder that is there is then filled and checked again.
+    Without ``resume``, the versions are listed first (:func:`refuse_if_there`)
+    and a folder that is there is refused. ``resume`` is for the one version
+    that the caller knows it began to write: it makes no look, and the folder
+    that is there is filled and checked again. The copy compares by hash, so
+    a file of the same size and time but other bytes is written again.
 
     Parameters
     ----------
@@ -437,37 +491,32 @@ def put_up(
     commands : Commands
         How the bot starts ``rclone``.
     resume : bool
-        If True, a dated folder that is there already is not refused.
+        If True, the look is not made and a folder that is there is not refused.
 
     Raises
     ------
     ValueError
         If the name is not of the form of a version's name.
+    VersionIsThereError
+        If ``resume`` is False and the folder is there. Nothing was written.
     UploadError
-        If the staged folder is wrong, the versions cannot be listed, the
-        folder is there and ``resume`` is False, or the copy or the check
-        fails. Nothing later is then called.
+        If the staged folder is wrong, the versions cannot be listed, or the
+        copy or the check fails. Nothing later is then called.
     """
     target = _target(storage, name)
-    _check_staged(staged)
-    _, listed = _rclone(
-        storage,
-        commands,
-        "list the versions",
-        "lsf",
-        "--max-depth",
-        "1",
-        storage.versions.rstrip("/") + "/",
-    )
-    if f"{name}/" in listed.splitlines() and not resume:
-        raise UploadError(
-            f"The version {name} is there already on the storage, maybe half "
-            "copied by an earlier run that failed; nothing was written. "
-            "A person must look at that folder."
-        )
+    check_staged(staged)
+    if not resume:
+        refuse_if_there(name, storage, commands)
     stays = "the dated folder stays on the storage as it is, and the next try can go on with it"
     _rclone(
-        storage, commands, "copy the version", "copy", str(staged), target, after=stays
+        storage,
+        commands,
+        "copy the version",
+        "copy",
+        "--checksum",
+        str(staged),
+        target,
+        after=stays,
     )
     _rclone(
         storage,
@@ -511,6 +560,7 @@ def bring_latest(name: str, storage: Storage, commands: Commands) -> None:
         commands,
         "copy the version into latest",
         "copy",
+        "--checksum",
         "--exclude",
         NOTE,
         source,
@@ -548,15 +598,26 @@ def runs_to_copy(sync_folder: Path, *, after: str, through: str) -> list[str]:
         The names of the folders of ``state/runs/`` that sort after
         ``after`` and not after ``through``, in order. A folder whose name
         is not of the form of a run's name is passed over.
+
+    Raises
+    ------
+    UploadError
+        If the folder of the runs cannot be looked at. The words give the
+        class of the error only.
     """
     runs = SourceLayout(sync_folder).runs
-    if not runs.is_dir():
-        return []
-    return sorted(
-        entry.name
-        for entry in runs.iterdir()
-        if RUN_NAME.fullmatch(entry.name) and after < entry.name <= through
-    )
+    try:
+        if not runs.is_dir():
+            return []
+        return sorted(
+            entry.name
+            for entry in runs.iterdir()
+            if RUN_NAME.fullmatch(entry.name) and after < entry.name <= through
+        )
+    except OSError as error:
+        raise UploadError(
+            f"The runs of the sync could not be listed: {type(error).__name__}."
+        ) from None
 
 
 def what_runs_moved(sync_folder: Path, runs: Sequence[str]) -> list[str]:
@@ -654,6 +715,14 @@ def _copy_target(storage: Storage) -> str:
 
 _LIST_PREFIX = "copy-list-"
 _LIST_SUFFIX = ".txt"
+_STAMP_FORMAT = "%Y%m%dT%H%M%SZ"
+_LIST_NAME = re.compile(
+    re.escape(_LIST_PREFIX)
+    + "[0-9]{8}T[0-9]{6}Z"  # the form of _STAMP_FORMAT
+    + "-[0-9a-f]{16}"  # secrets.token_hex(8)
+    + re.escape(_LIST_SUFFIX)
+)
+"""The one form of the name of a list, as :func:`_a_list_name` builds it."""
 
 
 def _a_list_name() -> str:
@@ -664,16 +733,16 @@ def _a_list_name() -> str:
     str
         ``copy-list-<UTC time>-<16 letters and digits>.txt``.
     """
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime(_STAMP_FORMAT)
     return f"{_LIST_PREFIX}{stamp}-{secrets.token_hex(8)}{_LIST_SUFFIX}"
 
 
 def _remove_stale_lists(folder: Path) -> None:
     """Remove the lists that a firing cut off left in the folder.
 
-    Only a regular file whose name has the form of :func:`_a_list_name` is
-    removed. A folder, a symbolic link (it is never followed) and every other
-    name stay. The bot's lock is held, so no other firing uses a list.
+    Only a regular file whose whole name has the form of :func:`_a_list_name`
+    (``_LIST_NAME``) is removed. A folder, a symbolic link (it is never
+    followed) and every other name stay. The bot's lock is held, so no other firing uses a list.
 
     Parameters
     ----------
@@ -688,8 +757,7 @@ def _remove_stale_lists(folder: Path) -> None:
     if not folder.is_dir():
         return
     for entry in folder.iterdir():
-        name = entry.name
-        if not (name.startswith(_LIST_PREFIX) and name.endswith(_LIST_SUFFIX)):
+        if not _LIST_NAME.fullmatch(entry.name):
             continue
         if stat.S_ISREG(entry.lstat().st_mode):
             entry.unlink()
@@ -767,6 +835,7 @@ def copy_what_runs_moved(
             commands,
             "copy the files of the runs",
             "copy",
+            "--checksum",
             "--files-from-raw",
             str(listed),
             "--no-traverse",

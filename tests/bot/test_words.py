@@ -5,6 +5,7 @@ Every name, record number and path here is made up.
 
 import pytest
 
+from geotech_extract.bot import decide, words
 from geotech_extract.bot.decide import Act, Decision
 from geotech_extract.bot.words import KEPT_BACK, MAX_CHARS, MAX_LINES, line_for, safe
 from geotech_extract.credentials import get_secret
@@ -114,3 +115,18 @@ def test_the_line_for_people_is_cut() -> None:
     line = line_for(Decision(Act.GO_ON, "word " * 200))
     assert len(line) == MAX_CHARS
     assert line.startswith("go_on: word word")
+
+
+def test_plain_did_says_the_act_in_plain_words() -> None:
+    """``gex bot status`` shows what the firing did without the code name of the act."""
+    for act in decide.Act:
+        line = words.plain_did(f"{act.value}: some reason.")
+        assert act.value not in line, act
+        assert line.endswith(": some reason.")
+        assert words.ACT_WORDS[act] in line
+    assert words.plain_did("needs_a_person: the note is there") == (
+        "a person is needed: the note is there"
+    )
+    other = "the version 2027-01-09_gex-1.0.0 was built and checked"
+    assert words.plain_did(other) == other
+    assert words.plain_did("") == ""
