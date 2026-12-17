@@ -13,6 +13,32 @@ from geotech_extract import credentials, logs
 # understands no styles, so the help is plain on every machine.
 os.environ["TERM"] = "dumb"
 
+# A git hook gives its commands variables that point git at the repository
+# the hook runs in: GIT_DIR among them, where the checkout is a linked
+# worktree. A test that starts git in a folder of its own would then write to
+# THIS repository, not to its folder: a push from a linked worktree once put a
+# made-up commit on the branch that was being pushed. These are the names
+# that `git rev-parse --local-env-vars` gives.
+GIT_REPOSITORY_VARIABLES = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_CONFIG",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_GRAFT_FILE",
+    "GIT_INDEX_FILE",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_PREFIX",
+    "GIT_SHALLOW_FILE",
+    "GIT_COMMON_DIR",
+)
+for _name in GIT_REPOSITORY_VARIABLES:
+    os.environ.pop(_name, None)
+
 
 @pytest.fixture(autouse=True, scope="session")
 def umask_of_a_private_account() -> Generator[None, None, None]:

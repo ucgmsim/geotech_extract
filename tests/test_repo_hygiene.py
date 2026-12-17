@@ -272,6 +272,23 @@ def test_tracked_files_are_clean() -> None:
     assert violations == []
 
 
+def test_no_variable_that_points_git_at_a_repository_reaches_a_test() -> None:
+    """A test that starts git in its own folder must not write to this repository.
+
+    A git hook sets such variables (a push runs the tests in one).
+    """
+    from tests.conftest import GIT_REPOSITORY_VARIABLES
+
+    assert [name for name in GIT_REPOSITORY_VARIABLES if name in os.environ] == []
+
+
+def test_the_list_of_git_variables_holds_every_one_that_git_names() -> None:
+    from tests.conftest import GIT_REPOSITORY_VARIABLES
+
+    named = set(_git("rev-parse", "--local-env-vars").split())
+    assert named <= set(GIT_REPOSITORY_VARIABLES)
+
+
 def test_commit_messages_have_no_session_links() -> None:
     violations = [
         problem
