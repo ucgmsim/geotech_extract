@@ -2149,6 +2149,8 @@ gex bot run "<bot folder>/bot.toml"      # one firing, as the timer gives it
 gex bot status "<bot folder>/bot.toml"   # lines for a person
 gex bot status "<bot folder>/bot.toml" --json   # one JSON object, for a program
 gex bot resume "<bot folder>/bot.toml"   # after a person has looked
+gex bot tell "<bot folder>/bot.toml"     # one message in Slack, after a firing
+gex bot tell "<bot folder>/bot.toml" --test   # a test message
 ```
 
 The bot is a program that a timer starts once a week, with no person at the
@@ -2163,8 +2165,9 @@ folder that failed, and a file that ends in `.part`), and never gives
 `--first-build`, `--allow-mass-retirement`, `--allow-large-plan` or
 `--abandon`.
 
-The three commands each take the settings file `bot.toml`, which lies in the
-bot's own folder. They take no other option, but `--json` of `gex bot status`.
+The four commands each take the settings file `bot.toml`, which lies in the
+bot's own folder. They take no other option, but `--json` of `gex bot status`
+and `--test` of `gex bot tell`.
 
 - `gex bot run` does one firing. Before it reads the settings, it takes the
   API key out of the environment variable `NZGD_API_KEY`, and gives the key
@@ -2194,10 +2197,10 @@ bot's own folder. They take no other option, but `--json` of `gex bot status`.
   tries that failed; a wait that NZGD asked for and its end; how many firings
   in a row another command held the lock; who gave the last `gex bot resume`
   and when; whether the next run is let past the stops by count and by age;
-  and whether the key file is `set`, `not set`, or `not for you to
-  read`. It writes nothing, starts no child and needs no key. It never opens
-  the key file: it asks the file system for its size only, and never shows a
-  value of the key. Exit status 0 whatever the bot stands in; 1, with one line
+  and whether the key file and the file of the Slack address are `set`,
+  `not set`, or `not for you to read`. It writes nothing, starts no child and
+  needs no key. It never opens either file: it asks the file system for its
+  size only, and never shows a value of the key or the address. Exit status 0 whatever the bot stands in; 1, with one line
   `Error: ...`, if `bot.toml` or the memory cannot be read.
 - `gex bot resume` takes away the note `NEEDS_A_PERSON`, after a person has
   read it and mended its cause. It notes who gave it (the account named in
@@ -2210,6 +2213,28 @@ bot's own folder. They take no other option, but `--json` of `gex bot status`.
   starts no child. It holds the bot's `lock`: while a firing
   works it is refused, with exit status 1 and one line `Error: ...`. Where
   no note is there, it says so and writes nothing; exit status 0.
+- `gex bot tell` posts one message in Slack about how the last firing ended.
+  The service starts it after each firing (the line `ExecStopPost` of
+  `gex-bot.service`), also when the firing crashed. Its first act is to take
+  the API key out of the environment, as `gex bot run` does. It reads the
+  memory and the note, and the variable `SERVICE_RESULT` that systemd gives
+  it, and chooses one message: all is well, a new version is up, the bot needs
+  a person, the bot was told to stop, the bot left something for its next
+  start, or the bot ended with an error it did not expect. It posts nothing
+  where no firing ended just now. The message holds no file name, no
+  path and no word of the package's own output (the note's `words`), and has
+  at most 1,500 characters. The address of the channel, an incoming webhook of
+  Slack, is the one line of `secret/slack_webhook`; it is never shown, logged
+  or put in a message. It starts no child, takes no lock and writes no file.
+  A request has a limit of 10 seconds and follows no redirect; it is tried
+  three times at most (after 5 and 30 seconds) for a network error, HTTP 429
+  and HTTP 5xx. Without `--test`, exit status 0 always: one line says what
+  went wrong (for example that there is no address), so that the result of
+  the service stays what the firing gave. With `--test` it posts `A test
+  message from the bot of geotech_extract: the messages work.`; exit status 0
+  if Slack took it, 1, with one line `Error: ...`, if not or if there is no
+  address. [Messages in Slack](docs/the-bot.md#messages-in-slack) says what
+  each message means.
 
 The bot's folder holds these files:
 
@@ -2222,6 +2247,7 @@ The bot's folder holds these files:
 | `lock`, `lock.holders/` | `gex bot run` and `gex bot resume`, while they work: the lock, and beside it a note of who holds it. |
 | `log/` | `gex bot run`: the log of each firing, `<its start>.log`. |
 | `secret/nzgd.env` | A person: the line `NZGD_API_KEY=...`. The bot's service reads it into the environment. `gex bot status` never opens it. |
+| `secret/slack_webhook` | A person, if the group wants messages in Slack: the address of an incoming webhook, alone on one line. `gex bot tell` reads it. `gex bot status` never opens it. |
 
 The keys of `gex bot status --json`. The object always holds every key; what is
 not there is `null`:
@@ -2240,6 +2266,7 @@ not there is `null`:
 - `one_run_allowed`: `true` after `gex bot resume`, until the bot gives its next run: that run is let past the stops by count and by age.
 - `storage_copy`: the storage copy of the mirror, or `null` where `bot.toml` sets no `mirror_copy`. It holds `through` (the name of the last run whose moves are copied) and `tries` (failed tries in a row).
 - `key_file`: `set`, `not set` or `not for you to read`.
+- `slack_address`: the same words, for `secret/slack_webhook`.
 
 The page for the person who looks after the bot is [The bot](docs/the-bot.md):
 what it did, what to do when it stopped, new code, and the set-up.

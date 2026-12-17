@@ -15,7 +15,7 @@ The bot is a program that a timer starts once a week. One start is a
 builds a new *version* of the databases, if one is due, and puts it on the
 group's storage. The words of the package are in the
 [glossary](glossary.md). The README gives every key and exit status of the
-three commands, in [The bot: `gex bot`](../README.md#the-bot-gex-bot).
+commands, in [The bot: `gex bot`](../README.md#the-bot-gex-bot).
 
 Words that stand in angle brackets are names that this page does not know.
 Put the names of your machine in their place:
@@ -120,6 +120,7 @@ A version that is not yet up: 2027-03-06_gex-1.0.0, tried 2 times and failed.
 Firings in a row that another command held the lock: 0.
 The next run is let past the stops by count and by age: no.
 The key file secret/nzgd.env: set.
+The Slack address secret/slack_webhook: set.
 ```
 
 The line `Read:` names the heading of this page to read. The systemd tools say
@@ -133,9 +134,11 @@ systemctl list-timers gex-bot.timer
 The log of each firing is a file in the folder `log` of the bot's folder,
 named by its start time.
 
-**The bot sends no message when it stops, and nothing else tells you.** We
-recommend a look after each weekly firing, by a person that the group
-names. As yourself, give these commands:
+**Where no Slack address is set, the bot sends no message when it stops, and
+nothing else tells you.** [Messages in Slack](#messages-in-slack) says how to
+make the bot post one message after each firing; a week with no message is
+then a warning. Even so, we recommend a look after each weekly firing, by a
+person that the group names. As yourself, give these commands:
 
 ```bash
 gex bot status "<bot folder>/bot.toml"
@@ -975,6 +978,92 @@ Also read the journal when `gex bot status` ends with one line `Error:`: then
 
 **Then:** once the cause is mended, give `gex bot resume "<bot folder>/bot.toml"`, as the bot, if the note is still there.
 
+## Messages in Slack
+
+This part is optional. The bot can post one message in a Slack channel of the
+group after each weekly firing. The service starts the command `gex bot tell`
+when the firing has ended (the line `ExecStopPost` of `gex-bot.service`), also
+when the firing crashed. The command is not a part of the firing: it starts no
+child, takes no lock and writes no file, and a fault of Slack never touches the
+sync, a build or an upload. It posts nothing where the file `secret/slack_webhook`
+is not there.
+
+**What each message means.** One message after each firing, at most:
+
+| The message begins | What it means, and what to do |
+| --- | --- |
+| `All is well.` | The firing ended, no build was due, and no work waits. Nothing to do. It says how many new files the sync fetched. |
+| `A new version is up:` | A version was built and put up. If it says that `latest` is not up to date yet, the next firing tries again. |
+| `The bot needs a person:` | A note is there. The message gives the reason and a link to the heading of this page to read. Follow it, and then `gex bot resume`. |
+| `The bot still needs a person, since` | The note is there still, and firings have passed without a command. The same steps. |
+| `The bot was told to stop` | The service was stopped (a person, a reboot) during the firing. It goes on at its next start. |
+| `The bot left something for its next start:` | The firing ended with status 0, but not well: for example another command held the lock, an upload failed once, or NZGD asked for a wait. The message gives what the firing said. Look at `gex bot status` if it repeats. |
+| `The bot ended with an error it did not expect.` | The service ended with an error, and the bot did not write its end. Read the journal: `journalctl -u gex-bot.service`. |
+| `The bot could not read its settings or its memory.` | Look at `gex bot status` on the machine of the bot. |
+
+A message holds no file name and no path (a path is written `(a path)`), and
+never the words of the package's own output. For those, read the note with
+`gex bot status`.
+
+**A week with no message is a warning.** Either the bot did not run (the timer
+or the service is down, the drive is not there, the machine is off), or the
+posting failed, or the firing ended for a holder of the lock and wrote nothing
+(that is not a fault by itself: it counts in `firings_held`). Look at the
+machine: `gex bot status "<bot folder>/bot.toml"`, and
+`systemctl status gex-bot.timer gex-bot.service`. `gex bot tell` writes
+what went wrong in one line, which the journal of the service keeps.
+
+**Make the address.** The address is that of an incoming webhook of Slack. A person who stays in the group makes it, once:
+
+1. In Slack, make an app for the group's workspace (api.slack.com/apps, "Create New App", from scratch).
+2. In the app, switch on "Incoming Webhooks", and "Add New Webhook to Workspace". Choose the one channel for the bot's messages. Use one channel only.
+3. Slack gives an address that begins `https://hooks.slack.com/services/`. It is a secret: whoever has it can post in the channel. Never put it in a chat, a commit or a shared note.
+
+The app belongs to a person whose account stays. The bot's messages end when
+that person leaves, unless another owner is added to the app.
+
+**Enter the address.** As root, type it yourself, so that it is not shown
+and does not enter the history of the shell. The command asks for the address;
+paste it and press Enter:
+
+```bash
+sudo -u <bot> bash -c 'umask 077; read -rs -p "Slack address: " address; echo; printf "%s\n" "$address" > "$1/secret/slack_webhook"' _ "<bot folder>"
+```
+
+The file holds the address alone, on one line. The command refuses a file
+that holds anything else, and says that it is not a Slack address, without
+showing what it holds. `gex bot status` says whether the file is `set`.
+
+**Try it.** As the bot (see [Act as the bot](#act-as-the-bot)), give:
+
+```bash
+gex bot tell "<bot folder>/bot.toml" --test
+```
+
+It posts `A test message from the bot of geotech_extract: the messages work.`
+and ends with status 0 if Slack took it. If not, it ends with status 1 and
+one line that gives the HTTP status number or the class of the error, never
+the address. A request has a limit of 10 seconds, follows no redirect, and is
+tried three times at most for a network error, HTTP 429 and HTTP 5xx. A status
+404 or 403 mostly means that the address is wrong or was revoked.
+
+**The unit that is installed already.** A copy of `gex-bot.service` that was made
+before this part has no line `ExecStopPost`. As root, add this line below the
+line `ExecStart` (with a comment line above it, as the template has), and give
+systemctl daemon-reload:
+
+```text
+ExecStopPost=-<clone>/.venv/bin/gex bot tell <bot folder>/bot.toml
+```
+
+The dash makes a fault of the message never change the result of the service.
+
+**Stop the messages.** Take the file away: `rm "<bot folder>/secret/slack_webhook"`
+(as the bot). The command then posts nothing.
+
+**A leak.** If the address was shown or sent anywhere, revoke it in the
+Slack app (remove the webhook), make a new one, and enter it again as above.
+
 ## Give the bot a new release of the code
 
 A release that changes what is stored is a person's decision first: see
@@ -1046,7 +1135,7 @@ install -d -o <bot> -g <readers> -m 700 "<bot folder>/secret"
 | inputs | The rasters and boundaries that `[context]` of a `config.toml` names. |
 | sync | The sync's workspace. |
 | builds | The builds. |
-| secret | The three secrets below. |
+| secret | The three secrets below, and the Slack address if the group wants messages. |
 | log | The log of each firing. |
 
 **The program and the code.** All as the bot.
@@ -1090,6 +1179,11 @@ export UV_CACHE_DIR="<bot folder>/tools/uv-cache"
 9. `secret/nzgd.env`: one line, the name `NZGD_API_KEY`, `=` and the key. Its owner is `<bot>`, and its mode is 600. It is the one file that holds the key. A service that no one watches has no other way to get it. Never open it, never print it.
 10. `secret/rclone.conf`: the section for the storage, and nothing else. Mode 600, and the bot's, because rclone writes its renewed token back into it. Best is a storage account of the bot's own, with access only to the folders that the bot needs. Where only a person's own token can be had, that token reaches all of that person's storage: that person must agree to it knowingly before the service is enabled.
 11. `bot.toml`: copy `geotech_extract/resources/bot/bot.toml` to `<bot folder>/bot.toml` and fill in every word in angle brackets. Where the storage is the Dropbox of an organisation, a path to a team's folder begins with a slash, `<remote>:/<folder>`: without it, the path begins in the person's own folder.
+
+**The Slack address (optional, no number).** If the group wants one message in
+Slack after each firing, add the file `secret/slack_webhook` as
+[Messages in Slack](#messages-in-slack) says. It can be added at any time, and
+it changes nothing of the numbered steps.
 
 **What the bot does with the key, and what it does not.** The bot keeps the key
 out of the environment of every step but `gex sync run`. This guards against a
@@ -1213,7 +1307,7 @@ outside any folder where the readers can make entries.
 
 **The units.**
 
-15. Copy `geotech_extract/resources/bot/gex-bot.service` and `geotech_extract/resources/bot/gex-bot.timer` to `/etc/systemd/system/`. Fill in every word in angle brackets. Then, as root, give systemctl daemon-reload. Do NOT enable the timer yet.
+15. Copy `geotech_extract/resources/bot/gex-bot.service` and `geotech_extract/resources/bot/gex-bot.timer` to `/etc/systemd/system/`. Fill in every word in angle brackets. Then, as root, give systemctl daemon-reload. Do NOT enable the timer yet. The service has a line `ExecStopPost` that starts `gex bot tell` after each firing: it posts nothing where no Slack address is set. A unit that was installed before this line was added must get it too ([Messages in Slack](#messages-in-slack)).
 
 **The checks of the set-up.**
 
@@ -1380,6 +1474,7 @@ After the new machine's first firing has ended well, on the OLD machine:
 1. As root: `systemctl disable --now gex-bot.timer`.
 2. Keep what [What you must never delete](getting-started.md#4-what-you-must-never-delete) lists.
 3. The person who owns the key removes the key file, `secret/nzgd.env`.
+4. The person who owns the Slack address removes `secret/slack_webhook`, and the Slack app (see [Messages in Slack](#messages-in-slack)).
 
 ## Where the code is
 
@@ -1391,5 +1486,6 @@ After the new machine's first firing has ended well, on the OLD machine:
 - What the bot remembers, and the note: `geotech_extract/bot/memory.py`.
 - The settings file `bot.toml`: `geotech_extract/bot/settings.py`.
 - The words that go in a note: `geotech_extract/bot/words.py`.
+- The message in Slack, and its posting: `geotech_extract/bot/tell.py`.
 - The unit files and the template of `bot.toml`: `geotech_extract/resources/bot/`.
 - The rehearsal: `tests/bot/rehearsal.py`.

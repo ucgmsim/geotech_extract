@@ -110,15 +110,20 @@ Its maintainers are researchers who write Python now and then.
    use the databases, and a silent change misleads them. See [A change
    that is meant to change what is
    stored](docs/changing-the-code.md#a-change-that-is-meant-to-change-what-is-stored).
-9. **Never give `gex bot run` or `gex bot resume`, never start, stop or
-   change the bot's service or timer, and never change or remove a file of
-   the bot's folder** (`bot.toml`, `state.json`, `NEEDS_A_PERSON`, `lock`,
-   a folder of a build) without the word of the person you work for. To
+9. **Never give `gex bot run`, `gex bot resume` or `gex bot tell`, never
+   start, stop or change the bot's service or timer, and never change or
+   remove a file of the bot's folder** (`bot.toml`, `state.json`,
+   `NEEDS_A_PERSON`, `lock`, a folder of a build) without the word of the
+   person you work for. `gex bot tell` posts in the group's Slack channel,
+   where people read it. Never open or print the file
+   `secret/slack_webhook` of the bot's folder: it holds the address of that
+   channel, and whoever has it can post there. To
    learn how the bot stands, give `gex bot status`, which writes nothing.
    To try the bot, use the rehearsal on made-up data ([Practise
    first](docs/the-bot.md#practise-first)). Why: the bot acts with the
    group's key and its registry of ids when no one watches, and a note that
-   is removed too early lets it go on from a fault.
+   is removed too early lets it go on from a fault, and a message that you
+   post cannot be taken back.
 
 ## How to work here
 

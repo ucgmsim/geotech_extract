@@ -27,6 +27,9 @@ Environment=UV_CACHE_DIR=<bot folder>/tools/uv-cache
 EnvironmentFile=<bot folder>/secret/nzgd.env
 # One firing: the bot's clone, at a release's tag, and its settings file.
 ExecStart=<clone>/.venv/bin/gex bot run <bot folder>/bot.toml
+# After the firing, whatever its end: one message in Slack. The dash makes a fault
+# of the message never change the result of the service. No address: no message.
+ExecStopPost=-<clone>/.venv/bin/gex bot tell <bot folder>/bot.toml
 # A stop goes to the bot, which passes it to the step that runs and waits for it.
 KillMode=mixed
 # The bot has time to wait for that step before the system ends it.

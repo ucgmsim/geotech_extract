@@ -73,8 +73,23 @@ def get_secret(env_var: str) -> str:
         raise MissingSecretError(
             f"environment variable {env_var} is not set or is empty"
         )
-    _registered_secrets.add(value)
+    register_secret(value)
     return value
+
+
+def register_secret(value: str) -> None:
+    """Remember a secret that was not read from a variable, so that `redact` removes it.
+
+    The address of the bot's Slack channel is one: it comes from a file.
+
+    Parameters
+    ----------
+    value : str
+        The secret. A value that is empty or only white space is not kept.
+    """
+    value = value.strip()
+    if value:
+        _registered_secrets.add(value)
 
 
 @functools.cache

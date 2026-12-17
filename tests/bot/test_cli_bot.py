@@ -1,4 +1,4 @@
-"""The three commands for people: ``gex bot run``, ``status`` and ``resume``.
+"""The four commands for people: ``gex bot run``, ``status``, ``resume`` and ``tell``.
 
 A whole firing is tested in ``test_firing.py``. Here ``firing.fire`` and
 ``RealCommands`` are made up where a whole firing is not the point, and no
@@ -12,6 +12,8 @@ import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
 from pathlib import Path
 from typing import Any
 
@@ -20,10 +22,11 @@ from typer.testing import CliRunner
 
 from geotech_extract import locks
 from geotech_extract.bot import commands as bot_commands
-from geotech_extract.bot import firing, memory
+from geotech_extract.bot import firing, memory, tell
 from geotech_extract.bot import settings as bot_settings
 from geotech_extract.bot.memory import Firing, Memory, Note, Pending, Resumed, Version
 from geotech_extract.cli import app
+from tests.bot.test_tell import ADDRESS, BEGAN, ROW_1, ROW_3, Opener
 
 ROOT = Path(__file__).resolve().parents[2]
 SECRET = "made-up-secret-key-1234"
@@ -285,6 +288,7 @@ STATUS_KEYS = (
     "storage_copy",
     "one_run_allowed",
     "key_file",
+    "slack_address",
 )
 
 
@@ -514,3 +518,262 @@ def test_a_memory_that_cannot_be_read_ends_with_one_line_and_status_1(
     assert result.exit_code == 1
     assert result.stderr.startswith("Error:") and len(result.stderr.splitlines()) == 1
     assert memory.needs_a_person(toml.parent) is not None
+
+
+# ---- the Slack address in gex bot status -------------------------------------
+
+
+def with_slack_file(toml: Path, text: str = ADDRESS + "\n") -> Path:
+    path = toml.parent / "secret" / "slack_webhook"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def slack_address(toml: Path) -> str:
+    result = runner.invoke(app, ["bot", "status", str(toml), "--json"])
+    return json.loads(result.stdout)["slack_address"]
+
+
+def test_status_says_what_it_finds_of_the_slack_address_and_never_opens_it(
+    toml: Path,
+) -> None:
+    assert slack_address(toml) == "not set"
+    secret = with_slack_file(toml, "")
+    assert slack_address(toml) == "not set"
+    secret.write_text(ADDRESS + "\n")
+    WATCHED.append(str(secret))
+    OPENED.clear()
+    try:
+        assert slack_address(toml) == "set"
+        plain = runner.invoke(app, ["bot", "status", str(toml)])
+    finally:
+        WATCHED.clear()
+    assert OPENED == []
+    assert "The Slack address secret/slack_webhook: set." in plain.stdout
+    assert plain.stdout.splitlines()[-1].startswith("The Slack address")
+    assert ADDRESS not in plain.output and "AbCdEf0123" not in plain.output
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read any file")
+def test_status_says_a_slack_file_of_mode_000_is_not_for_you_to_read(
+    toml: Path,
+) -> None:
+    secret = with_slack_file(toml)
+    secret.chmod(0)
+    try:
+        assert slack_address(toml) == "not for you to read"
+    finally:
+        secret.chmod(0o600)
+
+
+# ---- gex bot tell ------------------------------------------------------------
+
+
+@pytest.fixture
+def opener(monkeypatch: pytest.MonkeyPatch) -> Opener:
+    """The opener of the posting is a fake, and no sleep waits."""
+    fake = Opener(200)
+    monkeypatch.setattr(tell, "make_opener", lambda: fake)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    for name in ("SERVICE_RESULT", "NZGD_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    return fake
+
+
+def a_firing_ended_now(
+    toml: Path, did: str = "no build is due: nothing changed", status: int = 0
+) -> None:
+    ended = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
+    memory.write(toml.parent, Memory(last_firing=Firing(BEGAN, ended, did, status)))
+
+
+def posted(opener: Opener) -> str:
+    (request,) = opener.requests
+    return json.loads(request.data)["text"]  # ty: ignore[invalid-argument-type]
+
+
+def test_tell_posts_all_is_well(toml: Path, opener: Opener) -> None:
+    with_slack_file(toml)
+    a_firing_ended_now(toml)
+    result = runner.invoke(
+        app, ["bot", "tell", str(toml)], env={"SERVICE_RESULT": "success"}
+    )
+    assert result.exit_code == 0, result.output
+    assert posted(opener).startswith("All is well. ")
+    assert ADDRESS not in result.output and len(result.output.splitlines()) == 1
+
+
+def test_tell_takes_the_key_out_of_the_environment_first(
+    toml: Path, opener: Opener, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_slack_file(toml)
+    seen: dict[str, Any] = {}
+    real = tell.run
+
+    def run(*args: Any, **kwargs: Any) -> Any:
+        seen["key"] = os.environ.get("NZGD_API_KEY", "unset")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(tell, "run", run)
+    result = runner.invoke(
+        app, ["bot", "tell", str(toml)], env={"NZGD_API_KEY": SECRET}
+    )
+    assert result.exit_code == 0 and seen["key"] == "unset"
+    assert SECRET not in result.output
+
+
+def test_tell_reads_the_service_result_of_systemd(toml: Path, opener: Opener) -> None:
+    with_slack_file(toml)
+    result = runner.invoke(
+        app, ["bot", "tell", str(toml)], env={"SERVICE_RESULT": "exit-code"}
+    )
+    assert result.exit_code == 0
+    assert posted(opener) == ROW_3
+
+
+def test_tell_with_nothing_to_tell_posts_nothing(toml: Path, opener: Opener) -> None:
+    with_slack_file(toml)
+    result = runner.invoke(app, ["bot", "tell", str(toml)])
+    assert result.exit_code == 0 and opener.requests == []
+    assert len(result.output.splitlines()) == 1
+
+
+def test_tell_with_a_note_posts_the_reason_and_not_the_words(
+    toml: Path, opener: Opener
+) -> None:
+    with_slack_file(toml)
+    a_firing_ended_now(toml, "needs_a_person: x", 1)
+    memory.ask_for_a_person(toml.parent, NOTE)
+    assert runner.invoke(app, ["bot", "tell", str(toml)]).exit_code == 0
+    text = posted(opener)
+    assert text.startswith(
+        "The bot needs a person: the upload of a version failed 2 times"
+    )
+    assert "made-up refusal" not in text
+    assert text.endswith("docs/the-bot.md#the-upload-failed-twice|What to do>")
+
+
+def test_tell_writes_no_file_takes_no_lock_and_starts_no_child(
+    toml: Path, opener: Opener
+) -> None:
+    with_slack_file(toml)
+    a_firing_ended_now(toml)
+    memory.ask_for_a_person(toml.parent, NOTE)
+    before = snapshot(toml.parent)
+    with locks.hold(toml.parent / "lock", shared=False, holder="a firing"):
+        result = runner.invoke(app, ["bot", "tell", str(toml)])
+    assert result.exit_code == 0 and len(opener.requests) == 1
+    after = {k: v for k, v in snapshot(toml.parent).items() if k != "lock"}
+    assert after == {k: v for k, v in before.items() if k != "lock"}
+
+
+def test_tell_without_an_address_posts_nothing_and_ends_with_0(
+    toml: Path, opener: Opener
+) -> None:
+    a_firing_ended_now(toml)
+    result = runner.invoke(app, ["bot", "tell", str(toml)])
+    assert result.exit_code == 0 and opener.requests == []
+    assert "slack_webhook" in result.output and len(result.output.splitlines()) == 1
+
+
+def test_tell_test_posts_the_test_message(toml: Path, opener: Opener) -> None:
+    with_slack_file(toml)
+    result = runner.invoke(app, ["bot", "tell", str(toml), "--test"])
+    assert result.exit_code == 0, result.output
+    assert posted(opener) == (
+        "A test message from the bot of geotech_extract: the messages work."
+    )
+
+
+def test_tell_test_fails_with_status_1_and_one_line(toml: Path, opener: Opener) -> None:
+    result = runner.invoke(app, ["bot", "tell", str(toml), "--test"])
+    assert result.exit_code == 1 and opener.requests == []
+    assert result.stderr.startswith("Error:") and len(result.stderr.splitlines()) == 1
+    with_slack_file(toml)
+    opener.script = [404]
+    result = runner.invoke(app, ["bot", "tell", str(toml), "--test"])
+    assert result.exit_code == 1
+    assert result.stderr.startswith("Error:") and "404" in result.stderr
+    assert ADDRESS not in result.output
+
+
+def test_tell_ends_with_0_when_slack_refuses(toml: Path, opener: Opener) -> None:
+    with_slack_file(toml)
+    a_firing_ended_now(toml)
+    opener.script = [urllib.error.URLError(f"made up {ADDRESS}")]
+    result = runner.invoke(app, ["bot", "tell", str(toml)])
+    assert result.exit_code == 0
+    assert len(opener.requests) == 3
+    assert result.stderr.startswith("Error:") and "URLError" in result.stderr
+    assert ADDRESS not in result.output and "AbCdEf0123" not in result.output
+
+
+def test_tell_says_row_1_for_a_memory_or_settings_that_cannot_be_read(
+    toml: Path, opener: Opener
+) -> None:
+    with_slack_file(toml)
+    (toml.parent / "state.json").write_text("not json")
+    assert runner.invoke(app, ["bot", "tell", str(toml)]).exit_code == 0
+    assert posted(opener) == ROW_1
+    toml.write_text("surprise = 1\n")
+    opener.requests.clear()
+    assert runner.invoke(app, ["bot", "tell", str(toml)]).exit_code == 0
+    assert posted(opener) == ROW_1
+
+
+def test_tell_ends_with_0_whatever_goes_wrong_inside(
+    toml: Path, opener: Opener, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with_slack_file(toml)
+    a_firing_ended_now(toml)
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError(f"made up, with {ADDRESS} in it")
+
+    monkeypatch.setattr(tell, "choose", broken)
+    result = runner.invoke(app, ["bot", "tell", str(toml)])
+    assert result.exit_code == 0
+    assert "RuntimeError" in result.output and ADDRESS not in result.output
+    assert runner.invoke(app, ["bot", "tell", str(toml), "--test"]).exit_code == 0
+    monkeypatch.setattr(tell, "send", broken)
+    result = runner.invoke(app, ["bot", "tell", str(toml), "--test"])
+    assert result.exit_code == 1 and ADDRESS not in result.output
+
+
+@pytest.mark.parametrize("failure", [BrokenPipeError, ValueError, OSError])
+def test_tell_ends_with_0_when_standard_output_is_closed(
+    toml: Path,
+    opener: Opener,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: type[Exception],
+) -> None:
+    with_slack_file(toml)
+    a_firing_ended_now(toml)
+
+    def closed(*args: Any, **kwargs: Any) -> None:
+        raise failure("made up: the stream is closed")
+
+    monkeypatch.setattr("geotech_extract.cli.say", closed)
+    monkeypatch.setattr("geotech_extract.cli.typer.echo", closed)
+    result = runner.invoke(app, ["bot", "tell", str(toml)])
+    assert result.exit_code == 0 and len(opener.requests) == 1
+
+
+def test_tell_takes_no_lock_that_stops_a_firing(toml: Path, opener: Opener) -> None:
+    with_slack_file(toml)
+    assert runner.invoke(app, ["bot", "tell", str(toml)]).exit_code == 0
+    with locks.hold(toml.parent / "lock", shared=False, holder="gex bot run"):
+        pass
+
+
+def test_tell_never_opens_a_file_it_does_not_need(toml: Path, opener: Opener) -> None:
+    key_file = with_key_file(toml)
+    with_slack_file(toml)
+    WATCHED.append(str(key_file))
+    OPENED.clear()
+    try:
+        assert runner.invoke(app, ["bot", "tell", str(toml)]).exit_code == 0
+    finally:
+        WATCHED.clear()
+    assert OPENED == []

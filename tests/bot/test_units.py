@@ -48,6 +48,7 @@ def test_the_units_hold_what_the_design_asks() -> None:
         "Environment": service["Environment"],
         "EnvironmentFile": "<bot folder>/secret/nzgd.env",
         "ExecStart": "<clone>/.venv/bin/gex bot run <bot folder>/bot.toml",
+        "ExecStopPost": "-<clone>/.venv/bin/gex bot tell <bot folder>/bot.toml",
         "KillMode": "mixed",
         "TimeoutStopSec": "30min",
         "TimeoutStartSec": "infinity",
@@ -172,5 +173,21 @@ def test_the_page_types_no_dangerous_option() -> None:
 
 def test_the_page_names_every_bot_command() -> None:
     text = PAGE.read_text(encoding="utf-8")
-    for command in ("gex bot run", "gex bot status", "gex bot resume"):
+    for command in ("gex bot run", "gex bot status", "gex bot resume", "gex bot tell"):
         assert command in text
+
+
+def test_the_tell_line_comes_after_the_start_line_with_a_comment_above_it() -> None:
+    lines = _text("gex-bot.service").splitlines()
+    start = next(n for n, line in enumerate(lines) if line.startswith("ExecStart="))
+    stop = next(n for n, line in enumerate(lines) if line.startswith("ExecStopPost="))
+    assert stop > start and lines[stop - 1].startswith("#")
+    # The dash: a fault of the message never makes the service fail.
+    assert lines[stop].startswith("ExecStopPost=-")
+
+
+def test_the_page_has_a_section_on_the_messages_in_slack() -> None:
+    text = PAGE.read_text(encoding="utf-8")
+    assert "## Messages in Slack" in text
+    for word in ("secret/slack_webhook", "--test", "incoming webhook"):
+        assert word in text

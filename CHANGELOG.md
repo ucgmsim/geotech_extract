@@ -12,8 +12,23 @@ numbers of a version say what a release means for you:
 
 ## Unreleased
 
-Only the guide of the bot changes, and a comment of its settings file. Nothing that the package
-stores changes, and no command acts in another way.
+The bot can post one message in Slack after each weekly firing. Nothing that the package stores
+changes (`state.json` keeps its form), and no command that was there acts in another way.
+
+### Added
+
+- `gex bot tell <bot folder>/bot.toml`: posts one message to the team's Slack channel about how the
+  last firing ended (all is well, a new version is up, a person is needed, the bot was told to stop,
+  it left something for its next start, or it ended with an error it did not expect). The service
+  starts it after each firing, also after a crash (`ExecStopPost` in `gex-bot.service`: add the line
+  to the unit that is installed, see the page of the bot). It reads the address from
+  `secret/slack_webhook` and posts nothing where there is none. It starts no child, takes no lock
+  and writes no file. Without `--test` it always ends with status 0; `--test` posts a test message
+  and ends with status 1 if Slack did not take it. A week with no message tells that the bot did
+  not run.
+- `gex bot status` says whether the Slack address is set (the line `The Slack address
+  secret/slack_webhook` and the JSON key `slack_address`). It never opens the file.
+- `docs/the-bot.md` has a section "Messages in Slack".
 
 ### Changed
 

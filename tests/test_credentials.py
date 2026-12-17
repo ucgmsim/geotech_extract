@@ -120,3 +120,11 @@ def test_redact_removes_a_registered_secret_percent_encoded(
     monkeypatch.setenv("GEX_TEST_SECRET", "a+b/c=")
     get_secret("GEX_TEST_SECRET")
     assert redact(f"key={written}&x=1") == "key=***&x=1"
+
+
+def test_register_secret_makes_redact_remove_a_value_not_read_from_a_variable() -> None:
+    from geotech_extract.credentials import register_secret
+
+    register_secret("  a-made-up-address-from-a-file  ")
+    register_secret("   ")
+    assert redact("see a-made-up-address-from-a-file here") == "see *** here"

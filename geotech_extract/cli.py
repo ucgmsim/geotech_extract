@@ -62,6 +62,7 @@ from geotech_extract.bot import commands as bot_commands
 from geotech_extract.bot import firing as bot_firing
 from geotech_extract.bot import memory as bot_memory
 from geotech_extract.bot import settings as bot_settings
+from geotech_extract.bot import tell as bot_tell
 from geotech_extract.bot import words as bot_words
 from geotech_extract.config import ConfigError, RunConfig, load_config, load_defaults
 from geotech_extract.credentials import MissingSecretError, redact
@@ -1251,6 +1252,35 @@ def bot_run_command(bot_toml: BotTomlArgument) -> None:
     raise typer.Exit(code=status)
 
 
+def _bot_secret_file(path: Path, shortest: int) -> str:
+    """Say whether a secret file of the bot is there, without opening it.
+
+    Parameters
+    ----------
+    path : Path
+        The file.
+    shortest : int
+        The size of a file that holds no secret yet: the file is "set" only
+        if it is larger.
+
+    Returns
+    -------
+    str
+        ``not for you to read`` if this account may not look at the file or
+        read it; ``not set`` if it is not there or is no larger than
+        ``shortest``; else ``set``. The file is never opened.
+    """
+    try:
+        size = path.stat().st_size
+    except (FileNotFoundError, NotADirectoryError):
+        return "not set"
+    except OSError:
+        return "not for you to read"
+    if not os.access(path, os.R_OK):
+        return "not for you to read"
+    return "set" if size > shortest else "not set"
+
+
 def _bot_key_file(folder: Path) -> str:
     """Say whether the key file is there, without opening it.
 
@@ -1262,23 +1292,29 @@ def _bot_key_file(folder: Path) -> str:
     Returns
     -------
     str
-        ``not for you to read`` if this account may not look at the file or
-        read it; ``not set`` if it is not there or is no larger than the name
-        of the variable, ``=`` and one line end; else ``set``. The file is
-        never opened.
+        ``set``, ``not set`` or ``not for you to read``, as
+        :func:`_bot_secret_file` says. A file is not set if it is no larger
+        than the name of the variable, ``=`` and one line end.
     """
-    path = folder / BOT_KEY_FILE
-    try:
-        size = path.stat().st_size
-    except (FileNotFoundError, NotADirectoryError):
-        return "not set"
-    except OSError:
-        return "not for you to read"
-    if not os.access(path, os.R_OK):
-        return "not for you to read"
-    # The name of the variable, "=" and one line end: a file with no more
-    # holds no key.
-    return "set" if size > len(f"{KEY_VARIABLE}=") + 1 else "not set"
+    return _bot_secret_file(folder / BOT_KEY_FILE, len(f"{KEY_VARIABLE}=") + 1)
+
+
+def _bot_slack_file(folder: Path) -> str:
+    """Say whether the file of the Slack address is there, without opening it.
+
+    Parameters
+    ----------
+    folder : Path
+        The bot's folder.
+
+    Returns
+    -------
+    str
+        ``set``, ``not set`` or ``not for you to read``, as
+        :func:`_bot_secret_file` says. A file is not set if it is no larger
+        than the start that every Slack address has.
+    """
+    return _bot_secret_file(folder / bot_tell.ADDRESS_FILE, len(bot_tell.ADDRESS_START))
 
 
 def _bot_shown(
@@ -1329,6 +1365,7 @@ def _bot_shown(
         ),
         "one_run_allowed": kept.one_run_allowed,
         "key_file": _bot_key_file(settings.folder),
+        "slack_address": _bot_slack_file(settings.folder),
     }
 
 
@@ -1426,6 +1463,9 @@ def _bot_lines(shown: dict[str, Any], toml: Path) -> list[str]:
         f"{'yes' if shown['one_run_allowed'] else 'no'}."
     )
     lines.append(f"The key file {BOT_KEY_FILE}: {shown['key_file']}.")
+    lines.append(
+        f"The Slack address {bot_tell.ADDRESS_FILE}: {shown['slack_address']}."
+    )
     return lines
 
 
@@ -1438,7 +1478,8 @@ def _bot_lines(shown: dict[str, Any], toml: Path) -> list[str]:
     "is not yet up or a latest that is behind; a wait that NZGD asked for; how "
     "many firings in a row another command held the lock; who gave the last gex "
     "bot resume; whether the next run is let past the stops by count and by age; "
-    "and whether the key file of the bot is set. It writes nothing, "
+    "and whether the key file of the bot and the file of its Slack address are set. "
+    "It writes nothing, "
     "starts no child, never opens the key file and never shows the key. With "
     "--json, one JSON object for a program. Exit status 0 when the settings and "
     "the memory were read, whatever they say; 1 when they cannot be read.",
@@ -1544,6 +1585,79 @@ def bot_resume_command(bot_toml: BotTomlArgument) -> None:
         "The next firing goes on: the timer starts it, or start the bot's "
         "service by hand with systemctl start."
     )
+
+
+def _tell_say(line: str) -> None:
+    """Say a line of ``gex bot tell``, and never fail if the stream is closed.
+
+    A line that begins ``Error:`` goes to standard error, any other to
+    standard output. If the stream is broken, the line is lost: the command
+    must still end with the status that it chose.
+
+    Parameters
+    ----------
+    line : str
+        The line, already free of secrets.
+    """
+    with contextlib.suppress(Exception):
+        if line.startswith("Error:"):
+            typer.echo(redact(line), err=True)
+        else:
+            say(line)
+
+
+@bot_app.command(
+    "tell",
+    short_help="Post one message in Slack about the last firing.",
+    help="Post one message to the team's Slack channel about how the last firing "
+    "ended: all is well, a new version is up, the bot needs a person, the bot "
+    "was told to stop, it left something for its next start, or it could not "
+    "read its memory. The timer's service starts it after each firing "
+    "(ExecStopPost); it reads SERVICE_RESULT, which systemd gives it. The "
+    "address of the channel is the one line of secret/slack_webhook in the "
+    "bot's folder; it is never shown. It starts no child, takes no lock and "
+    "writes no file. Without --test it always ends with status 0 (one line says "
+    "what went wrong), so that the result of the service stays what the firing "
+    "gave. With --test it posts a test message, and ends with status 1 if Slack "
+    "did not take it or there is no address.",
+)
+def bot_tell_command(
+    bot_toml: BotTomlArgument,
+    test: Annotated[
+        bool,
+        typer.Option(
+            "--test",
+            help="Post a test message in place of the message of the last "
+            "firing, and end with status 1 if it could not be posted.",
+        ),
+    ] = False,
+) -> None:
+    """Post one message in Slack about the last firing.
+
+    Parameters
+    ----------
+    bot_toml : Path
+        The settings file of the bot.
+    test : bool
+        Post the test message; end with status 1 if it cannot be posted.
+
+    Raises
+    ------
+    typer.Exit
+        With status 0 whatever goes wrong, unless ``test`` is given: then
+        with status 1 if the message could not be posted.
+    """
+    # The first act, as in gex bot run: nothing may hold the key by chance.
+    bot_commands.take_the_key(os.environ)
+    try:
+        status, line = bot_tell.run(
+            bot_toml, test=test, environ=os.environ, now=time.time()
+        )
+    except Exception as error:  # noqa: BLE001 - the status must stay what it is
+        status = 1 if test else 0
+        line = f"Error: the message could not be posted ({type(error).__name__})."
+    _tell_say(line)
+    raise typer.Exit(code=status)
 
 
 def _redacting_excepthook(
