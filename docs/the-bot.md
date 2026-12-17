@@ -30,7 +30,7 @@ Put the names of your machine in their place:
 | `<readers>` | The group of the people who may read the data. |
 | `<remote>:<folder of the versions>` | Where the versions go on the group's storage. |
 | `<remote>:<folder of the copy>` | Where the storage copy of the mirror and the archive is, if the bot keeps one. |
-| `<remote>:<a trial folder>` | A folder on the storage that a person makes for the test of the hash (step 13), and that no setting names. |
+| `<remote>:<a trial folder>`, `<remote>:<a second trial folder>` | Two folders on the storage that a person makes for the test of the storage (step 13), and that no setting names. |
 
 ## What the bot does
 
@@ -658,6 +658,11 @@ note names the step that failed. It can take several checks to find the cause.
    rclone --config "<bot folder>/secret/rclone.conf" check "<remote>:<folder of the versions>/<name>" "<remote>:<folder of the versions>/latest"
    ```
 
+   If the log says `to/conflict/file`, the storage is Dropbox and `rclone` is
+   older than 1.69.0: it cannot copy over a file that is there inside the
+   storage, however often the bot tries. Give the bot a newer one (step 5 of
+   [Set the bot up on a machine](#set-the-bot-up-on-a-machine)).
+
    The bot only adds files to `latest`, and writes over them. A file that was
    taken out of the list `files` can stay in `latest` from an older version.
    Remove such a file only when all of this holds: you know the file, you
@@ -845,13 +850,19 @@ that version, or the libraries are not those of the lock file.
 a release's tag, with the libraries of its lock file. Otherwise it builds
 nothing, because the databases must name a code that others can find.
 
-**What to do.** As the bot, in `<clone>`:
+The fourth check can fail although no file of the code changed. uv notes when
+the owner or the mode of `pyproject.toml` last changed, and takes a new one for a
+change of the package. A `chown -R` or a `chmod -R` of the bot's folder is
+enough.
+
+**What to do.** As the bot, in `<clone>`, after the lines of [Act as the bot](#act-as-the-bot):
 
 1. Give `git status --porcelain`. It must print nothing.
 2. Give `git describe --tags --exact-match`. It must print `v` and a version.
 3. Give `gex --version`. It must print that version alone.
 4. Give `uv sync --check --frozen --all-extras --dev`. It must end well.
-5. If one fails, follow [Give the bot a new release of the code](#give-the-bot-a-new-release-of-the-code).
+5. If only the fourth fails, give `uv sync --frozen --all-extras --dev`. It installs the same versions again, those of the lock file. Then give the fourth again.
+6. If one still fails, follow [Give the bot a new release of the code](#give-the-bot-a-new-release-of-the-code).
 
 **Then:** `gex bot resume "<bot folder>/bot.toml"`, as the bot, once the four commands end well.
 
@@ -1030,7 +1041,7 @@ install -d -o <bot> -g <readers> -m 700 "<bot folder>/secret"
 
 | Folder | What it holds |
 | --- | --- |
-| tools | `uv`, and its cache. |
+| tools | `uv`, and its cache. Also `rclone`, where the machine's own is too old. |
 | code/geotech_extract | The clone, at a release's tag, with its environment (`<clone>`). |
 | inputs | The rasters and boundaries that `[context]` of a `config.toml` names. |
 | sync | The sync's workspace. |
@@ -1044,6 +1055,18 @@ install -d -o <bot> -g <readers> -m 700 "<bot folder>/secret"
 
 ```bash
 install -m 750 uv "<bot folder>/tools/uv"
+```
+
+The bot also needs the program rclone. The command rclone version says which the
+machine has. Where the storage is Dropbox, it must be 1.69.0 or newer: an
+older one makes `latest` once, and then cannot copy a newer version over
+it. If the machine's is older, put a newer one beside uv in the same way,
+from rclone's own page of releases, and compare its SHA-256 with the one
+that page gives. Then write its full path in `bot.toml` (step 11), so that
+the bot never takes the older one. Nothing renews this file by itself.
+
+```bash
+install -m 750 rclone "<bot folder>/tools/rclone"
 ```
 6. Make the clone over https from the package's public repository, at the address that the install line of the [README](../README.md) names, and check out a release's tag:
 
@@ -1066,7 +1089,7 @@ export UV_CACHE_DIR="<bot folder>/tools/uv-cache"
 
 9. `secret/nzgd.env`: one line, the name `NZGD_API_KEY`, `=` and the key. Its owner is `<bot>`, and its mode is 600. It is the one file that holds the key. A service that no one watches has no other way to get it. Never open it, never print it.
 10. `secret/rclone.conf`: the section for the storage, and nothing else. Mode 600, and the bot's, because rclone writes its renewed token back into it. Best is a storage account of the bot's own, with access only to the folders that the bot needs. Where only a person's own token can be had, that token reaches all of that person's storage: that person must agree to it knowingly before the service is enabled.
-11. `bot.toml`: copy `geotech_extract/resources/bot/bot.toml` to `<bot folder>/bot.toml` and fill in every word in angle brackets.
+11. `bot.toml`: copy `geotech_extract/resources/bot/bot.toml` to `<bot folder>/bot.toml` and fill in every word in angle brackets. Where the storage is the Dropbox of an organisation, a path to a team's folder begins with a slash, `<remote>:/<folder>`: without it, the path begins in the person's own folder.
 
 **What the bot does with the key, and what it does not.** The bot keeps the key
 out of the environment of every step but `gex sync run`. This guards against a
@@ -1127,10 +1150,29 @@ outside any folder where the readers can make entries.
     rclone --config "<bot folder>/secret/rclone.conf" check "$trial" "<remote>:<a trial folder>"
     ```
 
-    The second `check` must report 0 differences and end with status 0. The
-    person removes the folder `<remote>:<a trial folder>` afterwards in the
-    storage's own program, not by a command of this page. Remove `$trial` on
-    this machine too, as the bot: `rm -r "$trial"`.
+    The second `check` must report 0 differences and end with status 0.
+
+    The bot also copies a version over the files of `latest`, from one folder of
+    the storage to another. Try that too. Use a second trial folder that a
+    person makes. The first line fills it, and the last `copy` writes over the
+    file that is there:
+
+    ```bash
+    rclone --config "<bot folder>/secret/rclone.conf" copy --checksum "<remote>:<a trial folder>" "<remote>:<a second trial folder>"
+    printf 'uvw' > "$trial/test.txt"
+    touch -d "2026-01-01 00:00:00" "$trial/test.txt"
+    rclone --config "<bot folder>/secret/rclone.conf" copy --checksum "$trial" "<remote>:<a trial folder>"
+    rclone --config "<bot folder>/secret/rclone.conf" copy --checksum "<remote>:<a trial folder>" "<remote>:<a second trial folder>"
+    rclone --config "<bot folder>/secret/rclone.conf" check "$trial" "<remote>:<a second trial folder>"
+    ```
+
+    Each must end with status 0, and the `check` must report 0 differences. If
+    the last `copy` says `to/conflict/file`, `rclone` is too old for this
+    storage (step 5). Do not enable the timer before this works.
+
+    The person removes both trial folders afterwards in the storage's own
+    program, not by a command of this page. Remove `$trial` on this machine
+    too, as the bot: `rm -r "$trial"`.
 
     Where the bot also keeps the storage copy of the mirror and the archive,
     a person makes its folder on the storage too, once (`<remote>:<folder of the copy>`),
@@ -1167,7 +1209,7 @@ outside any folder where the readers can make entries.
     4. As root, start the timer: `systemctl start gex-bot.timer`.
 
     Where you cannot make sure, keep the old folder in `bot.toml`.
-14. After the first version is up, a person whose account stays makes ONE share link to `latest`, once.
+14. After the first version is up, a person whose account stays makes ONE share link to the folder `latest`, once. Never give a link to a single file in it: each new version replaces the files, and such a link can stop working.
 
 **The units.**
 

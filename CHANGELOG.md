@@ -12,7 +12,20 @@ numbers of a version say what a release means for you:
 
 ## Unreleased
 
-Nothing yet.
+Only the guide of the bot changes, and a comment of its settings file. Nothing that the package
+stores changes, and no command acts in another way.
+
+### Changed
+
+- `docs/the-bot.md` says that the bot needs rclone 1.69.0 or newer where the storage is Dropbox.
+  An older one, such as the 1.60.1 of Ubuntu 24.04, makes `latest` once and then cannot copy a
+  newer version over it (`to/conflict/file`). The test of the storage now tries such a copy, the
+  set-up says how to give the bot an rclone of its own, and the section on `latest` names the
+  message.
+- The guide says why the bot can refuse its own code after a `chown` or a `chmod` of its folder
+  (uv takes a new owner or mode of `pyproject.toml` for a change), and how to mend it.
+- The guide says that a path to a team's folder on Dropbox begins with a slash, and that the
+  share link is made to the folder `latest`, never to a file in it.
 
 ## 1.0.1 (2026-12-17)
 

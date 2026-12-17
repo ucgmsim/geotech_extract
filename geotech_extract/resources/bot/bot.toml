@@ -30,7 +30,7 @@ minutes_between_tries = 60
 firings_held = 3
 
 [storage]
-# The program that copies to the storage.
+# The program that copies to the storage, or its full path. For Dropbox: 1.69.0 or newer.
 rclone = "rclone"
 # The configuration file of rclone, in the bot's secret folder.
 rclone_config = "<bot folder>/secret/rclone.conf"
