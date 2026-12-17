@@ -10,7 +10,7 @@ databases. Install a release of the package. It needs Python 3.12 or newer,
 and git:
 
 ```bash
-pip install "git+https://github.com/ucgmsim/geotech_extract@v1.0.0"
+pip install "git+https://github.com/ucgmsim/geotech_extract@v1.0.1"
 ```
 
 Then read only [Reading the databases](#reading-the-databases). The reader
@@ -18,7 +18,7 @@ gives each table as a pandas table, and it follows a merged record or a
 folded copy to the row that holds the data.
 
 - **Which release.** The newest release reads the newest databases: put
-  its number in place of 1.0.0. If the reader says that a database was made
+  its number in place of 1.0.1. If the reader says that a database was made
   with another schema version, install the release that built it. The
   database's table `build_info` names it, in `package_version`.
 - **What the install brings.** It also brings the libraries that the
@@ -73,8 +73,10 @@ is one supported data source, and a plain folder of files is another.
 
 ## Status
 
-Version 1.0.0, of 16 December 2026, is the first release. A release is a tag
-of this repository, named `v` and the version, such as v1.0.0.
+Version 1.0.1, of 17 December 2026, is the newest release. It adds the bot,
+which runs the sync and the builds with no one at the screen; nothing that the
+package stores changed since version 1.0.0, the first release. A release is a
+tag of this repository, named `v` and the version, such as v1.0.1.
 [CHANGELOG.md](CHANGELOG.md) says what each release changed, and what the
 three numbers of a version mean. The package needs a POSIX
 system (Linux or macOS): its locks are fcntl locks, and it moves files by

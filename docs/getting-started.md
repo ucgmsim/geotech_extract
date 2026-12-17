@@ -9,9 +9,11 @@
 
 ## 1. Install the package
 
-The package is not released yet: you work from a copy of its repository.
-It needs Python 3.12 or later; uv gets it for you if your computer does
-not have it. Get a copy of the repository, go into its folder, and make
+To build the databases, or to change the code, you work from a copy of the
+repository. To only read databases that the group gave you, install a
+release instead, as the start of the [README](../README.md) says.
+The package needs Python 3.12 or later; uv gets it for you if your computer
+does not have it. Get a copy of the repository, go into its folder, and make
 its environment. If someone gave you a copy of the repository, skip the
 first two lines and go into its folder:
 

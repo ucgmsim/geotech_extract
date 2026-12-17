@@ -12,6 +12,13 @@ numbers of a version say what a release means for you:
 
 ## Unreleased
 
+Nothing yet.
+
+## 1.0.1 (2026-12-17)
+
+The bot: `gex bot` runs the sync, keeps a copy of the mirror on a storage and builds new
+versions of the databases, with no one at the screen. Nothing that the package stores changes.
+
 ### Added
 
 - While a version or an update of `latest` is not yet up, the bot keeps a new key,
