@@ -12,6 +12,10 @@ numbers of a version say what a release means for you:
 
 ## Unreleased
 
+Nothing yet.
+
+## 1.0.2 (2026-12-18)
+
 The bot can post one message in Slack after each weekly firing. Nothing that the package stores
 changes (`state.json` keeps its form), and no command that was there acts in another way.
 
