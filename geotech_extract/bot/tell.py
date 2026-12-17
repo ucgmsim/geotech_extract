@@ -115,7 +115,8 @@ ROW_3 = (
 ROW_4 = (
     "The bot was told to stop, so this run ended early. It goes on at its next start."
 )
-_NO_PAGE_NEEDED = ("success", None)
+_ENDED_WELL = ("success", None)
+"""What ``SERVICE_RESULT`` is where the service ended well, or where none is given."""
 
 
 class AddressError(Exception):
@@ -504,7 +505,7 @@ def choose(
     """
     if kept is None:
         return ROW_1
-    failed = (service_result or None) not in _NO_PAGE_NEEDED
+    failed = (service_result or None) not in _ENDED_WELL
     last = kept.last_firing
     if last is None or not is_fresh(kept, now):
         return ROW_3 if failed else None

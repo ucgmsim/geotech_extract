@@ -121,9 +121,9 @@ Its maintainers are researchers who write Python now and then.
    learn how the bot stands, give `gex bot status`, which writes nothing.
    To try the bot, use the rehearsal on made-up data ([Practise
    first](docs/the-bot.md#practise-first)). Why: the bot acts with the
-   group's key and its registry of ids when no one watches, and a note that
-   is removed too early lets it go on from a fault, and a message that you
-   post cannot be taken back.
+   group's key and its registry of ids when no one watches, a note that is
+   removed too early lets it go on from a fault, and a message that you post
+   cannot be taken back.
 
 ## How to work here
 

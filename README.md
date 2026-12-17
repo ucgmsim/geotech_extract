@@ -2200,8 +2200,9 @@ and `--test` of `gex bot tell`.
   and whether the key file and the file of the Slack address are `set`,
   `not set`, or `not for you to read`. It writes nothing, starts no child and
   needs no key. It never opens either file: it asks the file system for its
-  size only, and never shows a value of the key or the address. Exit status 0 whatever the bot stands in; 1, with one line
-  `Error: ...`, if `bot.toml` or the memory cannot be read.
+  size only, and never shows a value of the key or the address. Exit status 0
+  whatever the bot stands in; 1, with one line `Error: ...`, if `bot.toml` or
+  the memory cannot be read.
 - `gex bot resume` takes away the note `NEEDS_A_PERSON`, after a person has
   read it and mended its cause. It notes who gave it (the account named in
   `SUDO_USER`, else the account's own name) and when, sets the counts of

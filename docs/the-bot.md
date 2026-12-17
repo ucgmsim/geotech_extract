@@ -1015,16 +1015,17 @@ what went wrong in one line, which the journal of the service keeps.
 
 **Make the address.** The address is that of an incoming webhook of Slack. A person who stays in the group makes it, once:
 
-1. In Slack, make an app for the group's workspace (api.slack.com/apps, "Create New App", from scratch).
-2. In the app, switch on "Incoming Webhooks", and "Add New Webhook to Workspace". Choose the one channel for the bot's messages. Use one channel only.
+1. In Slack, make an app for the group's workspace: the page api.slack.com/apps, "Create New App". If the workspace asks for an approval, its owner gives it.
+2. In the app, open "Incoming Webhooks", switch it on, and choose "Add New Webhook to Workspace". Choose the one channel for the bot's messages, one that people read.
 3. Slack gives an address that begins `https://hooks.slack.com/services/`. It is a secret: whoever has it can post in the channel. Never put it in a chat, a commit or a shared note.
 
-The app belongs to a person whose account stays. The bot's messages end when
-that person leaves, unless another owner is added to the app.
+The address belongs to the person who made it. The messages can end when that
+person's account in Slack is closed, so take a person whose account stays, and
+add a second person to the app.
 
-**Enter the address.** As root, type it yourself, so that it is not shown
-and does not enter the history of the shell. The command asks for the address;
-paste it and press Enter:
+**Enter the address.** The person who has the address and may use sudo gives
+this line, alone. It asks for the address: paste it and press Enter. Nothing is
+shown, and the address does not enter the history of the shell:
 
 ```bash
 sudo -u <bot> bash -c 'umask 077; read -rs -p "Slack address: " address; echo; printf "%s\n" "$address" > "$1/secret/slack_webhook"' _ "<bot folder>"
@@ -1180,7 +1181,7 @@ export UV_CACHE_DIR="<bot folder>/tools/uv-cache"
 10. `secret/rclone.conf`: the section for the storage, and nothing else. Mode 600, and the bot's, because rclone writes its renewed token back into it. Best is a storage account of the bot's own, with access only to the folders that the bot needs. Where only a person's own token can be had, that token reaches all of that person's storage: that person must agree to it knowingly before the service is enabled.
 11. `bot.toml`: copy `geotech_extract/resources/bot/bot.toml` to `<bot folder>/bot.toml` and fill in every word in angle brackets. Where the storage is the Dropbox of an organisation, a path to a team's folder begins with a slash, `<remote>:/<folder>`: without it, the path begins in the person's own folder.
 
-**The Slack address (optional, no number).** If the group wants one message in
+**The Slack address (optional).** If the group wants one message in
 Slack after each firing, add the file `secret/slack_webhook` as
 [Messages in Slack](#messages-in-slack) says. It can be added at any time, and
 it changes nothing of the numbered steps.
