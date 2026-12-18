@@ -1115,6 +1115,17 @@ def test_ten_ids_are_allowed(tmp_path: Path) -> None:
     assert len(tell.read_mention(mention_file(tmp_path, text))) == 10
 
 
+def test_a_file_that_is_too_long_is_refused_and_never_read_in_part(
+    tmp_path: Path,
+) -> None:
+    # The file is read up to a limit. A line that the limit cuts could look like
+    # another member id, so a longer file is refused as a whole.
+    text = "#" * 1990 + "\nU0123ABCDEFGH\n"
+    assert len(text) > 2000 and len(text[:2000].splitlines()[-1]) >= 6
+    with pytest.raises(tell.MentionError):
+        tell.read_mention(mention_file(tmp_path, text))
+
+
 # ---- run, with the people --------------------------------------------------------------
 
 

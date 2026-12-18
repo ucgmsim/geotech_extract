@@ -43,7 +43,8 @@ and 7) can begin with a Slack mention of each person that the file
 ``slack_mention`` in the bot's folder lists. The file is not a secret. A
 person writes it. Each line is one Slack member id (``U`` or ``W``, then
 capital letters and digits) and nothing else; an empty line and a line that
-begins with ``#`` are skipped; at most ten ids. Where the file is not there,
+begins with ``#`` are skipped; at most ten ids, and at most 2,000 bytes (a
+longer file is refused whole, never read in part). Where the file is not there,
 the messages are what they are without it. Where it cannot be used, a message
 that needs a person begins with ``NO_ONE_NAMED`` and the others do not change.
 The rows 4, 8, 9 and 10 never name anyone. A text of the memory is escaped
@@ -119,6 +120,7 @@ NO_ONE_NAMED = "(The file slack_mention cannot be used, so this message names no
 
 _MEMBER_ID = re.compile(r"[UW][A-Z0-9]{5,20}")
 _MOST_IDS = 10
+_MOST_BYTES = 2000
 
 _READ = re.compile(r"docs/[A-Za-z0-9_./-]+\.md(?:#[A-Za-z0-9_-]+)?")
 _PATH = re.compile(r"(?<![\w:/.<-])~?/[^\s)\]}'\",;]*")
@@ -255,12 +257,13 @@ def read_mention(folder: Path) -> tuple[str, ...]:
     MentionError
         If the file cannot be read, or is not in the form: one member id on
         each line, empty lines and lines that begin with ``#`` skipped, one
-        id at least and ten at most. The words never hold what the file
-        holds.
+        id at least and ten at most, 2,000 bytes at most. The words never
+        hold what the file holds.
     """
     try:
         with (folder / MENTION_FILE).open("rb") as stream:
-            raw = stream.read(2000)
+            # One byte more than the limit, to see a file that is too long.
+            raw = stream.read(_MOST_BYTES + 1)
     except (FileNotFoundError, NotADirectoryError):
         return ()
     except OSError as error:
@@ -270,6 +273,9 @@ def read_mention(folder: Path) -> tuple[str, ...]:
     wrong = MentionError(
         f"The file {MENTION_FILE} does not hold Slack member ids, one on each line."
     )
+    if len(raw) > _MOST_BYTES:
+        # A line that the limit cut could look like the id of another person.
+        raise wrong
     try:
         lines = raw.decode("ascii").splitlines()
     except UnicodeDecodeError:
@@ -821,7 +827,8 @@ def run(
     tuple[int, str]
         The exit status and one line to say. Without ``test`` the status is
         always 0 (a file ``slack_mention`` that cannot be used never stops a
-        message); with ``test`` it is 1 for such a file. A line that begins ``Error:`` goes to standard error.
+        message); with ``test`` it is 1 for such a file. A line that begins
+        ``Error:`` goes to standard error.
     """
     bad = 1 if test else 0
     try:
