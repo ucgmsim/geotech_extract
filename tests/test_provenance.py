@@ -175,9 +175,10 @@ def test_the_vs30_file_says_its_own_stamp_is_the_vs30_run_s() -> None:
 
 
 def test_a_folder_inside_a_repository_of_something_else_is_unknown(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An installed package may lie in an environment inside a user's own repository."""
+    _version(monkeypatch, NO_RELEASE)
     _repository(tmp_path)
     inside = tmp_path / "environment" / "site-packages"
     inside.mkdir(parents=True)
@@ -192,6 +193,7 @@ def test_a_folder_that_no_repository_holds_is_unknown(
         return subprocess.CompletedProcess(command, 128, stdout="", stderr="fatal")
 
     monkeypatch.setattr(provenance.subprocess, "run", refuse)
+    _version(monkeypatch, NO_RELEASE)
 
     assert provenance.code_commit(tmp_path) == "unknown"
 
@@ -203,6 +205,7 @@ def test_a_machine_without_git_is_unknown(
         raise FileNotFoundError("git")
 
     monkeypatch.setattr(provenance.subprocess, "run", missing)
+    _version(monkeypatch, NO_RELEASE)
 
     assert provenance.code_commit(tmp_path) == "unknown"
 
@@ -343,7 +346,14 @@ def _no_repository(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(provenance.subprocess, "run", refuse)
 
 
+NO_RELEASE = "1.2.4.dev3+gabc1234"
+"""A version that is no release. A test that expects ``unknown`` sets it: the
+version of the environment is a release's where the checkout is at a release's
+tag, and the test must give the same answer there."""
+
+
 def _version(monkeypatch: pytest.MonkeyPatch, version: str) -> None:
+    """Make the package say a version, whatever the environment holds."""
     monkeypatch.setattr(geotech_extract, "__version__", version)
 
 
