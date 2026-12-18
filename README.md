@@ -2236,7 +2236,14 @@ and `--test` of `gex bot tell`.
   message from the bot of geotech_extract: the messages work.`; exit status 0
   if Slack took it, 1, with one line `Error: ...`, if not or if there is no
   address. [Messages in Slack](docs/the-bot.md#messages-in-slack) says what
-  each message means.
+  each message means. If the file `slack_mention` is in the bot's folder (one
+  Slack member id on each line, `#` for a comment, ten at most), the messages
+  that need a person (a person is needed or is still needed, an unexpected
+  error, the settings or the memory cannot be read) begin with a mention of
+  each of those people. No other message names anyone, and a text of the memory
+  never can. A file of a wrong form never stops a message: it says that it
+  names no one. With `--test`, the test message names the people too, and a
+  wrong file gives status 1 and posts nothing.
 
 The bot's folder holds these files:
 
@@ -2248,6 +2255,7 @@ The bot's folder holds these files:
 | `NEEDS_A_PERSON` | The bot, when a person is needed. `gex bot resume` takes it away. |
 | `lock`, `lock.holders/` | `gex bot run` and `gex bot resume`, while they work: the lock, and beside it a note of who holds it. |
 | `log/` | `gex bot run`: the log of each firing, `<its start>.log`. |
+| `slack_mention` | A person, if the group wants people named in Slack: one Slack member id on each line. It is not a secret. `gex bot tell` reads it. |
 | `secret/nzgd.env` | A person: the line `NZGD_API_KEY=...`. The bot's service reads it into the environment. `gex bot status` never opens it. |
 | `secret/slack_webhook` | A person, if the group wants messages in Slack: the address of an incoming webhook, alone on one line. `gex bot tell` reads it. `gex bot status` never opens it. |
 

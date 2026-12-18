@@ -68,8 +68,9 @@ def choose(
     result: str | None = "success",
     new_files: int | None = None,
     now: float = NOW,
+    mention: str = "",
 ) -> str | None:
-    return tell.choose(kept, the_note, result, now, new_files)
+    return tell.choose(kept, the_note, result, now, new_files, mention)
 
 
 def well(did: str = "no build is due: the mirror has not changed since the last build"):
@@ -965,3 +966,236 @@ def test_run_writes_no_file_and_takes_no_lock(tmp_path: Path) -> None:
             if p.is_file()
         )
     assert after == before
+
+
+# ---- the people that a message names --------------------------------------------
+
+MENTION = "<@U0123ABCD> <@W0456EFGH>"
+
+
+def test_rows_that_need_a_person_begin_with_the_mention() -> None:
+    needs = Memory(last_firing=firing("needs_a_person: x", 1))
+    still = Memory(last_firing=firing("needs_a_person: x", 1), firings_waiting=2)
+    cases = [
+        (choose(None), choose(None, mention=MENTION)),
+        (
+            choose(Memory(), result="exit-code"),
+            choose(Memory(), result="exit-code", mention=MENTION),
+        ),
+        (choose(needs, note()), choose(needs, note(), mention=MENTION)),
+        (choose(still, note()), choose(still, note(), mention=MENTION)),
+        (
+            choose(Memory(last_firing=firing("x", 1))),
+            choose(Memory(last_firing=firing("x", 1)), mention=MENTION),
+        ),
+    ]
+    for plain, named in cases:
+        assert plain is not None and named == f"{MENTION} {plain}"
+
+
+def test_rows_that_need_no_person_are_not_changed_by_a_mention() -> None:
+    went_up = up("2026-12-19T22:05:00Z")
+    kept_list = [
+        (Memory(last_firing=firing("x", 143)), None),
+        (went_up, None),
+        (well(), None),
+        (Memory(last_firing=firing("something else")), None),
+    ]
+    for kept, the_note in kept_list:
+        plain = choose(kept, the_note, new_files=3)
+        named = choose(kept, the_note, new_files=3, mention=MENTION)
+        assert plain is not None and named == plain and "<@" not in named
+    assert choose(Memory(), mention=MENTION) is None
+
+
+def test_a_long_message_keeps_the_whole_mention_and_the_whole_link() -> None:
+    ids = [f"U0123ABC{letter}" for letter in "ABCDEFGHIJ"]
+    mention = tell.mention_text(ids)
+    kept = Memory(last_firing=firing("needs_a_person: x", 1), firings_waiting=3)
+    text = choose(kept, note(reason="word " * 800), mention=mention)
+    assert text is not None
+    assert len(text) <= tell.MAX_CHARS
+    assert text.startswith(mention + " ") and text.endswith(LINK)
+
+
+def test_a_text_of_the_memory_can_never_name_anybody() -> None:
+    reason = "see <@U0123ABCD> and <!channel> and <!here>"
+    kept = Memory(last_firing=firing("needs_a_person: x", 1))
+    text = choose(kept, note(reason=reason, read=None))
+    assert text is not None and "<@" not in text and "<!" not in text
+    text = choose(kept, note(reason=reason, read=None), mention="<@W0456EFGH>")
+    assert text is not None
+    assert text.startswith("<@W0456EFGH> ")
+    assert "<@" not in text[1:] and "<!" not in text
+    assert "&lt;@U0123ABCD&gt;" in text
+
+
+# ---- the file slack_mention ----------------------------------------------------------
+
+
+def mention_file(tmp_path: Path, content: str | bytes | None) -> Path:
+    if content is not None:
+        data = content if isinstance(content, bytes) else content.encode()
+        (tmp_path / tell.MENTION_FILE).write_bytes(data)
+    return tmp_path
+
+
+def test_no_file_names_no_one(tmp_path: Path) -> None:
+    assert tell.read_mention(tmp_path) == ()
+    assert tell.mention_text(()) == ""
+
+
+def test_one_id_is_read(tmp_path: Path) -> None:
+    assert tell.read_mention(mention_file(tmp_path, "U0123ABCD\n")) == ("U0123ABCD",)
+    assert tell.mention_text(("U0123ABCD",)) == "<@U0123ABCD>"
+
+
+def test_two_ids_with_a_comment_an_empty_line_and_windows_line_ends(
+    tmp_path: Path,
+) -> None:
+    text = "# the people\r\n\r\n  U0123ABCD  \r\nW0456EFGH\r\n"
+    ids = tell.read_mention(mention_file(tmp_path, text))
+    assert ids == ("U0123ABCD", "W0456EFGH")
+    assert tell.mention_text(ids) == "<@U0123ABCD> <@W0456EFGH>"
+
+
+def test_the_same_id_twice_counts_once(tmp_path: Path) -> None:
+    text = "W0456EFGH\nU0123ABCD\nW0456EFGH\n"
+    assert tell.read_mention(mention_file(tmp_path, text)) == (
+        "W0456EFGH",
+        "U0123ABCD",
+    )
+
+
+def test_a_folder_that_is_a_file_names_no_one(tmp_path: Path) -> None:
+    (tmp_path / "x").write_text("a")
+    assert tell.read_mention(tmp_path / "x") == ()
+
+
+WRONG_MENTIONS = [
+    "u0123abcd\n",
+    "<@U0123ABCD>\n",
+    "U0123ABCD and the words SECRETWORD\n",
+    "SECRETWORD\n",
+    "".join(f"U0123ABC{letter}\n" for letter in "ABCDEFGHIJK"),
+    "# SECRETWORD only\n# comments\n",
+    "",
+    b"U0123ABCD\n\xff\xfe SECRETWORD\n",
+    "A0123ABCD\n",
+    "U123\n",
+]
+
+
+@pytest.mark.parametrize("content", WRONG_MENTIONS)
+def test_a_file_of_a_wrong_form_is_refused_without_its_content(
+    tmp_path: Path, content: str | bytes
+) -> None:
+    folder = mention_file(tmp_path, content)
+    with pytest.raises(tell.MentionError) as caught:
+        tell.read_mention(folder)
+    words_of_error = str(caught.value)
+    assert words_of_error == (
+        "The file slack_mention does not hold Slack member ids, one on each line."
+    )
+    for part in ("SECRETWORD", "U0123ABC", "0123", "<@"):
+        assert part not in words_of_error
+
+
+def test_a_file_that_cannot_be_read_is_told_by_its_class(tmp_path: Path) -> None:
+    (tmp_path / tell.MENTION_FILE).mkdir()
+    with pytest.raises(tell.MentionError) as caught:
+        tell.read_mention(tmp_path)
+    assert str(caught.value) == (
+        "The file slack_mention cannot be read (IsADirectoryError)."
+    )
+
+
+def test_ten_ids_are_allowed(tmp_path: Path) -> None:
+    text = "".join(f"U0123ABC{letter}\n" for letter in "ABCDEFGHIJ")
+    assert len(tell.read_mention(mention_file(tmp_path, text))) == 10
+
+
+# ---- run, with the people --------------------------------------------------------------
+
+
+def needs_a_person_toml(tmp_path: Path) -> Path:
+    toml = bot_folder(tmp_path, Memory(last_firing=firing("needs_a_person: x", 1)))
+    from geotech_extract.bot import memory
+
+    memory.ask_for_a_person(toml.parent, note())
+    return toml
+
+
+def test_run_names_the_people_when_a_person_is_needed(tmp_path: Path) -> None:
+    toml = needs_a_person_toml(tmp_path)
+    mention_file(toml.parent, "U0123ABCD\nW0456EFGH\n")
+    opener = Opener(200)
+    status, line = run(toml, opener)
+    assert status == 0 and line == "The message was posted to Slack."
+    assert sent(opener).startswith(f"{MENTION} The bot needs a person: ")
+
+
+def test_run_with_a_wrong_file_says_that_it_names_no_one(tmp_path: Path) -> None:
+    toml = needs_a_person_toml(tmp_path)
+    mention_file(toml.parent, "SECRETWORD\n")
+    opener = Opener(200)
+    status, line = run(toml, opener)
+    assert status == 0 and line == "The message was posted to Slack."
+    assert sent(opener).startswith(f"{tell.NO_ONE_NAMED} The bot needs a person: ")
+    assert "SECRETWORD" not in sent(opener)
+
+
+def test_run_names_the_people_also_when_the_settings_cannot_be_read(
+    tmp_path: Path,
+) -> None:
+    toml = bot_folder(tmp_path, None)
+    toml.write_text("not = [valid")
+    mention_file(toml.parent, "U0123ABCD\n")
+    opener = Opener(200)
+    assert run(toml, opener)[0] == 0
+    assert sent(opener) == f"<@U0123ABCD> {ROW_1}"
+
+
+def test_run_leaves_all_is_well_as_it_is_with_a_mention_file(tmp_path: Path) -> None:
+    toml = bot_folder(tmp_path, well())
+    mention_file(toml.parent, "U0123ABCD\n")
+    opener = Opener(200)
+    assert run(toml, opener)[0] == 0
+    assert sent(opener) == (
+        "All is well. No build is due: the mirror has not changed since the last build."
+    )
+
+
+def test_run_without_an_address_does_not_read_the_mention_file(
+    tmp_path: Path,
+) -> None:
+    toml = bot_folder(tmp_path, well(), address=None)
+    (toml.parent / tell.MENTION_FILE).mkdir()
+    status, line = run(toml, Opener(200))
+    assert status == 0 and "slack_webhook" in line
+
+
+def test_run_test_names_the_people(tmp_path: Path) -> None:
+    toml = bot_folder(tmp_path, None)
+    mention_file(toml.parent, "U0123ABCD\nW0456EFGH\n")
+    opener = Opener(200)
+    assert run(toml, opener, test=True)[0] == 0
+    assert sent(opener) == (
+        f"{tell.TEST_TEXT} When the bot needs a person, its message names {MENTION}."
+    )
+
+
+def test_run_test_with_a_wrong_file_fails_and_posts_nothing(tmp_path: Path) -> None:
+    toml = bot_folder(tmp_path, None)
+    mention_file(toml.parent, "SECRETWORD\n")
+    opener = Opener(200)
+    status, line = run(toml, opener, test=True)
+    assert status == 1 and line.startswith("Error: ") and "SECRETWORD" not in line
+    assert opener.requests == []
+
+
+def test_run_test_with_no_file_posts_the_test_text_alone(tmp_path: Path) -> None:
+    toml = bot_folder(tmp_path, None)
+    opener = Opener(200)
+    assert run(toml, opener, test=True)[0] == 0
+    assert sent(opener) == tell.TEST_TEXT

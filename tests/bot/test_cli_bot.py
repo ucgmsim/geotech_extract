@@ -777,3 +777,20 @@ def test_tell_never_opens_a_file_it_does_not_need(toml: Path, opener: Opener) ->
     finally:
         WATCHED.clear()
     assert OPENED == []
+
+
+def test_tell_test_names_the_people_of_the_file_slack_mention(
+    toml: Path, opener: Opener
+) -> None:
+    with_slack_file(toml)
+    (toml.parent / "slack_mention").write_text("# made up\nU0123ABCD\n")
+    result = runner.invoke(app, ["bot", "tell", str(toml), "--test"])
+    assert result.exit_code == 0, result.output
+    assert posted(opener) == (
+        f"{tell.TEST_TEXT} When the bot needs a person, its message names <@U0123ABCD>."
+    )
+    (toml.parent / "slack_mention").write_text("a word\n")
+    opener.requests.clear()
+    result = runner.invoke(app, ["bot", "tell", str(toml), "--test"])
+    assert result.exit_code == 1 and opener.requests == []
+    assert result.stderr.startswith("Error:")

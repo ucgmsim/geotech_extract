@@ -1048,6 +1048,38 @@ the address. A request has a limit of 10 seconds, follows no redirect, and is
 tried three times at most for a network error, HTTP 429 and HTTP 5xx. A status
 404 or 403 mostly means that the address is wrong or was revoked.
 
+**Name a person when the bot needs one.** The bot can name people in a message,
+so that Slack tells them. The messages that name them are the ones that need a
+person: `The bot needs a person:`, `The bot still needs a person, since`, `The
+bot ended with an error it did not expect.` and `The bot could not read its
+settings or its memory.` The weekly `All is well.`, a new version, a stop and
+`The bot left something for its next start:` never name anyone.
+
+The people are in the file `<bot folder>/slack_mention`. It is not a secret. A
+person writes it, one Slack member id on each line. A line that begins with `#`
+is a comment, and an empty line is skipped. Ten ids at most. Where the file is
+not there, no one is named.
+
+To find a member id: in Slack, open the person's profile, choose the three
+dots, then "Copy member ID". It begins with U or W. A person who may use sudo
+writes the file with this command (one id; for more, write the lines with an
+editor, as the bot):
+
+```bash
+sudo -u <bot> bash -c 'umask 027; printf "%s\n" "$2" > "$1/slack_mention"' _ "<bot folder>" "<member id>"
+```
+
+Each person must be a member of the channel. If not, Slack shows the name and
+does not tell the person. Then give `gex bot tell "<bot folder>/bot.toml" --test`
+(see "Try it"): it names the people too, so see that each person was told.
+
+A file of a wrong form never stops a message. The message then begins `(The
+file slack_mention cannot be used, so this message names no one.)` where it
+needs a person, and the other messages do not change. `--test` ends with
+status 1 for such a file and posts nothing. A text that the bot remembers (a
+reason, for example) is escaped, so it can never name anybody.
+To stop naming people, remove the file (as the bot).
+
 **The unit that is installed already.** A copy of `gex-bot.service` that was made
 before this part has no line `ExecStopPost`. As root, add this line below the
 line `ExecStart` (with a comment line above it, as the template has), and give
@@ -1137,6 +1169,7 @@ install -d -o <bot> -g <readers> -m 700 "<bot folder>/secret"
 | sync | The sync's workspace. |
 | builds | The builds. |
 | secret | The three secrets below, and the Slack address if the group wants messages. |
+| slack_mention | A person writes it, if the group wants people named in Slack. Not a secret: see [Messages in Slack](#messages-in-slack). |
 | log | The log of each firing. |
 
 **The program and the code.** All as the bot.

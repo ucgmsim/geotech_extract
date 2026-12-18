@@ -38,6 +38,17 @@ most 15 minutes from now (before or after). The rows, in this order:
     start. A way of ending that someone adds to ``firing.py`` later falls
     here by itself.
 
+Which messages name people. The messages that need a person (rows 1, 3, 5, 6
+and 7) can begin with a Slack mention of each person that the file
+``slack_mention`` in the bot's folder lists. The file is not a secret. A
+person writes it. Each line is one Slack member id (``U`` or ``W``, then
+capital letters and digits) and nothing else; an empty line and a line that
+begins with ``#`` are skipped; at most ten ids. Where the file is not there,
+the messages are what they are without it. Where it cannot be used, a message
+that needs a person begins with ``NO_ONE_NAMED`` and the others do not change.
+The rows 4, 8, 9 and 10 never name anyone. A text of the memory is escaped
+(``_line``), so it can never name anybody.
+
 What is posted. Every ``reason``, ``did`` and version name is made safe
 (``words.safe``), put on one line, has each full path replaced by ``(a path)``,
 and is escaped as Slack asks. The ``words`` of the note (what the package
@@ -56,7 +67,7 @@ import sqlite3
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -100,6 +111,15 @@ WAITS = (5, 30)
 PAGE = "https://github.com/ucgmsim/geotech_extract/blob/main/"
 """Where the pages of the guides can be read."""
 
+MENTION_FILE = Path("slack_mention")
+"""The file of the people to name, in the bot's folder. It is not a secret."""
+
+NO_ONE_NAMED = "(The file slack_mention cannot be used, so this message names no one.)"
+"""Where a message needs a person and the file cannot be used."""
+
+_MEMBER_ID = re.compile(r"[UW][A-Z0-9]{5,20}")
+_MOST_IDS = 10
+
 _READ = re.compile(r"docs/[A-Za-z0-9_./-]+\.md(?:#[A-Za-z0-9_-]+)?")
 _PATH = re.compile(r"(?<![\w:/.<-])~?/[^\s)\]}'\",;]*")
 _PARTIAL_ENTITY = re.compile(r"&[a-z]{0,3}$")
@@ -121,6 +141,10 @@ _ENDED_WELL = ("success", None)
 
 class AddressError(Exception):
     """The address cannot be used. The words never hold any part of its file."""
+
+
+class MentionError(Exception):
+    """The file ``slack_mention`` cannot be used. The words never hold its content."""
 
 
 class TellError(Exception):
@@ -207,6 +231,75 @@ def read_address(folder: Path) -> str | None:
         ) from None
     register(text)
     return text
+
+
+# ---- the people to name ------------------------------------------------------
+
+
+def read_mention(folder: Path) -> tuple[str, ...]:
+    """Read the Slack member ids from ``slack_mention`` in the bot's folder.
+
+    Parameters
+    ----------
+    folder : Path
+        The bot's folder.
+
+    Returns
+    -------
+    tuple[str, ...]
+        The ids, each once, in the order of the file; empty if there is no
+        file.
+
+    Raises
+    ------
+    MentionError
+        If the file cannot be read, or is not in the form: one member id on
+        each line, empty lines and lines that begin with ``#`` skipped, one
+        id at least and ten at most. The words never hold what the file
+        holds.
+    """
+    try:
+        with (folder / MENTION_FILE).open("rb") as stream:
+            raw = stream.read(2000)
+    except (FileNotFoundError, NotADirectoryError):
+        return ()
+    except OSError as error:
+        raise MentionError(
+            f"The file {MENTION_FILE} cannot be read ({type(error).__name__})."
+        ) from None
+    wrong = MentionError(
+        f"The file {MENTION_FILE} does not hold Slack member ids, one on each line."
+    )
+    try:
+        lines = raw.decode("ascii").splitlines()
+    except UnicodeDecodeError:
+        raise wrong from None
+    ids: dict[str, None] = {}
+    for line in (each.strip() for each in lines):
+        if not line or line.startswith("#"):
+            continue
+        if not _MEMBER_ID.fullmatch(line):
+            raise wrong
+        ids[line] = None
+    if not 1 <= len(ids) <= _MOST_IDS:
+        raise wrong
+    return tuple(ids)
+
+
+def mention_text(ids: Sequence[str]) -> str:
+    """Make the Slack mention of some people.
+
+    Parameters
+    ----------
+    ids : Sequence[str]
+        Slack member ids.
+
+    Returns
+    -------
+    str
+        ``<@U1> <@U2>``, one space between; an empty text for no id.
+    """
+    return " ".join(f"<@{each}>" for each in ids)
 
 
 # ---- the count of files -----------------------------------------------------
@@ -349,8 +442,8 @@ def _cut(text: str, limit: int) -> str:
     return cut + "..."
 
 
-def _finish(head: str, link: str = "") -> str:
-    """Join a text and its link, so that the whole fits in ``MAX_CHARS``.
+def _finish(head: str, link: str = "", mention: str = "") -> str:
+    """Join a mention, a text and its link, so that the whole fits in ``MAX_CHARS``.
 
     Parameters
     ----------
@@ -358,15 +451,19 @@ def _finish(head: str, link: str = "") -> str:
         The text, already escaped.
     link : str
         The link, or an empty text. It is never cut.
+    mention : str
+        The mention, or an empty text. It is never cut or escaped.
 
     Returns
     -------
     str
-        The text (cut if need be), a space, and the link.
+        The mention and a space (if there is a mention), the text (cut if
+        need be), a space, and the link (if there is one).
     """
-    if not link:
-        return _cut(head, MAX_CHARS)
-    return f"{_cut(head, MAX_CHARS - len(link) - 1)} {link}"
+    front = f"{mention} " if mention else ""
+    room = MAX_CHARS - len(front) - (len(link) + 1 if link else 0)
+    cut = _cut(head, max(room, 0))
+    return f"{front}{cut} {link}" if link else f"{front}{cut}"
 
 
 def _link(note: Note) -> str:
@@ -479,6 +576,7 @@ def choose(
     service_result: str | None,
     now: float,
     new_files: int | None,
+    mention: str = "",
 ) -> str | None:
     """Choose the message of this firing (the table of the module's text).
 
@@ -497,18 +595,23 @@ def choose(
         The time, in seconds since the epoch.
     new_files : int or None
         The files that the sync fetched in this firing; None if not known.
+    mention : str
+        The mention of the people to name (:func:`mention_text`), or an
+        empty text. The messages of rows 1, 3, 5, 6 and 7 begin with it and
+        a space; no other message holds it.
 
     Returns
     -------
     str or None
         The message; None if there is nothing to tell.
     """
+    front = f"{mention} " if mention else ""
     if kept is None:
-        return ROW_1
+        return front + ROW_1
     failed = (service_result or None) not in _ENDED_WELL
     last = kept.last_firing
     if last is None or not is_fresh(kept, now):
-        return ROW_3 if failed else None
+        return front + ROW_3 if failed else None
     if last.exit_status == 143:
         return ROW_4
     if note is not None:
@@ -521,9 +624,9 @@ def choose(
             )
         else:
             head = f"The bot needs a person: {_line(note.reason)}"
-        return _finish(head, link)
+        return _finish(head, link, mention)
     if last.exit_status != 0:
-        return ROW_3
+        return front + ROW_3
     count = files_text(new_files)
     if _a_version_went_up(kept):
         assert kept.last_version is not None
@@ -653,7 +756,9 @@ def _count_for(bot: bot_settings.BotSettings, kept: Memory, now: float) -> int |
     return None if folder is None else count_new_files(folder, last.began)
 
 
-def _the_message(bot_toml: Path, environ: Mapping[str, str], now: float) -> str | None:
+def _the_message(
+    bot_toml: Path, environ: Mapping[str, str], now: float, mention: str = ""
+) -> str | None:
     """Read what the firing left, and choose the message.
 
     Parameters
@@ -664,6 +769,9 @@ def _the_message(bot_toml: Path, environ: Mapping[str, str], now: float) -> str 
         The environment, for ``SERVICE_RESULT``.
     now : float
         The time, in seconds since the epoch.
+    mention : str
+        The mention of the people to name, or an empty text; see
+        :func:`choose`.
 
     Returns
     -------
@@ -677,8 +785,8 @@ def _the_message(bot_toml: Path, environ: Mapping[str, str], now: float) -> str 
         kept = bot_memory.read(bot.folder)
         note = bot_memory.needs_a_person(bot.folder)
     except (ConfigError, bot_memory.BotMemoryError, OSError, ValueError, TypeError):
-        return choose(None, None, result, now, None)
-    return choose(kept, note, result, now, _count_for(bot, kept, now))
+        return choose(None, None, result, now, None, mention)
+    return choose(kept, note, result, now, _count_for(bot, kept, now), mention)
 
 
 def run(
@@ -695,7 +803,8 @@ def run(
     Parameters
     ----------
     bot_toml : Path
-        The settings file of the bot; its folder holds the address.
+        The settings file of the bot; its folder holds the address and, if
+        the group wants people named, the file ``slack_mention``.
     test : bool
         Post the test message; and fail with status 1 if it cannot be posted.
     environ : Mapping[str, str]
@@ -711,7 +820,8 @@ def run(
     -------
     tuple[int, str]
         The exit status and one line to say. Without ``test`` the status is
-        always 0. A line that begins ``Error:`` goes to standard error.
+        always 0 (a file ``slack_mention`` that cannot be used never stops a
+        message); with ``test`` it is 1 for such a file. A line that begins ``Error:`` goes to standard error.
     """
     bad = 1 if test else 0
     try:
@@ -721,7 +831,20 @@ def run(
     if address is None:
         no = f"There is no Slack address in {ADDRESS_FILE}, so nothing is posted."
         return (1, f"Error: {no}") if test else (0, no)
-    text = TEST_TEXT if test else _the_message(bot_toml, environ, now)
+    try:
+        ids = read_mention(bot_toml.parent)
+    except MentionError as error:
+        if test:
+            return 1, f"Error: {error}"
+        ids, mention = (), NO_ONE_NAMED
+    else:
+        mention = mention_text(ids)
+    if test:
+        text = TEST_TEXT
+        if ids:
+            text += f" When the bot needs a person, its message names {mention}."
+    else:
+        text = _the_message(bot_toml, environ, now, mention)
     if text is None:
         return 0, "There is nothing to tell: no firing of the bot ended just now."
     try:

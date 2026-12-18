@@ -12,7 +12,16 @@ numbers of a version say what a release means for you:
 
 ## Unreleased
 
-Nothing yet.
+Nothing that the package stores changes, and no command that was there acts in another way where the
+file below is absent.
+
+### Added
+
+- `gex bot tell` can name people in Slack when the bot needs a person. A person writes the file
+  `slack_mention` in the bot's folder: one Slack member id on each line (`#` begins a comment, ten
+  ids at most). The messages that need a person then begin with a mention of each id. No other
+  message names anyone. A file of a wrong form never stops a message; `--test` ends with status 1
+  for it. See the page of the bot, "Messages in Slack".
 
 ## 1.0.2 (2026-12-18)
 
