@@ -12,8 +12,12 @@ numbers of a version say what a release means for you:
 
 ## Unreleased
 
-Nothing that the package stores changes, and no command that was there acts in another way where the
-file below is absent.
+Nothing yet.
+
+## 1.0.3 (2026-12-19)
+
+The bot can name people in Slack when it needs a person. Nothing that the package stores changes,
+and no command that was there acts in another way where the file below is absent.
 
 ### Added
 
@@ -22,6 +26,13 @@ file below is absent.
   ids at most). The messages that need a person then begin with a mention of each id. No other
   message names anyone. A file of a wrong form never stops a message; `--test` ends with status 1
   for it. See the page of the bot, "Messages in Slack".
+
+### Fixed
+
+- Three tests of `tests/test_provenance.py` failed in a checkout that is at a release's tag, such as
+  a new clone of `v1.0.2`: the environment says a release's version there, and the tests took it for
+  a development version. They set the version themselves now. No code of the package changed for
+  this.
 
 ## 1.0.2 (2026-12-18)
 
