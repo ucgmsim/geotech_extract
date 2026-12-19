@@ -12,7 +12,19 @@ numbers of a version say what a release means for you:
 
 ## Unreleased
 
-Nothing yet.
+Changes of the guides, and one test. Nothing that the package stores changes, and no command acts
+in another way.
+
+### Changed
+
+- The guides say how the registry of ids comes back when every workspace is lost: from the
+  `curated.db` of the last build that was handed over, copied into a new workspace under the name
+  `as_extracted.db`, with `gex restore-registry` (the recipe "The registry of ids is missing"; the
+  README, the glossary and "How it works" name it). A test keeps it so. The page of the bot says
+  that the storage copy of the mirror holds no copy of the sync's store or of the registry of ids.
+- "Moving from the old database to the new one" names the file of the Vs30 estimates,
+  `vs30_estimates.db`, in place of "will be a separate, optional file", and says that
+  `as_extracted.db` does not come with the databases that are handed over.
 
 ## 1.0.3 (2026-12-19)
 

@@ -1064,6 +1064,16 @@ If the workspace of the last build is gone but you have its
 `as_extracted.db`, copy that file into the `databases/` folder of the new
 workspace before its build, then give `gex restore-registry "$NEW"`.
 
+If no `as_extracted.db` of the last build is left either (the disk that
+held every workspace is lost), take the `curated.db` of the last build
+that was handed over: for the bot, the newest version on the storage. It
+holds the same copy of the registry. Copy it into the `databases/` folder
+of the new workspace under the name `as_extracted.db`, then give
+`gex restore-registry "$NEW"`. The build of the new workspace writes its
+own `as_extracted.db` over that copy. The ids of a later build that was
+never handed over are not in it: nobody holds them, and a build may give
+them to other tests.
+
 If you give a workspace that has no build, `gex restore-registry` answers
 `there is no as-extracted database at <path> to make the registry from ...`.
 Do not run `gex build-db` there: with no registry and no database, it

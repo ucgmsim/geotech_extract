@@ -74,7 +74,12 @@ the archive of each run it copies that run's `manifest.tsv`, which says why
 each file was archived. It only adds and writes over. It never deletes or
 renames on the storage. So a file that NZGD renamed is there under both
 names, and a file that NZGD withdrew stays. The copy keeps old files, and
-it is not an exact copy of the mirror. A file that two runs moved between
+it is not an exact copy of the mirror. It holds files of the mirror and the
+archive only: the sync's store and the registry of ids are not in it, and
+are on this machine alone. Each version's `curated.db` holds a copy of the
+registry as that build left it, and a lost registry is made again from it:
+[The registry of ids is missing](tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing).
+A file that two runs moved between
 two copies reaches the copy under its last name only. The copy is never in
 the folder of the versions. The list of the names of the files is a file in the bot's
 folder, named `copy-list-<time>-<letters>.txt`, that only the bot can read.

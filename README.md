@@ -2449,7 +2449,9 @@ registry is written by the account that owns it.
   (`id_registry`), and so in `combined.db` and `combined_with_vs30.db`,
   which are made from `curated.db`. A registry that was lost is made again from the first
   with `gex restore-registry`, which names the registry it made by its full
-  path. It is run in the workspace of the last build made with the
+  path. Where no `as_extracted.db` is left, a copy of `curated.db` under that
+  name serves: [The registry of ids is missing](docs/tasks/run-a-sync-and-a-build.md#the-registry-of-ids-is-missing)
+  says how. It is run in the workspace of the last build made with the
   registry: the database of an older one lacks the ids given since, which a
   build would then give a second time. It is refused, as every `gex
   build-db` is, while the workspace's

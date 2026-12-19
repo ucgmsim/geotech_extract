@@ -253,7 +253,8 @@ in its section [What curation decides](../README.md#what-curation-decides).
 `databases/as_extracted.db`, when the registry was lost. Run it in the
 workspace of the last build, or first copy that build's
 `databases/as_extracted.db` into the workspace: the database of an older
-build lacks the ids given since. Code:
+build lacks the ids given since. Where that file is lost too, a copy of the
+build's `curated.db` under that name serves. Code:
 `geotech_extract/pipeline.py::restore_registry`.
 
 To read the databases from Python, use `geotech_extract/read.py`: start

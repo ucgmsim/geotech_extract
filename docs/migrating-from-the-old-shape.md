@@ -26,6 +26,12 @@ is the same in each):
 | `site_context.db` | The region, district, city and suburb of each record, and the value of each model (groundwater depth, Vs30) at its place | Whoever wants them; it joins to the others by `record_id` |
 | `as_extracted.db` | Every reading of every file before anything was merged or left out, with the same ids | Whoever wants to check a decision |
 
+`as_extracted.db` does not come with the other two when the databases are
+handed over: it is not the data to use. The people who look after the data
+give it to a person who asks why a decision was made. A version may bring
+one more file, `vs30_estimates.db`, with Vs30 estimated from the tests: see
+the last row of the next table.
+
 `gex combine` puts the first two into one file if you want one file to hand
 on. Each file describes itself: the table `data_dictionary` has a sentence
 and a unit for every column, and `vocabulary` lists every word that a column
@@ -47,7 +53,7 @@ of words can hold, with its meaning.
 | `type`, `terminationreason`, `cptgroundwaterlevelmethod` and the other lookup tables | Gone. The word is in the column itself (`record.source_type`, `cpt.termination_class`, `cpt.measured_gwl_kind`), and `vocabulary` lists the words |
 | `dedup_run`, `dedup_audit`, `quality_reject`, `quality_reject_record`, `nzgdrecord.merged_into_nzgd_id` | `curation_run`, `merged_record`, `merged_test`, `rejected_test`, `rejected_record`, `emptied_channel`, `record.merged_into_record_id` |
 | The main database beside the deduplicated one | `as_extracted.db` beside `curated.db` |
-| `cptvs30estimates`, `sptvs30estimates` and their lookup tables | Not in these files. Vs30 estimated from the tests will be a separate, optional file |
+| `cptvs30estimates`, `sptvs30estimates` and their lookup tables | Not in these files. Vs30 estimated from the tests is in a file of its own, `vs30_estimates.db` (`vs30_estimate`, `vs30_input`, `vs30_method`, `vs30_run`). Its values are not those of the old tables: each correlation is now computed as its paper prints it. See [Vs30 estimates (optional)](../README.md#vs30-estimates-optional) in the README, and [why they are the way they are](methods/vs30.md) |
 
 New, with nothing like them before: `finding` (every value that was read
 beside a test, with its file, sheet, label and kind) and `value_source`

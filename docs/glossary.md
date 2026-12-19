@@ -268,7 +268,9 @@ already, under the sync's root.
 If that registry is missing, it is lost. Do not begin a new one. Make it
 again with `gex restore-registry`, in the workspace of the last build: the
 command reads that build's `databases/as_extracted.db`. If you work in a
-new workspace, first copy that file into its `databases/` folder. The
+new workspace, first copy that file into its `databases/` folder. Where
+that file is lost too, a copy of the build's `curated.db` under that name
+serves: it holds the same copy of the registry. The
 database of an older build lacks the ids given since, and a build would
 give them a second time.
 
