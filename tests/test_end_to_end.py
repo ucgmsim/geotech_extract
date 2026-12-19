@@ -4,6 +4,7 @@ import contextlib
 import gzip
 import itertools
 import json
+import shutil
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -73,6 +74,23 @@ def _column(database: Path, query: str) -> list:
 def _names(folder: Path) -> list[str]:
     """Return the names of what a folder holds, in order."""
     return sorted(path.name for path in folder.iterdir())
+
+
+_REGISTRY_COLUMNS = (
+    "kind, id, source, source_record_id, source_created_at, reading_key,"
+    " fingerprint, first_build_id"
+)
+"""The columns of a registry of ids that no later build changes."""
+
+
+def _registry_rows(registry: Path, columns: str = _REGISTRY_COLUMNS) -> list[tuple]:
+    """Return the rows of a registry of ids, in the order of their ids."""
+    with contextlib.closing(
+        sqlite3.connect(f"file:{registry}?mode=ro", uri=True)
+    ) as connection:
+        return connection.execute(
+            f"select {columns} from id_registry order by kind, id"
+        ).fetchall()
 
 
 def test_the_commands_take_a_workspace_from_a_catalog_to_the_results_of_the_stages(
@@ -880,6 +898,71 @@ def test_the_whole_chain_from_source_files_to_the_summary(
     _gex("restore-registry", workspace.root)
     _gex("build-db", workspace.root)
     assert sorted(_column(layout.as_extracted_db, "select cpt_id from cpt")) == ids
+
+
+def test_a_registry_lost_with_every_build_comes_back_from_a_curated_database(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only ``curated.db`` is left of the last build, and no id changes.
+
+    The disk that held the registry of ids and every workspace is lost. What
+    is left is a ``curated.db`` that was handed over. It holds a copy of the
+    registry: put in the place of the as-extracted database of a new
+    workspace, it makes the registry again, and the next build gives every
+    record and test the id it had.
+    """
+    seconds = itertools.count(times.utc_seconds("2026-01-01T00:00:00Z"))
+    monkeypatch.setattr(
+        provenance, "now", lambda: datetime.fromtimestamp(next(seconds), UTC)
+    )
+    tests_of = (("record", "record_id"), ("cpt", "cpt_id"), ("borehole", "borehole_id"))
+
+    lost = synthetic_workspace.make(tmp_path / "lost")
+    _gex("index", lost.root, "--new-location-assignments")
+    _gex("extract", lost.root)
+    _gex("build-db", lost.root, "--first-build")
+    _gex("curate", lost.root)
+    before = Layout(lost)
+    given = _registry_rows(lost.root / "state" / "id_registry.db")
+    assert given
+    ids = {
+        table: sorted(_column(before.as_extracted_db, f"select {column} from {table}"))
+        for table, column in tests_of
+    }
+    assert all(ids.values())
+
+    # A new workspace of the same source files. All that it has of the lost
+    # build is the curated database, under the name that the command reads.
+    new = synthetic_workspace.make(tmp_path / "new")
+    after = Layout(new)
+    after.as_extracted_db.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(before.curated_db, after.as_extracted_db)
+    made = " ".join(_gex("restore-registry", new.root).split())
+    registry = new.root / "state" / "id_registry.db"
+    assert f"{registry}: made again from as_extracted.db" in made
+    assert f"with its {len(given)} ids" in made
+    # Every column, the last build of each id too: the copy is whole.
+    whole = _REGISTRY_COLUMNS + ", last_build_id"
+    assert _registry_rows(registry, whole) == _registry_rows(
+        lost.root / "state" / "id_registry.db", whole
+    )
+
+    # The build of the new workspace writes its own database over the copy,
+    # gives no new id, and every record and test has the id it had.
+    _gex("index", new.root, "--new-location-assignments")
+    _gex("extract", new.root)
+    built = _gex("build-db", new.root)
+    assert f"which holds {len(given)} ids after this build" in " ".join(built.split())
+    for table, column in tests_of:
+        assert (
+            sorted(_column(after.as_extracted_db, f"select {column} from {table}"))
+            == ids[table]
+        ), table
+    assert _registry_rows(registry) == given
+    compared = _gex(
+        "compare", before.as_extracted_db, after.as_extracted_db, "--ids-only"
+    )
+    assert f"ids of A that B does not keep: 0 of {len(given)}" in compared
 
 
 def test_an_n_of_0_of_a_borehole_log_reaches_the_inputs_of_the_vs30_step(
